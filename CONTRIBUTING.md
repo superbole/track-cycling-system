@@ -1,0 +1,45 @@
+# Contributing
+
+## Who does what
+
+- **@superbole** owns the product decisions and approves `SPEC.md` and workflow changes.
+- **Cursor** builds: picks up issues, writes code and tests, opens pull requests.
+- **Claude** reviews pull requests against `SPEC.md` before merging.
+
+Both Cursor and Claude work from [SPEC.md](SPEC.md). If the spec is unclear or a *proposed default* looks wrong, open an issue instead of guessing. Items marked *Open (TD)* do not block V1.
+
+## Workflow
+
+1. Pick an issue from the current milestone on the Projects board.
+2. Create a branch from `main`: `feature/<issue-number>-short-name`, `fix/<issue-number>-short-name` or `docs/<issue-number>-short-name`.
+3. Build the change with tests. Update docs if behaviour changes. If the change affects a role's day-to-day use of the app, update that role's page under `docs/user-guide/`.
+4. Open a pull request using the template, and link the issue with `Closes #<issue-number>` so merging closes it.
+5. CI must pass (lint, type check, unit, integration and end-to-end tests, security scans).
+6. Claude reviews. Address review comments in new commits.
+7. @superbole merges (squash merge recommended).
+
+Larger features can be split into sub-issues.
+
+## Branch protection
+
+- `main` is protected: changes only through pull requests with passing checks and a review.
+- No direct pushes, no force-push, no deletion of `main`.
+
+## Labels
+
+- Priority: `priority:must`, `priority:should`, `priority:could`
+- Version: `version:V1`, `version:end-feb-2027`, `version:later`
+- Area: `area:backend`, `area:frontend`, `area:scoring`, `area:security`, `area:ci-cd`, `area:docs`
+- `td-decision` for items waiting on the Technical Director
+
+## Versioning and releases
+
+- Semantic versioning: `MAJOR.MINOR.PATCH`; pre-releases use `-beta.N`.
+- Each milestone is tagged as a GitHub Release with release notes and the Docker image on GHCR.
+- Channels: `stable` for organisers, `beta` for testing.
+
+## Data and privacy
+
+- Use synthetic test data only. Never commit real rider names or CSA IDs.
+- Never add national ID numbers anywhere.
+- Never commit secrets, passwords, tokens or signing keys.

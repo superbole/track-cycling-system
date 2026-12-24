@@ -1,0 +1,81 @@
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { buildApp } from "./app.js";
+import type { FastifyInstance } from "fastify";
+
+describe("PWA static serving", () => {
+  let app: FastifyInstance;
+  let webDistPath: string;
+
+  beforeAll(async () => {
+    webDistPath = mkdtempSync(path.join(tmpdir(), "tcs-web-"));
+    writeFileSync(
+      path.join(webDistPath, "index.html"),
+      "<!doctype html><html><body><h1>Track Cycling System</h1></body></html>\n",
+    );
+    writeFileSync(path.join(webDistPath, "app.js"), "console.log('shell');\n");
+    app = await buildApp({ webDistPath });
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  it("serves the built index.html at /", async () => {
+    const response = await app.inject({
+      method: "GET",
+      url: "/",
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.body).toContain("Track Cycling System");
+  });
+
+  it("falls back to index.html for SPA routes", async () => {
+    const response = await app.inject({
+      method: "GET",
+      url: "/officials/live",
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.body).toContain("Track Cycling System");
+  });
+
+  it("still serves the health API", async () => {
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/v1/health",
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({ status: "ok" });
+  });
+
+  it("returns 404 for missing static assets", async () => {
+    const response = await app.inject({
+      method: "GET",
+      url: "/assets/missing.js",
+    });
+
+    expect(response.statusCode).toBe(404);
+    expect(response.json()).toEqual({
+      error: { code: "not_found", message: "Not found" },
+    });
+  });
+
+  it("returns 404 for unknown API paths", async () => {
+    for (const url of ["/api", "/api/v1/missing"]) {
+      const response = await app.inject({
+        method: "GET",
+        url,
+      });
+
+      expect(response.statusCode).toBe(404);
+      expect(response.json()).toEqual({
+        error: { code: "not_found", message: "Not found" },
+      });
+    }
+  });
+});

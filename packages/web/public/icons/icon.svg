@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Track Cycling System">
+  <rect width="512" height="512" rx="96" fill="#0b3d2e"/>
+  <circle cx="256" cy="256" r="150" fill="none" stroke="#f2f7f4" stroke-width="28"/>
+  <circle cx="256" cy="256" r="48" fill="#f2f7f4"/>
+  <path d="M256 106v80M256 326v80M106 256h80M326 256h80" stroke="#7db89a" stroke-width="20" stroke-linecap="round"/>
+</svg>

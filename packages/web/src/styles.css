@@ -1,0 +1,123 @@
+:root {
+  color-scheme: light;
+  --bg: #f2f7f4;
+  --bg-accent: #d7ebe1;
+  --ink: #12241c;
+  --muted: #3f5a4c;
+  --brand: #0b3d2e;
+  --ok: #1f7a4d;
+  --error: #8a1f1f;
+  --surface: #ffffffcc;
+  --radius: 1rem;
+  --shadow: 0 12px 40px rgb(11 61 46 / 12%);
+  font-family: "Segoe UI", "Helvetica Neue", sans-serif;
+  line-height: 1.45;
+  font-weight: 400;
+  color: var(--ink);
+  background:
+    radial-gradient(circle at top left, var(--bg-accent), transparent 45%),
+    linear-gradient(160deg, #e8f3ec 0%, var(--bg) 55%, #dcefe5 100%);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+}
+
+.shell {
+  width: min(40rem, 100%);
+  margin: 0 auto;
+  padding: 1.5rem 1.25rem 2.5rem;
+}
+
+.shell__header {
+  padding: 1.75rem 0 1.25rem;
+}
+
+.shell__eyebrow {
+  margin: 0 0 0.5rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.shell__title {
+  margin: 0;
+  color: var(--brand);
+  font-size: clamp(1.85rem, 6vw, 2.6rem);
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+
+.shell__lede {
+  margin: 0.85rem 0 0;
+  max-width: 28rem;
+  color: var(--muted);
+  font-size: 1.05rem;
+}
+
+.status {
+  margin-top: 1rem;
+  padding: 1.25rem;
+  border: 1px solid rgb(11 61 46 / 12%);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(8px);
+}
+
+.status__heading {
+  margin: 0 0 0.75rem;
+  font-size: 1rem;
+  color: var(--brand);
+}
+
+.status__body {
+  margin: 0;
+  color: var(--muted);
+}
+
+.status__body--error {
+  color: var(--error);
+}
+
+.status__grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin: 0;
+}
+
+.status__grid dt {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.status__grid dd {
+  margin: 0.2rem 0 0;
+  color: var(--ok);
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+
+@media (max-width: 520px) {
+  .status__grid {
+    grid-template-columns: 1fr;
+  }
+}

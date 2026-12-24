@@ -1,0 +1,14 @@
+race_number,first_name,last_name,gender,category,province_or_club,csa_id,events
+1,Alex,Test,M,Elite Men,Test Province A,TEST-0001,points|scratch|1500m
+2,Sam,Sample,M,Elite Men,Sample Club,TEST-0002,points|scratch|1500m
+3,Rider,Three,M,U23 Men,Test Province B,,points|scratch|1500m
+4,Rider,Four,W,Elite Women,Sample Club,TEST-0004,points|scratch|1500m
+5,Rider,Five,W,U23 Women,Test Province A,,points|scratch|1500m
+11,Rider,Eleven,M,Junior Men,Test Province C,TEST-0011,points|scratch|1500m
+12,Rider,Twelve,W,Junior Women,Sample Club,,points|scratch|1500m
+21,Rider,Twentyone,M,U17 Boys,Test Province B,,points|scratch|1500m
+22,Rider,Twentytwo,W,U17 Girls,Test Province A,,scratch|1500m
+31,Rider,Thirtyone,M,U15 Boys,Sample Club,,scratch|1500m
+32,Rider,Thirtytwo,W,U15 Girls,Test Province C,,scratch|1500m
+41,Rider,Fortyone,M,Masters Men 45-49,Sample Club,TEST-0041,points|scratch|1500m
+42,Rider,Fortytwo,W,Masters Women Open,Test Province B,,points|scratch|1500m

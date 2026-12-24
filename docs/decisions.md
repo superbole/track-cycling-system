@@ -1,0 +1,21 @@
+# Decisions
+
+Why this project is the way it is. One row per decision, written when it is made, naming the
+option that was rejected and what it cost. Open questions live in `NEXT.md`, not here.
+
+| D | Decision | Rejected option and its cost |
+|---|---|---|
+| D1 | The design-review changes to `SPEC.md` are approved | Building V0.1 on the earlier spec: nobody could issue the first QR code, and the gaps would have been built into the schema and auth |
+| D7 | One device runs a meeting and is its only authority; QR codes are made on that device | Making QR codes on the cloud copy: they contain the cloud address, so they would not open the laptop. Two-way sync: two copies of the results that can disagree |
+| D8 | The database decides what a role may do; roles in the QR token are for display only | Trusting the roles in the token: changing a role on the day would need a new QR code |
+| D9 | Each sprint, list and time has its own version; only sign-off checks the whole race | One version per race for every write: a sprint entry and a lap gain at the same moment would clash |
+| D10 | Four race-state rules protect sign-off | No rules at all: a race could become official with no sign-off, or be edited afterwards |
+| D11 | Unsaved entries stay on the phone as a draft, never sent automatically | Reloading over them on reconnect: a half-entered final-lap order would be lost |
+| D2 | The repo becomes public, so that `main` can be protected for free | GitHub Pro: keeps the repo private, but costs money. Leaving `main` unprotected: nothing stops an accidental push or a merge with failing checks |
+| D3 | V0.1 order: CI, database, audit log, permissions, QR login, admin login. Basic meetings and officials move into V0.1, and each milestone creates only its own tables | The old order: QR login would need placeholder meetings and officials, then rework in V0.2 |
+| D4 | The final sprint is taken from the final-lap order and never entered separately | Entering both and comparing: a double check, but more work for the judge at the busiest moment |
+| D12 | In a combined Scratch or 1500m, every finisher's place is required | The top 3 of each category: less to enter, but no full result for each category. Overall top 3: smaller categories could have no podium |
+| D13 | No rider can set a record in a combined 1500m; category winners' times are optional and for information only | Checking each category winner against their own category's record, or allowing it for the highest category only: more records caught, but the maintainer holds that times from a combined race are not eligible |
+| D14 | In a draw for first in the 1500m, both riders get the winning time and the same record flag | Making the commissaire pick one: the race could not be signed off as a draw |
+| D15 | Licence: Apache-2.0 | MIT: shorter, but says nothing about patents. All rights reserved: nobody else could reuse the code |
+| D16 | The public repo starts from a clean first commit; the earlier repo stays private as an archive | Rewriting history: GitHub keeps copies of old pull requests that only its support team can remove, so personal names could have stayed visible |

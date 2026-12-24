@@ -1,0 +1,85 @@
+import { HealthResponseSchema, type HealthResponse } from "@tcs/shared";
+import { useEffect, useState } from "react";
+
+type ConnectionState =
+  { kind: "loading" } | { kind: "ok"; health: HealthResponse } | { kind: "error"; message: string };
+
+async function fetchHealth(): Promise<HealthResponse> {
+  const response = await fetch("/api/v1/health");
+  if (!response.ok) {
+    throw new Error(`Health check failed (${response.status})`);
+  }
+  return HealthResponseSchema.parse(await response.json());
+}
+
+export function App() {
+  const [connection, setConnection] = useState<ConnectionState>({ kind: "loading" });
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const check = async () => {
+      try {
+        const health = await fetchHealth();
+        if (!cancelled) {
+          setConnection({ kind: "ok", health });
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setConnection({
+            kind: "error",
+            message: error instanceof Error ? error.message : "Unable to reach the server",
+          });
+        }
+      }
+    };
+
+    void check();
+    const timer = window.setInterval(() => {
+      void check();
+    }, 15_000);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, []);
+
+  return (
+    <div className="shell">
+      <header className="shell__header">
+        <p className="shell__eyebrow">Officials' App</p>
+        <h1 className="shell__title">Track Cycling System</h1>
+        <p className="shell__lede">Venue results entry and live display for track officials.</p>
+      </header>
+
+      <section className="status" aria-live="polite">
+        <h2 className="status__heading">Server connection</h2>
+        {connection.kind === "loading" ? (
+          <p className="status__body">Checking API health…</p>
+        ) : null}
+        {connection.kind === "ok" ? (
+          <dl className="status__grid">
+            <div>
+              <dt>Status</dt>
+              <dd data-testid="health-status">{connection.health.status}</dd>
+            </div>
+            <div>
+              <dt>Version</dt>
+              <dd data-testid="health-version">{connection.health.version}</dd>
+            </div>
+            <div>
+              <dt>Uptime</dt>
+              <dd data-testid="health-uptime">{connection.health.uptime.toFixed(1)}s</dd>
+            </div>
+          </dl>
+        ) : null}
+        {connection.kind === "error" ? (
+          <p className="status__body status__body--error" data-testid="health-error">
+            {connection.message}
+          </p>
+        ) : null}
+      </section>
+    </div>
+  );
+}
