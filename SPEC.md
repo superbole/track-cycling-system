@@ -139,6 +139,7 @@ V1 facts that shape everything else (decided):
 | `TCS_BACKUP_DIR` | Second backup location on a different disk, e.g. a USB drive (section 2.4) | none; the app warns the System Admin if unset in `local` mode |
 | `TCS_TRUST_PROXY` | Address of the reverse proxy whose forwarded client IP is trusted (section 5.4) | none; forwarded headers ignored |
 | `TCS_SESSION_SECRET` | Signs session cookies | generated and stored in `/data` if unset |
+| `TCS_COOKIE_SECURE` | Session cookie `Secure` attribute (section 5.2) | `true` in cloud mode and when `TCS_PUBLIC_URL` is `https://`; `false` only for local plain HTTP (isolated venue LAN / `localhost`) |
 
 Secrets never go in the image, the repo or logs.
 
@@ -548,7 +549,7 @@ Results appear on the live screen as soon as they are entered, marked **Provisio
 - **If a token leaks**, it can be revoked and that person re-scans a fresh code. A leaked token only ever works for that meeting and role.
 - Tokens expire when the meeting closes or at a set time.
 - No passwords or pre-created accounts for officials.
-- **First setup (design review):** the System Admin creates the meeting, adds the first official (normally the Race Secretary) and prints that official's QR code. The Race Secretary does the rest. Without this nobody could log in to issue the first code.
+- **First setup (design review):** the System Admin creates the meeting, adds the first official (normally the Race Secretary) and prints that official's QR code. The Race Secretary does the rest. Without this nobody could log in to issue the first code. The admin UI reads `GET /api/v1/admin/setup/status` (System Admin only; section 6.2) to detect an empty system before that flow.
 - **A photographed QR code works like the original**, so each login is recorded as a `Session` (**design review**). The officials screen shows how many devices use each token and when each was last seen. Revoking or re-issuing a token ends all of its sessions.
 
 ### 5.2 Token format (decided 24 Dec 2026)
@@ -556,7 +557,8 @@ Results appear on the live screen as soon as they are entered, marked **Provisio
 - Compact JWS signed with **Ed25519**. Claims: `iss` = "tcs", `jti` (token id), `mid` (meeting id), `roles` (list), `name` (optional), `iat`, `exp`.
 - **The database is the authority for roles (design review).** `roles` and `name` in the token are for display only. On every request the server reads the official's current roles from `OfficialAssignment`, so the PC can change a role on the day without a new QR code.
 - The QR encodes a URL such as `https://<host>/login#t=<token>`. The fragment keeps the token out of server access logs.
-- The login endpoint verifies the signature, meeting, expiry and revocation list, then sets an HttpOnly, Secure, SameSite=Strict session cookie.
+- The login endpoint verifies the signature, meeting, expiry and revocation list, then sets an HttpOnly, SameSite=Strict session cookie.
+- **Session cookie `Secure`:** cookies require the `Secure` attribute by default. `TCS_COOKIE_SECURE` accepts only `true` / `false` / `1` / `0` (case-insensitive) and fails closed on any other value. Defaults: `true` when `TCS_MODE=cloud` or when `TCS_PUBLIC_URL` is `https://`; otherwise `false` for local plain HTTP. `TCS_COOKIE_SECURE=false` is **refused** when `TCS_MODE=cloud` (including production / internet-facing hosts). Setting `TCS_COOKIE_SECURE=false` is permitted **only** on an isolated local venue LAN or `localhost` plain-HTTP deployment where local HTTPS (section 2.5) is not configured. Prefer local HTTPS so `Secure` stays on; never disable it on public, internet-facing or cloud hosts.
 - Signing key pair: generated at first setup and stored in `/data` with file mode 600. Only the public key is needed to verify.
 - Revocation list: `QrToken.revoked_at` and `Session.ended_at`, checked on every request, so revocation takes effect immediately. Revocation also closes that token's open live-update streams.
 
@@ -667,6 +669,7 @@ Pending TD notes:
 | POST | `/api/v1/auth/logout` | any session | End session |
 | GET | `/api/v1/auth/me` | any session | Role(s), name, meeting |
 | POST | `/api/v1/admin/login` | System Admin | Password login |
+| GET | `/api/v1/admin/setup/status` | System Admin | First-run bootstrap status: whether the system is empty, meeting count, whether demo mode is on, and whether `TCS_PUBLIC_URL` is configured. Response: `{ "empty": boolean, "meetingCount": number, "demoMode": boolean, "publicUrlConfigured": boolean }` |
 | POST | `/api/v1/admin/demo/switch-role` | System Admin, demo on | Open a role's screen without scanning |
 | GET | `/api/v1/admin/audit` | System Admin | Read audit log (filters) |
 | POST | `/api/v1/admin/backup`, `/api/v1/admin/restore` | System Admin | Backup / restore |
@@ -820,7 +823,7 @@ race_number,first_name,last_name,gender,category,province_or_club,csa_id,events
 - Server-side authorisation on every write; deny by default.
 - Input validation with shared schemas; output escaping by React defaults; parameterised SQL only.
 - Security headers: Content-Security-Policy, `X-Content-Type-Options`, `Referrer-Policy: no-referrer`, `frame-ancestors 'none'`.
-- Cookies HttpOnly, Secure, SameSite=Strict. Rate-limit login and admin login.
+- Cookies HttpOnly, SameSite=Strict, and Secure by default (section 5.2; local plain-HTTP exception only). Rate-limit login and admin login.
 - Dependencies scanned by Dependabot; code scanned by CodeQL (section 9).
 
 **Short threat model**

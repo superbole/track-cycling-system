@@ -2,6 +2,12 @@
 
 Finished work, newest first: one dated entry per session that shipped something.
 
+## 2026-12-25 — V0.1 wrap-up: auth on `main`, docs and bookkeeping
+
+- **V0.1 feature work on `main`:** monorepo scaffold (`#1`), Docker (`#2`), SQLite WAL and backups (`#3` / `#26`), CI with CodeQL / actionlint / zizmor / Docker smoke / PII guardrail (`#4`, `#68`, `#73`, `#74`, `#75`), security headers (`#29`), server-side RBAC (`#7`), append-only audit log (`#8`), scoring engine module (`#30`), sysadmin deployment guide (`#16` / `#71`), signed QR login (`#5` / PR `#80`), System Admin login and demo mode (`#6` / PR `#88`).
+- **Docs:** `SPEC.md` 5.2 and the sysadmin guide document the `TCS_COOKIE_SECURE` fail-closed override for isolated local HTTP (`#85`). `SPEC.md` 6.2 lists `GET /api/v1/admin/setup/status` (`#89`).
+- **Bookkeeping:** `NEXT.md` points at **V0.2** (`#84`, then `#9`–`#15` / `#31`). `#23` remains the only manual V0.1 checklist item (confirm `main` protection in the GitHub UI). Decisions D23–D25 recorded.
+
 ## 2026-12-25 — Public repo, CI merged and `main` protected
 
 - **B22 closed (issue #23).** The repo is public. `main` needs a pull request and three passing checks (Lint, test and build; CodeQL; Dependency review), applies to admins, and blocks force-push and deletion (D21). Read back from GitHub; a direct push was not tried.
