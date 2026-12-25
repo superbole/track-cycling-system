@@ -11,9 +11,6 @@
 3. **Test HTTPS and Wi-Fi with real phones and no internet** — Opus · high · HITL/Plan
    Brief: [briefs/venue-https-spike.md](briefs/venue-https-spike.md)
    The riskiest part of race day, issue #20. Needs a laptop, a router, an Android phone and an iPhone.
-4. **Create the missing V0.3 and V1.0 issues** — Opus · high · HITL/Auto
-   Brief: [briefs/plan-v03-v10-issues.md](briefs/plan-v03-v10-issues.md)
-   Scoring, the live screen and release work have no issues yet, issue #24. All 21 drafts are checked and wait for the maintainer's approval there.
 
 ## Decisions
 
@@ -23,7 +20,7 @@
 ## Watching
 
 **W1. Re-run the failing checks on pull request #25 and merge it, issue #4** — `Sonnet` · effort `medium` · `HITL/Auto` · added `2026-12-24` · check after `the repo is public`
-**W2. Merge the database, pull request #26, after Docker, #27, which is ready now** — `Opus` · effort `high` · `HITL/Auto` · added `2026-12-24` · check after `Claude approves #26`
+**W2. Merge the database, pull request #26** — `Opus` · effort `high` · `HITL/Auto` · added `2026-12-24` · check after `Claude approves #26`
 **W3. Set how often the scheduled GitHub check runs: hourly now, less often if most runs find nothing** — `Sonnet` · effort `medium` · `AFK/Auto` · added `2026-12-25` · check after `2026-12-27`
 
 ---

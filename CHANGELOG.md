@@ -2,6 +2,14 @@
 
 Finished work, newest first: one dated entry per session that shipped something.
 
+## 2026-12-25 — Docker merged, and every V1 feature has an issue
+
+- **B2 closed (issue #2).** The Docker image and compose setup are merged (#27). Tested with the database branch as well: it builds, starts, applies the migration and backs up.
+- **B24 closed (issue #24).** Created 21 issues, #29–#49, for scoring, live results, race-day saving and release (B26–B46). Issues #9–#15 now depend on #31, safe saving on the server.
+- Created the milestones V0.1, V0.2, V0.3 and V1.0, and put every issue that has a milestone label in its milestone.
+- Agents now work through GitHub (D20), and a scheduled check reviews new pull requests and comments. Three race rules decided (D17–D19).
+- Still open: #26 needs fixes to restore inside Docker, and #25 waits for the repo to be public.
+
 ## 2026-12-24 — Moved to a clean repo
 
 - Started this repo from the current files with a clean first commit, ready to be made public (D16). The earlier repo, with the pull requests and reviews, stays private as an archive.
