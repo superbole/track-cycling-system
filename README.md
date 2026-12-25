@@ -32,7 +32,7 @@ Other documents:
 
 ## Status
 
-Milestone **V0.1 - Scaffolding & Auth** is in progress. The TypeScript monorepo skeleton (shared schemas, Fastify API, React PWA) and the single Docker image / compose setup are in place.
+Milestone **V0.1 - Scaffolding & Auth** is in progress. The TypeScript monorepo skeleton (shared schemas, Fastify API, React PWA), the single Docker image / compose setup, and SQLite (WAL) with numbered migrations and backup/restore for the V0.1 tables are in place.
 
 ## Workspace layout
 
@@ -65,10 +65,18 @@ Local npm scripts use `./data` when `TCS_DATA_DIR` is unset. The container defau
 
 ```bash
 npm run build
-npm start -w @tcs/server
+TCS_DATA_DIR=./data npm start -w @tcs/server
 ```
 
-The server listens on `PORT` (default `8080`), serves `GET /api/v1/health`, and hosts the built PWA from `packages/web/dist` with SPA fallback. Set `TCS_DATA_DIR` to a writable directory for a custom data path (SPEC.md 2.3 default is `/data`).
+The server listens on `PORT` (default `8080`), serves `GET /api/v1/health`, and hosts the built PWA from `packages/web/dist` with SPA fallback. Set `TCS_DATA_DIR` to a writable directory for a custom data path (SPEC.md 2.3 default is `/data`). On start the server opens SQLite in WAL mode, runs numbered migrations (with a pre-migration backup when upgrading), and can snapshot to `TCS_BACKUP_DIR` when that is set.
+
+```bash
+npm run backup
+npm run restore -- ./data/backups/<timestamp>
+```
+
+If the server is running, restore leaves a request in the data directory and the server applies it, so `docker compose exec` does not stop the container. If the server is stopped, restore runs immediately. Every restore prints the active tokens with official name and roles for the System Admin to check.
+
 
 ### Checks
 

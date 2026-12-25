@@ -11,4 +11,9 @@ data/
 *.tsbuildinfo
 .vite/
 dev-dist/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+session_secret
+qr_signing_key
 .claude/.last_wrap

@@ -1,5 +1,17 @@
 import { buildApp, defaultWebDistPath } from "./app.js";
 import { ensureDataDir, loadConfig, type AppConfig } from "./config.js";
+import {
+  acquireServerLock,
+  applyPendingRestore,
+  applyRestoreRequestIfPresent,
+  initDatabase,
+  readRestoreRequest,
+  resolveDataPaths,
+  startMeetingBackupScheduler,
+  type ActiveMeetingBackupScheduler,
+  type HeldServerLock,
+  type SqliteDatabase,
+} from "./db/index.js";
 
 function startConfig(): AppConfig {
   try {
@@ -13,13 +25,130 @@ function startConfig(): AppConfig {
 }
 
 const config = startConfig();
+const bootPaths = resolveDataPaths(process.env);
+const serverLock: HeldServerLock = acquireServerLock(bootPaths);
+
+let db: SqliteDatabase;
+let paths = bootPaths;
+let migrateResult: Awaited<ReturnType<typeof initDatabase>>["migrateResult"];
+let secondaryBackupWarning: string | undefined;
+try {
+  const pending = await applyPendingRestore(bootPaths);
+  if (pending?.status === "ok") {
+    console.log(`Applied pending restore from ${pending.result.bundlePath}`);
+  } else if (pending?.status === "error") {
+    console.error(`Pending restore failed: ${pending.message}`);
+  }
+
+  const opened = await initDatabase({
+    paths: bootPaths,
+    env: process.env,
+  });
+  db = opened.db;
+  paths = opened.paths;
+  migrateResult = opened.migrateResult;
+  secondaryBackupWarning = opened.secondaryBackupWarning;
+} catch (error) {
+  serverLock.release();
+  throw error;
+}
+
+if (migrateResult.applied.length > 0) {
+  console.log(
+    `Applied ${migrateResult.applied.length} migration(s): ${migrateResult.applied
+      .map((m) => m.filename)
+      .join(", ")}`,
+  );
+}
+if (migrateResult.backedUp) {
+  console.log("Pre-migration backup completed");
+}
+if (secondaryBackupWarning) {
+  console.warn(secondaryBackupWarning);
+}
 
 const app = await buildApp(
   config.webDistPath === undefined ? {} : { webDistPath: config.webDistPath },
 );
 
+let backupScheduler: ActiveMeetingBackupScheduler | undefined;
+let database: SqliteDatabase | undefined = db;
+let restoreWatch: NodeJS.Timeout | undefined;
+let restoring = false;
+
+function startBackupScheduler(): void {
+  backupScheduler = startMeetingBackupScheduler({
+    paths,
+    getDb: () => {
+      if (!database) {
+        throw new Error("Database is closed");
+      }
+      return database;
+    },
+    onBackup: (result) => {
+      console.log(`Automatic backup written to ${result.bundlePath}`);
+      if (result.secondaryWarning) {
+        console.warn(result.secondaryWarning);
+      }
+    },
+    onError: (error) => {
+      console.error("Automatic backup failed", error);
+    },
+  });
+}
+
+async function applyLiveRestoreRequest(): Promise<void> {
+  if (restoring || !readRestoreRequest(paths)) {
+    return;
+  }
+  restoring = true;
+  try {
+    backupScheduler?.stop();
+    backupScheduler = undefined;
+    database?.close();
+    database = undefined;
+
+    const outcome = await applyRestoreRequestIfPresent(paths);
+    const reopened = await initDatabase({ paths, env: process.env });
+    database = reopened.db;
+    startBackupScheduler();
+
+    if (outcome?.status === "ok") {
+      console.log(`Restore applied from ${outcome.result.bundlePath}`);
+    } else if (outcome?.status === "error") {
+      console.error(`Restore failed: ${outcome.message}`);
+    }
+  } finally {
+    restoring = false;
+  }
+}
+
+try {
+  await app.listen({ port: config.port, host: config.host });
+  console.log(
+    `Listening on http://${config.host}:${config.port} (mode=${config.mode}, dataDir=${config.dataDir})`,
+  );
+  startBackupScheduler();
+  restoreWatch = setInterval(() => {
+    void applyLiveRestoreRequest();
+  }, 200);
+  restoreWatch.unref?.();
+} catch (error) {
+  console.error(error);
+  serverLock.release();
+  database?.close();
+  process.exit(1);
+}
+
 async function shutdown(): Promise<void> {
+  if (restoreWatch) {
+    clearInterval(restoreWatch);
+  }
+  backupScheduler?.stop();
   await app.close();
+  database?.close();
+  database = undefined;
+  serverLock.release();
 }
 
 process.on("SIGINT", () => {
@@ -28,13 +157,3 @@ process.on("SIGINT", () => {
 process.on("SIGTERM", () => {
   void shutdown().finally(() => process.exit(0));
 });
-
-try {
-  await app.listen({ port: config.port, host: config.host });
-  console.log(
-    `Listening on http://${config.host}:${config.port} (mode=${config.mode}, dataDir=${config.dataDir})`,
-  );
-} catch (error) {
-  console.error(error);
-  process.exit(1);
-}

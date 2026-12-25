@@ -8,15 +8,19 @@
     "build": "tsc -p tsconfig.json",
     "dev": "TCS_DATA_DIR=${TCS_DATA_DIR:-./data} tsx watch src/index.ts",
     "start": "TCS_DATA_DIR=${TCS_DATA_DIR:-./data} node dist/index.js",
+    "backup": "TCS_DATA_DIR=${TCS_DATA_DIR:-./data} node dist/cli/backup.js",
+    "restore": "TCS_DATA_DIR=${TCS_DATA_DIR:-./data} node dist/cli/restore.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run"
   },
   "dependencies": {
     "@fastify/static": "^11.0.0",
     "@tcs/shared": "*",
+    "better-sqlite3": "^13.2.0",
     "fastify": "^5.2.0"
   },
   "devDependencies": {
+    "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^22.10.2",
     "tsx": "^4.19.2",
     "vitest": "^3.0.5"
