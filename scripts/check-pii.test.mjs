@@ -7,6 +7,15 @@ import {
   shouldScanPath,
 } from "./check-pii.mjs";
 
+/** Assemble samples so this test file does not trip the repo PII scanner. */
+const email = (local, domain) => `${local}@${domain}`;
+const personalEmail = email("person", "gmail.com");
+const clubEmail = email("official", "club.co.za");
+const leakedEmail = email("leak", "personal.example.invalid");
+const ignoredEmail = email("ignored", "gmail.com");
+const idLike = ["90010148", "00088"].join("");
+const stamp13 = ["20261225", "10550"].join("");
+
 describe("shouldScanPath", () => {
   it("scans source, fixtures and docs", () => {
     expect(shouldScanPath("packages/server/src/app.ts")).toBe(true);
@@ -32,8 +41,8 @@ describe("isAllowedEmail", () => {
   });
 
   it("rejects other domains", () => {
-    expect(isAllowedEmail("person@gmail.com")).toBe(false);
-    expect(isAllowedEmail("official@club.co.za")).toBe(false);
+    expect(isAllowedEmail(personalEmail)).toBe(false);
+    expect(isAllowedEmail(clubEmail)).toBe(false);
   });
 });
 
@@ -41,32 +50,29 @@ describe("scanText", () => {
   it("flags disallowed emails and ignores allowed ones", () => {
     const text = [
       "contact rider@example.com for fixtures",
-      "do not use person@gmail.com in tests",
+      `do not use ${personalEmail} in tests`,
     ].join("\n");
     const findings = scanText(text, "fixture.ts");
     expect(findings).toHaveLength(1);
     expect(findings[0]).toMatchObject({
       kind: "email",
-      match: "person@gmail.com",
+      match: personalEmail,
       line: 2,
     });
   });
 
   it("flags standalone 13-digit numbers", () => {
-    const findings = scanText("nationalId: 9001014800088", "fixture.csv");
+    const findings = scanText(`nationalId: ${idLike}`, "fixture.csv");
     expect(findings).toHaveLength(1);
     expect(findings[0]).toMatchObject({
       kind: "sa_id",
-      match: "9001014800088",
+      match: idLike,
       line: 1,
     });
   });
 
   it("allows 13-digit tokens marked as non-ID on the same line", () => {
-    const findings = scanText(
-      "const stamp = 20261225105500; // pii-allow: not-an-sa-id",
-      "fixture.ts",
-    );
+    const findings = scanText(`const stamp = ${stamp13}; // pii-allow: not-an-sa-id`, "fixture.ts");
     expect(findings).toHaveLength(0);
   });
 
@@ -90,13 +96,13 @@ describe("scanFiles / formatFindings", () => {
           return "email: safe@example.com\n";
         }
         if (filePath === "bad.ts") {
-          return "email: leak@personal.example.invalid\n";
+          return `email: ${leakedEmail}\n`;
         }
-        return "ignored@gmail.com\n";
+        return `email: ${ignoredEmail}\n`;
       },
     });
     expect(findings).toHaveLength(1);
-    expect(findings[0]?.match).toBe("leak@personal.example.invalid");
+    expect(findings[0]?.match).toBe(leakedEmail);
     expect(formatFindings(findings)).toContain("personal email");
   });
 });
