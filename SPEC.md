@@ -490,6 +490,7 @@ The scoring engine is a pure TypeScript module with no I/O, fully unit-tested wi
   - **Personal bests are not tracked in V1.**
   - **Only a full 1500 m counts (design review).** The check runs only when `Race.ridden_distance_m` is within 1 m of 1500. On a 457 m track, 1500 m rounds to 3 laps, which is 1371 m, and a time over that distance must never be flagged. The screen shows "Not checked against records: distance ridden 1371 m".
 - Which record applies: the record for the rider's mapped record category and gender. At a national meeting the national record is checked; the rider's provincial record is checked too when provincial records are loaded. At a provincial meeting both apply. Missing records never block a race.
+- **If a time matches or beats both a national and a provincial record, the national flag is stored and shown (decided 25 Dec 2026).**
 - **No records in a combined 1500m (decided 24 Dec 2026).** When a race has more than one category, no rider in it can set or equal a record, whatever their category. The screen shows "Not checked against records: combined race".
 - In a combined 1500m the judge may also enter a time for the winner of each category. These times are optional, for information only, and never raise a record flag.
 - Whether Elite with U23 counts as combined for records is a question for the TD (section 10, item 13). **Until it is answered it counts as combined**, so no record is flagged by mistake.
@@ -526,6 +527,8 @@ Every code has a legend shown on officials' screens in V1 (printed legend on she
 4. While a race is `official` or `cancelled`, every write that affects its result is rejected with 409 (`race_locked`), for every role. The PC reopens an official race first.
 
 The dropdown offers only the other states.
+
+**Signing off with gaps (decided 25 Dec 2026):** if the final-lap order or required places are incomplete, sign-off lists the missing riders and the official must confirm them. The confirmation is written to the audit log.
 
 Typical flow (guidance, not enforced): scheduled → start list → racing → provisional → official; official → corrected when the PC reopens; corrected → provisional, then signed off again.
 
@@ -613,6 +616,8 @@ Legend: **Yes** = allowed; **No** = not allowed; **Override** = allowed as PC ov
 | Edit meeting details **before publication** (design review) | Yes | No | No | Yes | Yes | No | Yes |
 | Build programme, schedule and distances **before publication** | Yes (proposed) | No | No | Yes | Yes | No | No |
 | Change distances **after publication** | No | No | No | No | No | No | No |
+| Move a race between `scheduled` and `start_list` (proposed) | Yes | No | No | Override | No | No | No |
+| Move a race to `racing` or `provisional` (decided 25 Dec) | No | Yes | Yes | Yes | No | No | No |
 | Cancel a race (with reason) | Yes (proposed, before racing) | No | No | Yes | Yes (proposed, before publication) | No | No |
 | Delete a race | No | No | No | No | No | No | No |
 | Invalidate leaked QR token / force re-scan | Yes | No | No | Backstop | Yes | No | Yes (design review) |
