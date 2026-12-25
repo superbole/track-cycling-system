@@ -1,4 +1,4 @@
-# PC (President of the Commissaires Panel)
+# President of the Commissaires Panel (PC)
 
 **Status:** Skeleton — fill in as features land.  
 **Spec:** SPEC.md sections 5.3, 5.6, 6.5 C.
@@ -7,12 +7,31 @@
 
 Full race-day authority: override any race-day action, sign off, reopen official results for correction, lock records, adjust officials/QR for no-shows.
 
+Standing rule (SPEC.md 5.6): **the PC can override or perform any race-day role's action.** One person can hold several roles at smaller events.
+
 ## Sign in
 
 1. Scan your PC QR code.
 2. Use the review screen per race.
 
-## Common tasks
+## Permissions (V1)
+
+Allowed (see SPEC.md 5.6):
+
+- Everything a Race Secretary, Judge, or Judge Referee can do on race day (as override or primary)
+- Sign off results and record flags
+- **Reopen** an official result → corrected (PC only), then sign off again after correction
+- Add/scratch riders after start list close; change category after racing starts
+- Review and lock records
+- Adjust officials and QR tokens on the day for no-shows
+
+Not allowed:
+
+- Change distances after publication (nobody can)
+- Delete a race (nobody can in V1)
+- Wipe laptop, full audit log, or admin-only demo mode (System Admin)
+
+## V1 workflows
 
 - [ ] Review entries, statuses, sprints, lap events, final-lap order, results and category split.
 - [ ] Confirm or clear pending record flags on 1500m.
@@ -21,6 +40,8 @@ Full race-day authority: override any race-day action, sign off, reopen official
 - [ ] Override add/scratch after start list close; adjust category when required.
 - [ ] Lock records after review at setup.
 - [ ] Re-issue QR tokens for no-shows.
+
+_TODO: fill when PC review / sign-off / reopen screens land._
 
 ## Audit
 

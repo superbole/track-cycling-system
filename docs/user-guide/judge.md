@@ -12,13 +12,32 @@ Record sprint places, finishing orders, Points Race final-lap order, and 1500m w
 1. Scan your Judge QR code.
 2. Confirm the meeting and today's races.
 
-## Common tasks
+## Permissions (V1)
+
+Allowed (see SPEC.md 5.6):
+
+- View races, start lists and results
+- Enter sprint places (top 4), Points Race final-lap order, Scratch / 1500m finishing order
+- Enter manual 1500m stopwatch times
+- Move a race to `racing` or `provisional` (decided 25 Dec)
+
+Not allowed:
+
+- Sign off or reopen official results
+- Set DNF / DSQ / WBC / REL (Judge Referee / PC)
+- Record lap gains / losses (Judge Referee / PC; pending TD confirmation)
+- Edit start lists, entries, officials, or programme after publication
+- Audit log, wipe, or demo mode (System Admin)
+
+## V1 workflows
 
 ### Points Race
 
 - [ ] Enter the four sprint places on each intermediate sprint form.
 - [ ] Watch the running points table update on reconnect.
 - [ ] Enter the **full** final-lap order (every rider still on track). Its first four also score the final sprint, so there is no separate form for that.
+
+_TODO: fill when Points Race entry screens land._
 
 ### Scratch / 1500m
 
@@ -27,13 +46,11 @@ Record sprint places, finishing orders, Points Race final-lap order, and 1500m w
 - [ ] Enter the winner's time for 1500m (required); optional for Scratch in V1.
 - [ ] In a combined 1500m, add a time for each category winner if you have one (optional; combined races cannot set records).
 
+_TODO: fill when Scratch / 1500m entry screens land._
+
 ## Connection
 
-If the phone shows **Offline**, do not enter results. Wait for reconnect; the screen reloads server state. Writes are never queued silently.
-
-## What you cannot do
-
-Sign off, reopen official results, set DNF/DSQ/WBC (Judge Referee / PC), or edit start lists.
+If the phone shows **Offline**, do not enter results. Wait for reconnect; the screen reloads server state. Writes are never queued silently (SPEC.md 6.4).
 
 ## Screenshots
 
