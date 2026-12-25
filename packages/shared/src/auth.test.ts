@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  AdminLoginRequestSchema,
   AuthMeResponseSchema,
   CreateMeetingInputSchema,
   CreateOfficialInputSchema,
+  DemoSwitchRoleRequestSchema,
   QrLoginRequestSchema,
 } from "./auth.js";
 
@@ -42,8 +44,20 @@ describe("AuthMeResponseSchema", () => {
         kind: "system_admin",
         sessionId: "s2",
         roles: ["system_admin"],
+        demoMode: false,
+        demoRole: null,
       }).kind,
     ).toBe("system_admin");
+
+    expect(
+      AuthMeResponseSchema.parse({
+        kind: "system_admin",
+        sessionId: "s3",
+        roles: ["system_admin"],
+        demoMode: true,
+        demoRole: "judge",
+      }).demoRole,
+    ).toBe("judge");
   });
 });
 
@@ -65,5 +79,16 @@ describe("create meeting/official schemas", () => {
       roles: ["race_secretary", "judge"],
     });
     expect(official.roles).toEqual(["race_secretary", "judge"]);
+  });
+});
+
+describe("admin login and demo schemas", () => {
+  it("accepts admin login and demo switch bodies", () => {
+    expect(AdminLoginRequestSchema.parse({ password: "secret" })).toEqual({
+      password: "secret",
+    });
+    expect(DemoSwitchRoleRequestSchema.parse({ role: "judge" }).role).toBe("judge");
+    expect(DemoSwitchRoleRequestSchema.parse({ role: "system_admin" }).role).toBe("system_admin");
+    expect(DemoSwitchRoleRequestSchema.safeParse({ role: "starter" }).success).toBe(false);
   });
 });

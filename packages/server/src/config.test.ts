@@ -60,6 +60,16 @@ describe("loadConfig", () => {
     });
   });
 
+  it("enables demo mode only for the exact string true", () => {
+    expect(loadConfig({ TCS_DEMO_MODE: "true" }).demoMode).toBe(true);
+    expect(loadConfig({}).demoMode).toBe(false);
+    expect(loadConfig({ TCS_DEMO_MODE: "" }).demoMode).toBe(false);
+    expect(loadConfig({ TCS_DEMO_MODE: "false" }).demoMode).toBe(false);
+    expect(loadConfig({ TCS_DEMO_MODE: "1" }).demoMode).toBe(false);
+    expect(loadConfig({ TCS_DEMO_MODE: "TRUE" }).demoMode).toBe(false);
+    expect(loadConfig({ TCS_DEMO_MODE: " yes " }).demoMode).toBe(false);
+  });
+
   it("defaults cookieSecure from mode and public URL", () => {
     expect(loadConfig({ TCS_MODE: "cloud" }).cookieSecure).toBe(true);
     // Cloud mode stays Secure even when the public URL is plain HTTP.

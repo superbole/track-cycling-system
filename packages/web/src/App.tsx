@@ -1,5 +1,8 @@
 import { HealthResponseSchema, type HealthResponse } from "@tcs/shared";
 import { useEffect, useState } from "react";
+import { AdminHomePage } from "./pages/AdminHomePage";
+import { AdminLoginPage } from "./pages/AdminLoginPage";
+import { AdminSetupPage } from "./pages/AdminSetupPage";
 import { AuditLogPage } from "./pages/AuditLogPage";
 
 type ConnectionState =
@@ -53,7 +56,11 @@ function HomePage() {
         <h1 className="shell__title">Track Cycling System</h1>
         <p className="shell__lede">Venue results entry and live display for track officials.</p>
         <p className="shell__nav">
-          <a href="/admin/audit">System Admin audit log</a>
+          <a href="/admin/login">System Admin sign in</a>
+          {" · "}
+          <a href="/admin">Admin home</a>
+          {" · "}
+          <a href="/admin/audit">Audit log</a>
         </p>
       </header>
 
@@ -97,8 +104,17 @@ function currentPathname(): string {
 
 export function App() {
   const pathname = currentPathname();
+  if (pathname === "/admin/login" || pathname.startsWith("/admin/login/")) {
+    return <AdminLoginPage />;
+  }
+  if (pathname === "/admin/setup" || pathname.startsWith("/admin/setup/")) {
+    return <AdminSetupPage />;
+  }
   if (pathname === "/admin/audit" || pathname.startsWith("/admin/audit/")) {
     return <AuditLogPage />;
+  }
+  if (pathname === "/admin" || pathname.startsWith("/admin/")) {
+    return <AdminHomePage />;
   }
   return <HomePage />;
 }

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { AuthMeResponse, OfficialRole } from "@tcs/shared";
+import { isOfficialRole, type AuthMeResponse, type OfficialRole } from "@tcs/shared";
 import type { SqliteDatabase } from "../db/open.js";
 import { utcNowIso } from "../db/time.js";
 import { loadOfficialRoles } from "../rbac/load-roles.js";
@@ -15,6 +15,7 @@ export type SessionRow = {
   last_seen_at: string;
   expires_at: string;
   ended_at: string | null;
+  demo_role: string | null;
 };
 
 export type CreateOfficialSessionInput = {
@@ -47,10 +48,37 @@ type OfficialSessionJoin = {
 function readSession(db: SqliteDatabase, sessionId: string): SessionRow | undefined {
   return db
     .prepare(
-      `SELECT id, token_id, device_label, created_at, last_seen_at, expires_at, ended_at
+      `SELECT id, token_id, device_label, created_at, last_seen_at, expires_at, ended_at, demo_role
        FROM Session WHERE id = ?`,
     )
     .get(sessionId) as SessionRow | undefined;
+}
+
+function parseDemoRole(value: string | null | undefined): OfficialRole | null {
+  if (!value || !isOfficialRole(value)) {
+    return null;
+  }
+  return value;
+}
+
+/** Read the demo-mode role overlay for a System Admin session. */
+export function readSessionDemoRole(db: SqliteDatabase, sessionId: string): OfficialRole | null {
+  const session = readSession(db, sessionId);
+  return parseDemoRole(session?.demo_role);
+}
+
+/** Set or clear the demo-mode role overlay (null = System Admin screen). */
+export function setSessionDemoRole(
+  db: SqliteDatabase,
+  sessionId: string,
+  demoRole: OfficialRole | null,
+): void {
+  const now = utcNowIso();
+  db.prepare(`UPDATE Session SET demo_role = ?, last_seen_at = ? WHERE id = ?`).run(
+    demoRole,
+    now,
+    sessionId,
+  );
 }
 
 /** Create a session for a QR login (SPEC.md 3.2 Session, 5.1). */
@@ -62,15 +90,15 @@ export function createOfficialSession(
   const now = utcNowIso();
   db.prepare(
     `INSERT INTO Session (
-      id, token_id, device_label, created_at, last_seen_at, expires_at, ended_at
-    ) VALUES (?, ?, ?, ?, ?, ?, NULL)`,
+      id, token_id, device_label, created_at, last_seen_at, expires_at, ended_at, demo_role
+    ) VALUES (?, ?, ?, ?, ?, ?, NULL, NULL)`,
   ).run(id, input.tokenId, input.deviceLabel ?? null, now, now, input.expiresAt);
   return readSession(db, id)!;
 }
 
 /**
- * Create a System Admin session (token_id NULL). Used by tests now;
- * admin password login (#6) will call the same helper.
+ * Create a System Admin session (token_id NULL). Used by admin password
+ * login and tests (SPEC.md 5.4).
  */
 export function createSystemAdminSession(
   db: SqliteDatabase,
@@ -81,8 +109,8 @@ export function createSystemAdminSession(
   const expiresAt = input.expiresAt ?? utcNowIso(new Date(Date.now() + DEFAULT_ADMIN_SESSION_MS));
   db.prepare(
     `INSERT INTO Session (
-      id, token_id, device_label, created_at, last_seen_at, expires_at, ended_at
-    ) VALUES (?, NULL, ?, ?, ?, ?, NULL)`,
+      id, token_id, device_label, created_at, last_seen_at, expires_at, ended_at, demo_role
+    ) VALUES (?, NULL, ?, ?, ?, ?, NULL, NULL)`,
   ).run(id, input.deviceLabel ?? null, now, now, expiresAt);
   return readSession(db, id)!;
 }
@@ -132,7 +160,11 @@ export function resolveAuthFromSessionId(
 
   if (!session.token_id) {
     touchSession(db, sessionId, nowIso);
-    return { kind: "system_admin", sessionId };
+    return {
+      kind: "system_admin",
+      sessionId,
+      demoRole: parseDemoRole(session.demo_role),
+    };
   }
 
   const joined = db
@@ -182,16 +214,27 @@ export function resolveAuthFromSessionId(
   };
 }
 
+export type BuildAuthMeOptions = {
+  /** Whether TCS_DEMO_MODE=true on the server. */
+  demoMode?: boolean;
+  tokenRoles?: readonly OfficialRole[];
+};
+
 export function buildAuthMeResponse(
   db: SqliteDatabase,
   auth: RequestAuth,
-  tokenRoles: readonly OfficialRole[] = [],
+  options: BuildAuthMeOptions = {},
 ): AuthMeResponse {
+  const tokenRoles = options.tokenRoles ?? [];
+
   if (auth.kind === "system_admin") {
     return {
       kind: "system_admin",
       sessionId: auth.sessionId,
       roles: ["system_admin"],
+      demoMode: options.demoMode === true,
+      // Ignore a leftover overlay after TCS_DEMO_MODE is turned off.
+      demoRole: options.demoMode === true ? (auth.demoRole ?? null) : null,
     };
   }
 

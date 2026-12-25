@@ -89,7 +89,11 @@ export function AuditLogPage() {
           Append-only record of who changed what and when. Visible only to System Admin.
         </p>
         <p className="shell__nav">
-          <a href="/">Back to home</a>
+          <a href="/admin">Admin home</a>
+          {" · "}
+          <a href="/admin/login">Sign in</a>
+          {" · "}
+          <a href="/">Home</a>
         </p>
       </header>
 
@@ -103,6 +107,11 @@ export function AuditLogPage() {
           <p className="status__body status__body--error" data-testid="audit-denied">
             {state.message}
           </p>
+          {state.status === 401 ? (
+            <p className="shell__nav">
+              <a href="/admin/login">System Admin sign in</a>
+            </p>
+          ) : null}
         </section>
       ) : null}
 

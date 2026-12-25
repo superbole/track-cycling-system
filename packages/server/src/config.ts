@@ -34,13 +34,6 @@ function readMode(raw: string | undefined): "cloud" | "local" {
   throw new Error(`Invalid TCS_MODE "${raw}"; expected "cloud" or "local"`);
 }
 
-function readBoolean(raw: string | undefined, fallback: boolean): boolean {
-  if (raw === undefined || raw === "") {
-    return fallback;
-  }
-  return raw === "true" || raw === "1";
-}
-
 /**
  * Strict boolean for security-sensitive flags.
  * Accepts case-insensitive true/false/1/0; rejects anything else.
@@ -61,6 +54,14 @@ export function readStrictBoolean(
     return false;
   }
   throw new Error(`Invalid ${name} "${raw}"; expected true/false or 1/0`);
+}
+
+/**
+ * Demo mode is enabled only when TCS_DEMO_MODE is exactly "true"
+ * (SPEC.md 5.5; fail closed on unset or any other value).
+ */
+export function readDemoMode(raw: string | undefined): boolean {
+  return raw === "true";
 }
 
 function readOptional(raw: string | undefined): string | undefined {
@@ -109,7 +110,7 @@ export function loadConfig(
     port: Number(env.PORT ?? 8080),
     host: env.HOST ?? "0.0.0.0",
     dataDir,
-    demoMode: readBoolean(env.TCS_DEMO_MODE, false),
+    demoMode: readDemoMode(env.TCS_DEMO_MODE),
     adminPassword: readOptional(env.TCS_ADMIN_PASSWORD),
     publicUrl,
     backupDir: readOptional(env.TCS_BACKUP_DIR),

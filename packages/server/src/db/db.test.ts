@@ -193,6 +193,7 @@ describe("migrations", () => {
       expect(migrateResult.applied.map((m) => m.filename)).toEqual([
         "001_v01_core.sql",
         "002_audit_append_only.sql",
+        "003_session_demo_role.sql",
       ]);
       expect(migrateResult.backedUp).toBe(false);
 
