@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
+import rateLimit from "@fastify/rate-limit";
 import fastifyStatic from "@fastify/static";
 import { APP_VERSION, HealthResponseSchema } from "@tcs/shared";
 import Fastify, { type FastifyInstance } from "fastify";
@@ -48,9 +49,6 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   });
 
   app.decorateRequest("auth", null);
-  app.addHook("onRequest", async (request) => {
-    request.auth = await resolveAuth(request);
-  });
 
   app.get("/api/v1/health", async () => {
     const payload = HealthResponseSchema.parse({
@@ -62,7 +60,13 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   });
 
   if (options.db) {
-    await registerAuditRoutes(app, { db: options.db });
+    // Per-route only: SPEC.md 5.4 / 8.1 rate-limit login, not shared-venue IP traffic.
+    await app.register(rateLimit, {
+      global: false,
+      max: 120,
+      timeWindow: "1 minute",
+    });
+    await registerAuditRoutes(app, { db: options.db, resolveAuth });
   }
 
   const webDistPath = options.webDistPath;

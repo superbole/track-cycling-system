@@ -238,4 +238,24 @@ describe("GET /api/v1/admin/audit", () => {
       db.close();
     }
   });
+
+  it("rate-limits the System Admin audit endpoint", async () => {
+    const db = await openTestDb();
+    const app = await buildWithAuth(db, () => authFor("system_admin"));
+    try {
+      let limited = false;
+      for (let i = 0; i < 121; i += 1) {
+        const response = await app.inject({ method: "GET", url: "/api/v1/admin/audit" });
+        if (response.statusCode === 429) {
+          limited = true;
+          break;
+        }
+        expect(response.statusCode).toBe(200);
+      }
+      expect(limited).toBe(true);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
 });
