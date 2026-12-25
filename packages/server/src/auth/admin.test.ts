@@ -272,6 +272,7 @@ describe("POST /api/v1/admin/login", () => {
       }
       expect(listAuditEntries(db, { action: "auth.login_failed" }).total).toBe(10);
 
+      const limitedStarted = Date.now();
       const limited = await app.inject({
         method: "POST",
         url: "/api/v1/admin/login",
@@ -279,6 +280,7 @@ describe("POST /api/v1/admin/login", () => {
         payload: { password: "wrong" },
       });
       expect(limited.statusCode).toBe(429);
+      expect(Date.now() - limitedStarted).toBeGreaterThanOrEqual(900);
       expect(listAuditEntries(db, { action: "auth.login_failed" }).total).toBe(10);
 
       const otherIp = await app.inject({
@@ -354,6 +356,38 @@ describe("POST /api/v1/admin/login", () => {
       });
       expect(qrLogin.statusCode).toBe(200);
       expect(qrLogin.json().kind).toBe("official");
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("rejects admin login floods once the verify queue is full", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const keys = loadQrSigningKey(paths);
+    const resolveAuth = createResolveAuth({ getDb: () => db, sessionSecret });
+    const app = await buildApp({
+      db,
+      resolveAuth,
+      sessionSecret,
+      qrPublicKey: keys.publicKey,
+      qrPrivateKey: keys.privateKey,
+      cookieSecure: false,
+      adminPassword: ADMIN_PASSWORD,
+    });
+    try {
+      const responses = await Promise.all(
+        Array.from({ length: 20 }, (_, index) =>
+          app.inject({
+            method: "POST",
+            url: "/api/v1/admin/login",
+            remoteAddress: `10.8.0.${index + 1}`,
+            payload: { password: "wrong" },
+          }),
+        ),
+      );
+      expect(responses.some((response) => response.statusCode === 429)).toBe(true);
+      expect(responses.some((response) => response.statusCode === 401)).toBe(true);
     } finally {
       await app.close();
       db.close();

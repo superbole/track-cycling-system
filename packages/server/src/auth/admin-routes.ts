@@ -36,6 +36,19 @@ export type RegisterAdminRoutesOptions = {
   qrPrivateKey: KeyObject;
 };
 
+class AdminLoginBusyError extends Error {
+  constructor() {
+    super("admin login verify queue is full");
+    this.name = "AdminLoginBusyError";
+  }
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
 function sendError(
   reply: FastifyReply,
   status: number,
@@ -124,17 +137,27 @@ export async function registerAdminRoutes(
       ? createAdminPasswordVerifier(options.adminPassword)
       : undefined;
   // One in-flight scrypt at a time so a password flood cannot stall SSE.
+  // Cap the waiting queue so a flood cannot grow memory or delay a real login forever.
+  const MAX_PENDING_VERIFIES = 8;
+  const LIMITED_SLOWDOWN_MS = 1000;
+  let pendingVerifies = 0;
   let verifyChain: Promise<void> = Promise.resolve();
   const verifyOnce = (password: string): Promise<boolean> => {
     if (!verifyAdminPassword) {
       return Promise.resolve(false);
     }
+    if (pendingVerifies >= MAX_PENDING_VERIFIES) {
+      return Promise.reject(new AdminLoginBusyError());
+    }
+    pendingVerifies += 1;
     const run = verifyChain.then(() => verifyAdminPassword(password));
     verifyChain = run.then(
       () => undefined,
       () => undefined,
     );
-    return run;
+    return run.finally(() => {
+      pendingVerifies -= 1;
+    });
   };
 
   app.post("/api/v1/admin/login", async (request, reply) => {
@@ -168,13 +191,31 @@ export async function registerAdminRoutes(
       return sendError(reply, 503, "admin_login_disabled", "System Admin login is not configured");
     }
 
-    // Fail-only limit (SPEC.md 5.4): a correct password still signs in when
-    // the IP is limited, so shared venue Wi-Fi cannot lock out System Admin.
-    const result = await loginSystemAdmin(options.getDb(), verifyOnce, {
-      password: parsed.data.password,
-      ...(parsed.data.deviceLabel !== undefined ? { deviceLabel: parsed.data.deviceLabel } : {}),
-      auditFailures: !limited,
-    });
+    // Fail-only limit (SPEC.md 5.4): slow down after the failure budget, but a
+    // correct password still signs in so shared venue Wi-Fi cannot lock out
+    // System Admin.
+    if (limited) {
+      await sleep(LIMITED_SLOWDOWN_MS);
+    }
+
+    let result;
+    try {
+      result = await loginSystemAdmin(options.getDb(), verifyOnce, {
+        password: parsed.data.password,
+        ...(parsed.data.deviceLabel !== undefined ? { deviceLabel: parsed.data.deviceLabel } : {}),
+        auditFailures: !limited,
+      });
+    } catch (error) {
+      if (error instanceof AdminLoginBusyError) {
+        return sendError(
+          reply,
+          429,
+          "rate_limited",
+          "Too many failed login attempts; try again shortly",
+        );
+      }
+      throw error;
+    }
 
     if (!result.ok) {
       if (limited) {

@@ -15,7 +15,7 @@ SPEC.md 9.4 describes Docker Compose on a cloud host or race laptop. Options 3 (
 2. Open `/admin/login` and sign in with that password.
 3. From `/admin`, open first-run setup, the audit log, or (when enabled) the demo role switcher.
 
-Failed admin attempts are rate-limited (slowed, not locked out). Client IP from forwarded headers is trusted only when `TCS_TRUST_PROXY` names the reverse proxy (SPEC.md 5.4). Successful logins, failed logins (except already rate-limited floods), and logouts are written to the audit log.
+Failed admin attempts are rate-limited (slowed, not locked out). After 10 failures from one IP in a minute, further attempts wait about one second before the password is checked. A wrong guess then returns 429; a correct password still signs in. At most eight password checks wait in line; extra attempts return 429. Client IP from forwarded headers is trusted only when `TCS_TRUST_PROXY` names the reverse proxy (SPEC.md 5.4). A System Admin session lasts 12 hours. Successful logins, failed logins (except already rate-limited floods), and logouts are written to the audit log.
 
 ## Environment variables
 
