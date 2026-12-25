@@ -7,7 +7,12 @@ import fastifyStatic from "@fastify/static";
 import { APP_VERSION, HealthResponseSchema } from "@tcs/shared";
 import Fastify, { type FastifyInstance } from "fastify";
 import { registerAuditRoutes } from "./audit/index.js";
-import { registerAuthRoutes, sessionOrIpKey, type ResolveAuth } from "./auth/index.js";
+import {
+  registerAdminRoutes,
+  registerAuthRoutes,
+  sessionOrIpKey,
+  type ResolveAuth,
+} from "./auth/index.js";
 import type { SqliteDatabase } from "./db/open.js";
 import { registerSecurityHeaders } from "./security-headers.js";
 
@@ -27,6 +32,8 @@ export type BuildAppOptions = {
   sessionSecret?: string;
   /** Ed25519 public key for QR token verification. Required with `db` for auth. */
   qrPublicKey?: KeyObject;
+  /** Ed25519 private key for issuing QR tokens (admin first-setup). */
+  qrPrivateKey?: KeyObject;
   /** Secure flag for Set-Cookie (false for local HTTP / tests). */
   cookieSecure?: boolean;
   /**
@@ -34,6 +41,12 @@ export type BuildAppOptions = {
    * Unset means forwarded headers are ignored.
    */
   trustProxy?: string;
+  /** TCS_ADMIN_PASSWORD; unset/undefined disables admin login. */
+  adminPassword?: string | undefined;
+  /** True only when TCS_DEMO_MODE === "true". */
+  demoMode?: boolean;
+  /** TCS_PUBLIC_URL for QR login links. */
+  publicUrl?: string | undefined;
 };
 
 const NOT_FOUND_BODY = {
@@ -80,6 +93,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const db = options.db;
     const sessionSecret = options.sessionSecret;
     const qrPublicKey = options.qrPublicKey;
+    const qrPrivateKey = options.qrPrivateKey;
+    const demoMode = options.demoMode === true;
 
     // Per-route only: SPEC.md 5.4 / 8.1 — never a global IP lockout on venue Wi-Fi.
     await app.register(rateLimit, {
@@ -97,6 +112,20 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         sessionSecret,
         cookieSecure,
         resolveAuth,
+        demoMode,
+      });
+    }
+
+    if (sessionSecret && qrPrivateKey) {
+      await registerAdminRoutes(app, {
+        getDb: () => db,
+        resolveAuth,
+        sessionSecret,
+        cookieSecure,
+        adminPassword: options.adminPassword,
+        demoMode,
+        publicUrl: options.publicUrl,
+        qrPrivateKey,
       });
     }
 

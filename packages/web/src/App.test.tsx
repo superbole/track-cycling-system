@@ -32,9 +32,10 @@ describe("App", () => {
 
     expect(screen.getByTestId("health-version")).toHaveTextContent(APP_VERSION);
     expect(screen.getByTestId("health-uptime")).toHaveTextContent("3.2s");
-    expect(screen.getByRole("link", { name: "System Admin audit log" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "System Admin sign in" })).toHaveAttribute(
       "href",
-      "/admin/audit",
+      "/admin/login",
     );
+    expect(screen.getByRole("link", { name: "Audit log" })).toHaveAttribute("href", "/admin/audit");
   });
 });

@@ -1,0 +1,618 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { listAuditEntries } from "../audit/index.js";
+import { buildApp } from "../app.js";
+import { initDatabase, resolveDataPaths, type SqliteDatabase } from "../db/index.js";
+import {
+  SESSION_COOKIE_NAME,
+  adminPasswordsEqual,
+  createOfficialSession,
+  createResolveAuth,
+  createSystemAdminSession,
+  issueQrToken,
+  loadQrSigningKey,
+  loginWithAdminPassword,
+  signSessionCookieValue,
+} from "./index.js";
+import { createMeeting, createOfficialWithRoles } from "./meetings.js";
+
+const PUBLIC_URL = "https://tcs.example.local";
+const ADMIN_PASSWORD = "test-admin-password-not-real";
+const tempDirs: string[] = [];
+
+function makeTempDir(): string {
+  const dir = mkdtempSync(path.join(tmpdir(), "tcs-admin-"));
+  tempDirs.push(dir);
+  return dir;
+}
+
+async function openTestDb(): Promise<{
+  db: SqliteDatabase;
+  sessionSecret: string;
+  paths: ReturnType<typeof resolveDataPaths>;
+}> {
+  const root = makeTempDir();
+  const paths = resolveDataPaths({ TCS_DATA_DIR: root, TCS_MODE: "local" });
+  const { db } = await initDatabase({
+    paths,
+    env: { TCS_DATA_DIR: root, TCS_MODE: "local", TCS_SESSION_SECRET: "admin-test-secret" },
+  });
+  return { db, sessionSecret: "admin-test-secret", paths };
+}
+
+function cookieHeader(sessionId: string, secret: string): string {
+  return `${SESSION_COOKIE_NAME}=${signSessionCookieValue(sessionId, secret)}`;
+}
+
+function readSetCookieSessionId(setCookie: string | string[] | undefined, secret: string): string {
+  const header = Array.isArray(setCookie) ? setCookie.join(",") : String(setCookie ?? "");
+  const match = /tcs_session=([^;]+)/.exec(header);
+  expect(match).toBeTruthy();
+  const value = match![1]!;
+  const sessionId = value.slice(0, value.lastIndexOf("."));
+  expect(signSessionCookieValue(sessionId, secret)).toBe(value);
+  return sessionId;
+}
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop();
+    if (dir) {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+describe("adminPasswordsEqual", () => {
+  it("compares fixed-length digests in constant time", () => {
+    expect(adminPasswordsEqual("same", "same")).toBe(true);
+    expect(adminPasswordsEqual("short", "longer-password")).toBe(false);
+    expect(adminPasswordsEqual("", "x")).toBe(false);
+  });
+});
+
+describe("loginWithAdminPassword", () => {
+  it("fails closed when password is unset", async () => {
+    const { db } = await openTestDb();
+    try {
+      const result = loginWithAdminPassword(db, undefined, { password: "anything" });
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.status).toBe(503);
+        expect(result.code).toBe("admin_login_disabled");
+      }
+      expect(listAuditEntries(db, { action: "auth.login" }).total).toBe(0);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("rejects wrong passwords and audits the failure", async () => {
+    const { db } = await openTestDb();
+    try {
+      const result = loginWithAdminPassword(db, ADMIN_PASSWORD, { password: "wrong" });
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.status).toBe(401);
+      }
+      expect(listAuditEntries(db, { action: "auth.login_failed" }).total).toBe(1);
+      expect(listAuditEntries(db, { action: "auth.login" }).total).toBe(0);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("skips failure audit when auditFailures is false", async () => {
+    const { db } = await openTestDb();
+    try {
+      const result = loginWithAdminPassword(db, ADMIN_PASSWORD, {
+        password: "wrong",
+        auditFailures: false,
+      });
+      expect(result.ok).toBe(false);
+      expect(listAuditEntries(db, { action: "auth.login_failed" }).total).toBe(0);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("creates a System Admin session and audits success", async () => {
+    const { db } = await openTestDb();
+    try {
+      const result = loginWithAdminPassword(db, ADMIN_PASSWORD, {
+        password: ADMIN_PASSWORD,
+        deviceLabel: "Laptop",
+      });
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      expect(result.session.token_id).toBeNull();
+      expect(listAuditEntries(db, { action: "auth.login" }).total).toBe(1);
+      expect(listAuditEntries(db, { action: "auth.login" }).entries[0]?.actorRole).toBe(
+        "system_admin",
+      );
+    } finally {
+      db.close();
+    }
+  });
+});
+
+describe("POST /api/v1/admin/login", () => {
+  it("returns 503 when admin password is unset", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const keys = loadQrSigningKey(paths);
+    const resolveAuth = createResolveAuth({ getDb: () => db, sessionSecret });
+    const app = await buildApp({
+      db,
+      resolveAuth,
+      sessionSecret,
+      qrPublicKey: keys.publicKey,
+      qrPrivateKey: keys.privateKey,
+      cookieSecure: false,
+    });
+    try {
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/v1/admin/login",
+        payload: { password: "anything" },
+      });
+      expect(response.statusCode).toBe(503);
+      expect(response.json().error.code).toBe("admin_login_disabled");
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("sets a session cookie and returns system_admin me payload", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const keys = loadQrSigningKey(paths);
+    const resolveAuth = createResolveAuth({ getDb: () => db, sessionSecret });
+    const app = await buildApp({
+      db,
+      resolveAuth,
+      sessionSecret,
+      qrPublicKey: keys.publicKey,
+      qrPrivateKey: keys.privateKey,
+      cookieSecure: false,
+      adminPassword: ADMIN_PASSWORD,
+      demoMode: false,
+    });
+    try {
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/v1/admin/login",
+        payload: { password: ADMIN_PASSWORD },
+      });
+      expect(response.statusCode).toBe(200);
+      const body = response.json();
+      expect(body.kind).toBe("system_admin");
+      expect(body.demoMode).toBe(false);
+      expect(body.demoRole).toBeNull();
+      const sessionId = readSetCookieSessionId(response.headers["set-cookie"], sessionSecret);
+
+      const me = await app.inject({
+        method: "GET",
+        url: "/api/v1/auth/me",
+        headers: { cookie: cookieHeader(sessionId, sessionSecret) },
+      });
+      expect(me.statusCode).toBe(200);
+      expect(me.json().kind).toBe("system_admin");
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("rate-limits failed attempts without writing further login_failed audits", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const keys = loadQrSigningKey(paths);
+    const resolveAuth = createResolveAuth({ getDb: () => db, sessionSecret });
+    const app = await buildApp({
+      db,
+      resolveAuth,
+      sessionSecret,
+      qrPublicKey: keys.publicKey,
+      qrPrivateKey: keys.privateKey,
+      cookieSecure: false,
+      adminPassword: ADMIN_PASSWORD,
+    });
+    try {
+      for (let i = 0; i < 10; i += 1) {
+        const response = await app.inject({
+          method: "POST",
+          url: "/api/v1/admin/login",
+          remoteAddress: "10.1.2.3",
+          payload: { password: "wrong" },
+        });
+        expect(response.statusCode).toBe(401);
+      }
+      expect(listAuditEntries(db, { action: "auth.login_failed" }).total).toBe(10);
+
+      const limited = await app.inject({
+        method: "POST",
+        url: "/api/v1/admin/login",
+        remoteAddress: "10.1.2.3",
+        payload: { password: "wrong" },
+      });
+      expect(limited.statusCode).toBe(429);
+      expect(listAuditEntries(db, { action: "auth.login_failed" }).total).toBe(10);
+
+      const otherIp = await app.inject({
+        method: "POST",
+        url: "/api/v1/admin/login",
+        remoteAddress: "10.1.2.4",
+        payload: { password: ADMIN_PASSWORD },
+      });
+      expect(otherIp.statusCode).toBe(200);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+});
+
+describe("demo mode switch-role", () => {
+  it("returns 404 when demo mode is disabled", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const keys = loadQrSigningKey(paths);
+    const resolveAuth = createResolveAuth({ getDb: () => db, sessionSecret });
+    const app = await buildApp({
+      db,
+      resolveAuth,
+      sessionSecret,
+      qrPublicKey: keys.publicKey,
+      qrPrivateKey: keys.privateKey,
+      cookieSecure: false,
+      adminPassword: ADMIN_PASSWORD,
+      demoMode: false,
+    });
+    try {
+      const admin = createSystemAdminSession(db);
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/v1/admin/demo/switch-role",
+        headers: { cookie: cookieHeader(admin.id, sessionSecret) },
+        payload: { role: "judge" },
+      });
+      expect(response.statusCode).toBe(404);
+      expect(listAuditEntries(db, { action: "demo.switch_role" }).total).toBe(0);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("forbids non-admin sessions when demo mode is on", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const keys = loadQrSigningKey(paths);
+    const resolveAuth = createResolveAuth({ getDb: () => db, sessionSecret });
+    const app = await buildApp({
+      db,
+      resolveAuth,
+      sessionSecret,
+      qrPublicKey: keys.publicKey,
+      qrPrivateKey: keys.privateKey,
+      cookieSecure: false,
+      adminPassword: ADMIN_PASSWORD,
+      demoMode: true,
+      publicUrl: PUBLIC_URL,
+    });
+    try {
+      const meeting = createMeeting(db, {
+        name: "Demo Meeting",
+        startDate: "2026-12-25",
+        endDate: "2026-12-26",
+        venue: "Synthetic Velodrome",
+        trackLengthM: 250,
+        level: "national",
+      });
+      const official = createOfficialWithRoles(db, {
+        meetingId: meeting.id,
+        personName: "Official One",
+        roles: ["judge"],
+      });
+      const token = await issueQrToken(db, keys.privateKey, {
+        officialId: official.id,
+        publicUrl: PUBLIC_URL,
+        actor: { role: "system_admin" },
+      });
+      const session = createOfficialSession(db, {
+        tokenId: token.id,
+        expiresAt: token.expiresAt,
+      });
+
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/v1/admin/demo/switch-role",
+        headers: { cookie: cookieHeader(session.id, sessionSecret) },
+        payload: { role: "pc" },
+      });
+      expect(response.statusCode).toBe(403);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("lets System Admin switch roles and back with audit rows", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const keys = loadQrSigningKey(paths);
+    const resolveAuth = createResolveAuth({ getDb: () => db, sessionSecret });
+    const app = await buildApp({
+      db,
+      resolveAuth,
+      sessionSecret,
+      qrPublicKey: keys.publicKey,
+      qrPrivateKey: keys.privateKey,
+      cookieSecure: false,
+      adminPassword: ADMIN_PASSWORD,
+      demoMode: true,
+    });
+    try {
+      const login = await app.inject({
+        method: "POST",
+        url: "/api/v1/admin/login",
+        payload: { password: ADMIN_PASSWORD },
+      });
+      const sessionId = readSetCookieSessionId(login.headers["set-cookie"], sessionSecret);
+      const cookie = cookieHeader(sessionId, sessionSecret);
+
+      const intoJudge = await app.inject({
+        method: "POST",
+        url: "/api/v1/admin/demo/switch-role",
+        headers: { cookie },
+        payload: { role: "judge" },
+      });
+      expect(intoJudge.statusCode).toBe(200);
+      expect(intoJudge.json()).toMatchObject({
+        kind: "system_admin",
+        demoMode: true,
+        demoRole: "judge",
+      });
+
+      const me = await app.inject({
+        method: "GET",
+        url: "/api/v1/auth/me",
+        headers: { cookie },
+      });
+      expect(me.json().demoRole).toBe("judge");
+
+      const back = await app.inject({
+        method: "POST",
+        url: "/api/v1/admin/demo/switch-role",
+        headers: { cookie },
+        payload: { role: "system_admin" },
+      });
+      expect(back.statusCode).toBe(200);
+      expect(back.json().demoRole).toBeNull();
+
+      const audits = listAuditEntries(db, { action: "demo.switch_role" });
+      expect(audits.total).toBe(2);
+      expect(audits.entries.every((entry) => entry.actorRole === "system_admin")).toBe(true);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+});
+
+describe("first-run bootstrap", () => {
+  it("lets System Admin create a meeting, official, and printable QR", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const keys = loadQrSigningKey(paths);
+    const resolveAuth = createResolveAuth({ getDb: () => db, sessionSecret });
+    const app = await buildApp({
+      db,
+      resolveAuth,
+      sessionSecret,
+      qrPublicKey: keys.publicKey,
+      qrPrivateKey: keys.privateKey,
+      cookieSecure: false,
+      adminPassword: ADMIN_PASSWORD,
+      publicUrl: PUBLIC_URL,
+      demoMode: false,
+    });
+    try {
+      const login = await app.inject({
+        method: "POST",
+        url: "/api/v1/admin/login",
+        payload: { password: ADMIN_PASSWORD },
+      });
+      const sessionId = readSetCookieSessionId(login.headers["set-cookie"], sessionSecret);
+      const cookie = cookieHeader(sessionId, sessionSecret);
+
+      const statusEmpty = await app.inject({
+        method: "GET",
+        url: "/api/v1/admin/setup/status",
+        headers: { cookie },
+      });
+      expect(statusEmpty.statusCode).toBe(200);
+      expect(statusEmpty.json()).toMatchObject({
+        empty: true,
+        meetingCount: 0,
+        publicUrlConfigured: true,
+      });
+
+      const meeting = await app.inject({
+        method: "POST",
+        url: "/api/v1/meetings",
+        headers: { cookie },
+        payload: {
+          name: "Pilot Meeting",
+          startDate: "2026-12-25",
+          endDate: "2026-12-26",
+          venue: "Synthetic Velodrome",
+          trackLengthM: 250,
+          level: "national",
+        },
+      });
+      expect(meeting.statusCode).toBe(201);
+      const meetingId = meeting.json().id as string;
+
+      const official = await app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meetingId}/officials`,
+        headers: { cookie },
+        payload: {
+          personName: "Race Secretary One",
+          roles: ["race_secretary"],
+        },
+      });
+      expect(official.statusCode).toBe(201);
+      const officialId = official.json().id as string;
+
+      const token = await app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meetingId}/tokens/generate`,
+        headers: { cookie },
+        payload: { officialId },
+      });
+      expect(token.statusCode).toBe(201);
+      expect(token.json().loginUrl).toContain("/login#t=");
+      expect(token.json().qrSvg).toContain("<svg");
+
+      const statusReady = await app.inject({
+        method: "GET",
+        url: "/api/v1/admin/setup/status",
+        headers: { cookie },
+      });
+      expect(statusReady.json().empty).toBe(false);
+      expect(statusReady.json().meetingCount).toBe(1);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("rejects bootstrap writes from non-admin sessions", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const keys = loadQrSigningKey(paths);
+    const resolveAuth = createResolveAuth({ getDb: () => db, sessionSecret });
+    const app = await buildApp({
+      db,
+      resolveAuth,
+      sessionSecret,
+      qrPublicKey: keys.publicKey,
+      qrPrivateKey: keys.privateKey,
+      cookieSecure: false,
+      adminPassword: ADMIN_PASSWORD,
+      publicUrl: PUBLIC_URL,
+    });
+    try {
+      const meeting = createMeeting(db, {
+        name: "Existing",
+        startDate: "2026-12-25",
+        endDate: "2026-12-26",
+        venue: "Synthetic Velodrome",
+        trackLengthM: 250,
+        level: "national",
+      });
+      const official = createOfficialWithRoles(db, {
+        meetingId: meeting.id,
+        personName: "Official One",
+        roles: ["pc"],
+      });
+      const token = await issueQrToken(db, keys.privateKey, {
+        officialId: official.id,
+        publicUrl: PUBLIC_URL,
+        actor: { role: "system_admin" },
+      });
+      const session = createOfficialSession(db, {
+        tokenId: token.id,
+        expiresAt: token.expiresAt,
+      });
+      const cookie = cookieHeader(session.id, sessionSecret);
+
+      const create = await app.inject({
+        method: "POST",
+        url: "/api/v1/meetings",
+        headers: { cookie },
+        payload: {
+          name: "Blocked",
+          startDate: "2026-12-25",
+          endDate: "2026-12-26",
+          venue: "X",
+          trackLengthM: 250,
+          level: "national",
+        },
+      });
+      expect(create.statusCode).toBe(403);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+});
+
+describe("GET /api/v1/admin/audit via real admin login", () => {
+  it("returns 200 for System Admin, 403 for officials, 401 when anonymous", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const keys = loadQrSigningKey(paths);
+    const resolveAuth = createResolveAuth({ getDb: () => db, sessionSecret });
+    const app = await buildApp({
+      db,
+      resolveAuth,
+      sessionSecret,
+      qrPublicKey: keys.publicKey,
+      qrPrivateKey: keys.privateKey,
+      cookieSecure: false,
+      adminPassword: ADMIN_PASSWORD,
+      publicUrl: PUBLIC_URL,
+    });
+    try {
+      const unauth = await app.inject({ method: "GET", url: "/api/v1/admin/audit" });
+      expect(unauth.statusCode).toBe(401);
+
+      const meeting = createMeeting(db, {
+        name: "Audit Meeting",
+        startDate: "2026-12-25",
+        endDate: "2026-12-26",
+        venue: "Synthetic Velodrome",
+        trackLengthM: 250,
+        level: "national",
+      });
+      const official = createOfficialWithRoles(db, {
+        meetingId: meeting.id,
+        personName: "Official One",
+        roles: ["race_secretary"],
+      });
+      const token = await issueQrToken(db, keys.privateKey, {
+        officialId: official.id,
+        publicUrl: PUBLIC_URL,
+        actor: { role: "system_admin" },
+      });
+      const officialSession = createOfficialSession(db, {
+        tokenId: token.id,
+        expiresAt: token.expiresAt,
+      });
+
+      const forbidden = await app.inject({
+        method: "GET",
+        url: "/api/v1/admin/audit",
+        headers: { cookie: cookieHeader(officialSession.id, sessionSecret) },
+      });
+      expect(forbidden.statusCode).toBe(403);
+
+      const login = await app.inject({
+        method: "POST",
+        url: "/api/v1/admin/login",
+        payload: { password: ADMIN_PASSWORD },
+      });
+      expect(login.statusCode).toBe(200);
+      const sessionId = readSetCookieSessionId(login.headers["set-cookie"], sessionSecret);
+
+      const admin = await app.inject({
+        method: "GET",
+        url: "/api/v1/admin/audit",
+        headers: { cookie: cookieHeader(sessionId, sessionSecret) },
+      });
+      expect(admin.statusCode).toBe(200);
+      expect(admin.json().total).toBeGreaterThanOrEqual(1);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+});

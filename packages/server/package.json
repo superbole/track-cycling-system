@@ -21,11 +21,13 @@
     "@tcs/shared": "*",
     "better-sqlite3": "^13.2.0",
     "fastify": "^5.2.0",
-    "jose": "^6.3.1"
+    "jose": "^6.3.1",
+    "qrcode": "^1.5.4"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^22.10.2",
+    "@types/qrcode": "^1.5.6",
     "@vitest/coverage-v8": "3.2.7",
     "tsx": "^4.19.2",
     "vitest": "^3.0.5"

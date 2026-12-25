@@ -15,6 +15,8 @@ export type RegisterAuthRoutesOptions = {
   sessionSecret: string;
   cookieSecure: boolean;
   resolveAuth: ResolveAuth;
+  /** Whether TCS_DEMO_MODE=true (surfaced on System Admin /me). */
+  demoMode?: boolean;
 };
 
 function sendError(
@@ -107,7 +109,7 @@ export async function registerAuthRoutes(
         meetingId: result.meetingId,
         tokenId: result.tokenId,
       },
-      result.tokenRoles,
+      { tokenRoles: result.tokenRoles, demoMode: options.demoMode === true },
     );
 
     return AuthMeResponseSchema.parse(body);
@@ -143,6 +145,8 @@ export async function registerAuthRoutes(
       return sendError(reply, 401, "unauthorized", "Authentication required");
     }
     request.auth = auth;
-    return AuthMeResponseSchema.parse(buildAuthMeResponse(options.getDb(), auth));
+    return AuthMeResponseSchema.parse(
+      buildAuthMeResponse(options.getDb(), auth, { demoMode: options.demoMode === true }),
+    );
   });
 }

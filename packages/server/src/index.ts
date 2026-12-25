@@ -92,7 +92,11 @@ const app = await buildApp({
   resolveAuth,
   sessionSecret,
   qrPublicKey: qrKeys.publicKey,
+  qrPrivateKey: qrKeys.privateKey,
   cookieSecure: config.cookieSecure,
+  adminPassword: config.adminPassword,
+  demoMode: config.demoMode,
+  ...(config.publicUrl !== undefined ? { publicUrl: config.publicUrl } : {}),
   ...(config.trustProxy !== undefined ? { trustProxy: config.trustProxy } : {}),
 });
 

@@ -8,6 +8,8 @@ export type RequestAuth =
   | {
       kind: "system_admin";
       sessionId: string;
+      /** Demo-mode overlay role; null/undefined when on the System Admin screen. */
+      demoRole?: OfficialRole | null;
     }
   | {
       kind: "official";

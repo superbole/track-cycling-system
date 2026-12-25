@@ -1,6 +1,6 @@
 # System Admin & Deployment Guide
 
-**Status:** V0.1 deployment and backup CLI documented. Audit log view is available at `/admin/audit`. Other admin UI workflows are marked `_TODO` until those features land.  
+**Status:** V0.1 deployment, backup CLI, System Admin login, first-run setup, demo role switcher, and audit log are documented.  
 **Spec:** SPEC.md sections 2.2–2.6, 5.4–5.5, 8.3, 9.4.
 
 ## What this role does
@@ -11,15 +11,11 @@ SPEC.md 9.4 describes Docker Compose on a cloud host or race laptop. Options 3 (
 
 ## Sign in
 
-`TCS_ADMIN_PASSWORD` and `TCS_DEMO_MODE` are loaded from the environment today. The admin login screen and demo-mode switcher are not built yet.
+1. Set `TCS_ADMIN_PASSWORD` in the environment (admin login returns 503 if unset or empty).
+2. Open `/admin/login` and sign in with that password.
+3. From `/admin`, open first-run setup, the audit log, or (when enabled) the demo role switcher.
 
-When they land (_TODO: fill when admin login lands_):
-
-1. Set `TCS_ADMIN_PASSWORD` in the environment (admin login is disabled if unset).
-2. Open the admin login screen and sign in with that password.
-3. Demo mode only works when `TCS_DEMO_MODE=true` **and** you are signed in as System Admin.
-
-Failed admin attempts are rate-limited (slowed, not locked out). Client IP from forwarded headers is trusted only when `TCS_TRUST_PROXY` names the reverse proxy (SPEC.md 5.4).
+Failed admin attempts are rate-limited (slowed, not locked out). Client IP from forwarded headers is trusted only when `TCS_TRUST_PROXY` names the reverse proxy (SPEC.md 5.4). Successful logins, failed logins (except already rate-limited floods), and logouts are written to the audit log.
 
 ## Environment variables
 
@@ -32,7 +28,7 @@ Source of truth: SPEC.md 2.3 and `.env.example`. Secrets never go in the image, 
 | `HOST` | Bind address (container/runtime) | `0.0.0.0` |
 | `TCS_DATA_DIR` | SQLite file, backups, signing key | `/data` in Docker; local npm scripts use `./data` when unset |
 | `TCS_ADMIN_PASSWORD` | System Admin password | unset → admin login disabled |
-| `TCS_DEMO_MODE` | `true` / `false` | `false` |
+| `TCS_DEMO_MODE` | Enabled only when exactly `true`; any other value is off | `false` |
 | `TCS_PUBLIC_URL` | URL encoded into QR codes; must be the address of the device that runs the meeting | required at setup |
 | `TCS_BACKUP_DIR` | Second backup location on a different disk (e.g. USB at `/backup`) | unset → warning in `local` mode |
 | `TCS_BACKUP_HOST_DIR` | Compose-only: host path bind-mounted at `/backup` | `./.tcs-backup-unused` |
@@ -88,20 +84,21 @@ If the laptop was lost or stolen, SPEC.md 2.4 requires restore with a **new** si
 
 ## Demo mode
 
-- Enable only for demos: `TCS_DEMO_MODE=true`.
-- Intended behaviour when the UI lands: requires System Admin sign-in; opens each role screen without scanning; every switch is audited.
-- Turn it off (`false`) at real events. The pilot uses QR codes on officials' phones.
-- _TODO: fill the demo-mode UI steps when that feature lands._
+- Enable only for demos: `TCS_DEMO_MODE=true` (exact string; anything else is off).
+- Sign in as System Admin, then use the demo banner on `/admin` or `/admin/setup` to open any official role screen without scanning.
+- Every switch (including back to System Admin) is audited. The underlying session stays System Admin.
+- Turn it off at real events. The pilot uses QR codes on officials' phones.
+- When demo mode is off, demo API endpoints return 404. Non-admin sessions always get 403 on demo endpoints.
 
 ## Common admin tasks
 
 ### First setup
 
 - [ ] Copy `.env.example` to `.env` and set only the values you need.
-- [ ] Start with one of the options below.
-- [ ] Create the meeting on the device that will run it (or import a setup bundle prepared in the cloud; see SPEC.md 2.6). _TODO: meeting create UI_
-- [ ] Add the Race Secretary as an official and print their QR code. They do the rest. Server helpers for meeting + official + QR issue exist; admin UI screens land with #6 / #9 / #15.
 - [ ] Set `TCS_PUBLIC_URL` to the address officials will open (cloud HTTPS URL, or local HTTPS name/IP).
+- [ ] Set `TCS_ADMIN_PASSWORD` and start with one of the options below.
+- [ ] Sign in at `/admin/login`, then open `/admin/setup`.
+- [ ] Create the meeting, add the first official (normally the Race Secretary), generate and print their QR code. They do the rest.
 
 ### Local HTTPS (multi-device at a venue)
 
