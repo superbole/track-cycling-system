@@ -124,7 +124,7 @@ jobs:
             - "Blockers:" then a short list; write "None" if there are none.
             - "Nits:" then a short list; write "None" if there are none.
             - Short, plain sentences. Link the SPEC.md section instead of quoting it.
-            - A product question for the maintainer goes in one line that starts "Decision needed:" with your recommendation.
+            - Whenever you flag a "Decision needed:", an open question, or a follow-up item (for example an uncaptured design question or a deferred hardening step), put it in a block that starts with "Decision needed:" (include your recommendation) and, in that same line/block, propose a linked GitHub issue for the maintainer to create: suggested issue title, suggested repo labels (`area:*`, `priority:*`, and `version:*` or `milestone:*`), and a target milestone. Propose only; never create or comment on the issue yourself (Hard limits). Open decisions must be captured as tracked issues, not left buried in PR review threads or doc caveats.
             - Last line: "Checked at <first 7 characters of the commit above>".
 
             Hard limits:
