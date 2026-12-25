@@ -14,14 +14,20 @@ async function main(): Promise<void> {
   const result = await restoreFromBackup({ paths, bundlePath });
 
   console.log(`Restored from ${result.bundlePath}`);
+  if (result.serverStopped) {
+    console.log("Stopped the running server before swapping the database.");
+  }
   if (result.preRestoreBackupPath) {
     console.log(`Pre-restore backup saved at ${result.preRestoreBackupPath}`);
+  }
+  if (result.damagedDatabasePath) {
+    console.warn(`Previous database was unreadable; kept at ${result.damagedDatabasePath}`);
   }
   console.log(`Carried revocations: ${result.carriedRevocations}`);
 
   if (result.needsTokenReview) {
     console.warn(
-      "Previous database was unavailable. Review active tokens before officials log in:",
+      "Previous database did not hold this meeting's tokens. Review active tokens before officials log in:",
     );
     for (const token of result.activeTokens) {
       console.warn(

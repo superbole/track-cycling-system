@@ -75,6 +75,9 @@ TCS_DATA_DIR=./data npm run backup
 TCS_DATA_DIR=./data npm run restore -- ./data/backups/<timestamp>
 ```
 
+Restore stops a running server first, then swaps the database. Start the server again afterwards.
+
+
 ### Checks
 
 ```bash

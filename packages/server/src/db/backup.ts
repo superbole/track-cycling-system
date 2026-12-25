@@ -44,6 +44,8 @@ export type CreateBackupOptions = {
   /** Override retention count (default 48). */
   retain?: number;
   now?: Date;
+  /** Bundle directories that prune must not delete (e.g. the bundle being restored). */
+  keepPaths?: string[];
 };
 
 function listBundleDirs(backupsDir: string): string[] {
@@ -62,15 +64,30 @@ function listBundleDirs(backupsDir: string): string[] {
     .sort();
 }
 
-/** Remove older primary backup bundles, keeping the newest `retain` ones. */
-export function pruneBackups(backupsDir: string, retain: number = BACKUP_RETENTION): void {
+/**
+ * Remove older backup bundles, keeping the newest `retain` ones.
+ * `keepPaths` are never deleted (used so restore cannot prune the bundle it needs).
+ */
+export function pruneBackups(
+  backupsDir: string,
+  retain: number = BACKUP_RETENTION,
+  keepPaths: string[] = [],
+): void {
+  const keep = new Set(keepPaths.map((entry) => path.resolve(entry)));
   const bundles = listBundleDirs(backupsDir);
-  const excess = bundles.length - retain;
+  let excess = bundles.length - retain;
   if (excess <= 0) {
     return;
   }
-  for (const bundle of bundles.slice(0, excess)) {
+  for (const bundle of bundles) {
+    if (excess <= 0) {
+      return;
+    }
+    if (keep.has(path.resolve(bundle))) {
+      continue;
+    }
     rmSync(bundle, { recursive: true, force: true });
+    excess -= 1;
   }
 }
 
@@ -109,13 +126,38 @@ function hardenBundlePermissions(bundlePath: string): void {
 
 function copyToSecondary(
   bundlePath: string,
-  secondaryBackupDir: string,
-): { secondaryPath: string } | { warning: string } {
+  paths: DataPaths,
+  retain: number,
+): { secondaryPath?: string; warning?: string } {
+  const secondaryBackupDir = paths.secondaryBackupDir;
+  if (!secondaryBackupDir) {
+    return {};
+  }
+
+  if (!existsSync(secondaryBackupDir)) {
+    return {
+      warning: `TCS_BACKUP_DIR is missing (${secondaryBackupDir}); not creating it. Plug in the second disk or USB drive.`,
+    };
+  }
+
   try {
-    mkdirSync(secondaryBackupDir, { recursive: true, mode: 0o700 });
+    const dataDev = statSync(paths.dataDir).dev;
+    const secondaryDev = statSync(secondaryBackupDir).dev;
+    const sameDisk = dataDev === secondaryDev;
+
     const destination = path.join(secondaryBackupDir, path.basename(bundlePath));
     cpSync(bundlePath, destination, { recursive: true });
     hardenBundlePermissions(destination);
+    pruneBackups(secondaryBackupDir, retain);
+
+    if (sameDisk) {
+      return {
+        secondaryPath: destination,
+        warning:
+          "TCS_BACKUP_DIR is on the same disk as TCS_DATA_DIR; a disk failure would lose both copies.",
+      };
+    }
+
     return { secondaryPath: destination };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -166,18 +208,15 @@ export async function createBackup(options: CreateBackupOptions): Promise<Backup
   );
 
   hardenBundlePermissions(bundlePath);
-  pruneBackups(paths.backupsDir, retain);
+  pruneBackups(paths.backupsDir, retain, options.keepPaths ?? []);
 
   let secondaryPath: string | undefined;
   let secondaryWarning: string | undefined;
 
   if (paths.secondaryBackupDir) {
-    const secondary = copyToSecondary(bundlePath, paths.secondaryBackupDir);
-    if ("secondaryPath" in secondary) {
-      secondaryPath = secondary.secondaryPath;
-    } else {
-      secondaryWarning = secondary.warning;
-    }
+    const secondary = copyToSecondary(bundlePath, paths, retain);
+    secondaryPath = secondary.secondaryPath;
+    secondaryWarning = secondary.warning;
   } else if (paths.mode === "local") {
     secondaryWarning =
       "TCS_BACKUP_DIR is unset; backups exist only on this device. Set it to a second disk (e.g. encrypted USB).";

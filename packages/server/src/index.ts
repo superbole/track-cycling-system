@@ -1,6 +1,8 @@
 import { buildApp, defaultWebDistPath } from "./app.js";
 import {
+  acquireServerLock,
   initDatabase,
+  releaseServerLock,
   startMeetingBackupScheduler,
   type ActiveMeetingBackupScheduler,
   type SqliteDatabase,
@@ -25,6 +27,8 @@ if (migrateResult.backedUp) {
 if (secondaryBackupWarning) {
   console.warn(secondaryBackupWarning);
 }
+
+acquireServerLock(paths);
 
 const app = await buildApp({ webDistPath });
 
@@ -56,6 +60,7 @@ try {
   });
 } catch (error) {
   console.error(error);
+  releaseServerLock(paths);
   database?.close();
   process.exit(1);
 }
@@ -65,6 +70,7 @@ async function shutdown(): Promise<void> {
   await app.close();
   database?.close();
   database = undefined;
+  releaseServerLock(paths);
 }
 
 process.on("SIGINT", () => {

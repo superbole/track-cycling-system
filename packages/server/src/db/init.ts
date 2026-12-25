@@ -32,7 +32,7 @@ export async function initDatabase(options: InitDatabaseOptions = {}): Promise<I
   const paths = options.paths ?? resolveDataPaths(options.env ?? process.env);
   const migrationsDir = options.migrationsDir ?? defaultMigrationsDir();
 
-  ensureSessionSecret(paths);
+  ensureSessionSecret(paths, options.env ?? process.env);
 
   const db = openDatabase(paths.dbPath);
   assertWalAndForeignKeys(db);

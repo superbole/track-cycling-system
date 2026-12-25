@@ -1,10 +1,13 @@
+import { spawn } from "node:child_process";
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -21,6 +24,7 @@ import {
   readJournalMode,
   resolveDataPaths,
   restoreFromBackup,
+  serverLockPath,
   writeSecretFile,
   type DataPaths,
   type SqliteDatabase,
@@ -300,6 +304,9 @@ describe("backup and restore", () => {
       expect(result.manifest.includesSessionSecret).toBe(true);
       expect(result.secondaryPath).toBeDefined();
       expect(result.secondaryPath && existsSync(result.secondaryPath)).toBe(true);
+      if (statSync(root).dev === statSync(secondary).dev) {
+        expect(result.secondaryWarning).toMatch(/same disk/);
+      }
       expect(readFileSync(path.join(result.bundlePath!, "qr_signing_key"), "utf8")).toBe(
         "test-qr-signing-key",
       );
@@ -410,5 +417,252 @@ describe("backup and restore", () => {
 
     expect(result.needsTokenReview).toBe(true);
     expect(result.activeTokens.map((t) => t.id).sort()).toEqual([ids.activeTokenId].sort());
+  });
+
+  it("restores when the current database file is corrupt and keeps the damaged file", async () => {
+    const root = makeTempDir();
+    const paths = makePaths(root);
+    const { db } = await initDatabase({ paths });
+    const ids = seedMeetingGraph(db);
+    const bundle = await createBackup({ paths, db });
+    db.close();
+
+    writeFileSync(paths.dbPath, "this is not a sqlite database");
+    rmSync(`${paths.dbPath}-wal`, { force: true });
+    rmSync(`${paths.dbPath}-shm`, { force: true });
+
+    const result = await restoreFromBackup({
+      paths,
+      bundlePath: bundle.bundlePath,
+    });
+
+    expect(result.needsTokenReview).toBe(true);
+    expect(result.damagedDatabasePath).toBeDefined();
+    expect(result.damagedDatabasePath && existsSync(result.damagedDatabasePath)).toBe(true);
+    expect(readFileSync(result.damagedDatabasePath!, "utf8")).toBe("this is not a sqlite database");
+
+    const restored = openDatabase(paths.dbPath);
+    try {
+      const meeting = restored.prepare(`SELECT id FROM Meeting WHERE id = ?`).get(ids.meetingId) as
+        { id: string } | undefined;
+      expect(meeting?.id).toBe(ids.meetingId);
+    } finally {
+      restored.close();
+    }
+  });
+
+  it("asks for a token review when the spare laptop only has an empty migrated database", async () => {
+    const sourceRoot = makeTempDir();
+    const sourcePaths = makePaths(sourceRoot);
+    const { db } = await initDatabase({ paths: sourcePaths });
+    const ids = seedMeetingGraph(db);
+    const bundle = await createBackup({ paths: sourcePaths, db });
+    db.close();
+
+    const spareRoot = makeTempDir();
+    const sparePaths = makePaths(spareRoot);
+    const spare = await initDatabase({ paths: sparePaths });
+    spare.db.close();
+
+    const spareBundleDir = path.join(spareRoot, "usb-bundle");
+    mkdirSync(spareBundleDir);
+    cpSync(bundle.bundlePath, spareBundleDir, { recursive: true });
+
+    const result = await restoreFromBackup({
+      paths: sparePaths,
+      bundlePath: spareBundleDir,
+    });
+
+    expect(result.needsTokenReview).toBe(true);
+    expect(result.activeTokens.map((t) => t.id)).toEqual([ids.activeTokenId]);
+  });
+
+  it("restores the oldest backup even when the pre-restore snapshot would prune it", async () => {
+    const root = makeTempDir();
+    const paths = makePaths(root);
+    const { db } = await initDatabase({ paths });
+    seedMeetingGraph(db);
+
+    const oldest = await createBackup({
+      paths,
+      db,
+      retain: 2,
+      now: new Date("2026-12-25T01:00:00.000Z"),
+    });
+    await createBackup({
+      paths,
+      db,
+      retain: 2,
+      now: new Date("2026-12-25T02:00:00.000Z"),
+    });
+
+    expect(existsSync(oldest.bundlePath)).toBe(true);
+    db.close();
+
+    const result = await restoreFromBackup({
+      paths,
+      bundlePath: oldest.bundlePath,
+      now: new Date("2026-12-25T03:00:00.000Z"),
+    });
+
+    expect(result.preRestoreBackupPath).toBeDefined();
+    const restored = openDatabase(paths.dbPath);
+    try {
+      const count = restored.prepare(`SELECT COUNT(*) AS count FROM Meeting`).get() as {
+        count: number;
+      };
+      expect(count.count).toBe(1);
+    } finally {
+      restored.close();
+    }
+  });
+
+  it("does not create a missing TCS_BACKUP_DIR and warns instead", async () => {
+    const root = makeTempDir();
+    const missing = path.join(makeTempDir(), "usb-unplugged");
+    const paths = makePaths(root, missing);
+    const { db } = await initDatabase({ paths });
+
+    try {
+      const result = await createBackup({ paths, db });
+      expect(existsSync(result.bundlePath)).toBe(true);
+      expect(existsSync(missing)).toBe(false);
+      expect(result.secondaryPath).toBeUndefined();
+      expect(result.secondaryWarning).toMatch(/missing/);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("stops a running server lock holder before swapping the database", async () => {
+    const root = makeTempDir();
+    const paths = makePaths(root);
+    const { db } = await initDatabase({ paths });
+    seedMeetingGraph(db);
+    const bundle = await createBackup({ paths, db });
+    db.close();
+
+    const lockPath = serverLockPath(paths);
+    const child = spawn(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        `
+        import { writeFileSync } from "node:fs";
+        import Database from "better-sqlite3";
+        writeFileSync(${JSON.stringify(lockPath)}, String(process.pid) + "\\n");
+        const db = new Database(${JSON.stringify(paths.dbPath)});
+        db.pragma("journal_mode = WAL");
+        process.stdout.write("ready\\n");
+        setInterval(() => {
+          try {
+            db.prepare("UPDATE Meeting SET name = name").run();
+          } catch {}
+        }, 20);
+        process.on("SIGTERM", () => {
+          db.close();
+          process.exit(0);
+        });
+        `,
+      ],
+      {
+        cwd: path.resolve(import.meta.dirname, "../.."),
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
+
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("child did not become ready")), 5000);
+      child.stdout?.on("data", (chunk: Buffer) => {
+        if (chunk.toString().includes("ready")) {
+          clearTimeout(timer);
+          resolve();
+        }
+      });
+      child.on("error", reject);
+      child.on("exit", (code) => {
+        clearTimeout(timer);
+        reject(new Error(`child exited early: ${code}`));
+      });
+    });
+
+    const result = await restoreFromBackup({
+      paths,
+      bundlePath: bundle.bundlePath,
+    });
+
+    if (child.exitCode === null && child.signalCode === null) {
+      await new Promise<void>((resolve) => {
+        child.on("exit", () => resolve());
+      });
+    }
+
+    expect(result.serverStopped).toBe(true);
+    expect(child.exitCode === 0 || child.signalCode === "SIGTERM").toBe(true);
+
+    const restored = openDatabase(paths.dbPath);
+    try {
+      restored.prepare(`UPDATE Meeting SET name = ? WHERE id IS NOT NULL`).run("After restore");
+    } finally {
+      restored.close();
+    }
+
+    const reopened = openDatabase(paths.dbPath);
+    try {
+      const row = reopened.prepare(`SELECT name FROM Meeting LIMIT 1`).get() as { name: string };
+      expect(row.name).toBe("After restore");
+    } finally {
+      reopened.close();
+    }
+  });
+
+  it("uses TCS_SESSION_SECRET when set", async () => {
+    const root = makeTempDir();
+    const { db, paths } = await initDatabase({
+      env: {
+        TCS_DATA_DIR: root,
+        TCS_MODE: "local",
+        TCS_SESSION_SECRET: "from-env-secret",
+      },
+    });
+    try {
+      expect(readFileSync(paths.sessionSecretPath, "utf8")).toBe("from-env-secret");
+    } finally {
+      db.close();
+    }
+  });
+
+  it("prunes the second backup location to the same retention", async () => {
+    const root = makeTempDir();
+    const secondary = makeTempDir();
+    const paths = makePaths(root, secondary);
+    const { db } = await initDatabase({ paths });
+
+    try {
+      await createBackup({
+        paths,
+        db,
+        retain: 2,
+        now: new Date("2026-12-25T01:00:00.000Z"),
+      });
+      await createBackup({
+        paths,
+        db,
+        retain: 2,
+        now: new Date("2026-12-25T02:00:00.000Z"),
+      });
+      await createBackup({
+        paths,
+        db,
+        retain: 2,
+        now: new Date("2026-12-25T03:00:00.000Z"),
+      });
+
+      expect(readdirSync(paths.backupsDir)).toHaveLength(2);
+      expect(readdirSync(secondary)).toHaveLength(2);
+    } finally {
+      db.close();
+    }
   });
 });

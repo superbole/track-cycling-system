@@ -10,6 +10,14 @@ export {
 } from "./backup.js";
 export { initDatabase, migrateWithPreBackup, type InitDatabaseResult } from "./init.js";
 export {
+  acquireServerLock,
+  readServerLockPid,
+  releaseServerLock,
+  SERVER_LOCK_FILENAME,
+  serverLockPath,
+  stopServerIfRunning,
+} from "./lock.js";
+export {
   defaultMigrationsDir,
   listPendingMigrations,
   loadMigrationFiles,
@@ -23,6 +31,7 @@ export {
   openDatabase,
   readForeignKeys,
   readJournalMode,
+  tryOpenExistingDatabase,
   type SqliteDatabase,
 } from "./open.js";
 export {

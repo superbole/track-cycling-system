@@ -5,9 +5,22 @@ import type { DataPaths } from "./paths.js";
 
 const SESSION_SECRET_BYTES = 32;
 
-/** Ensure the session secret file exists under the data directory (SPEC.md 2.3). */
-export function ensureSessionSecret(paths: DataPaths): string {
+/**
+ * Session secret from `TCS_SESSION_SECRET`, otherwise generated and stored in
+ * the data directory (SPEC.md 2.3). The env value is written to the file so
+ * backups include it.
+ */
+export function ensureSessionSecret(
+  paths: DataPaths,
+  env: NodeJS.ProcessEnv = process.env,
+): string {
   mkdirSync(paths.dataDir, { recursive: true, mode: 0o700 });
+
+  const fromEnv = env.TCS_SESSION_SECRET?.trim();
+  if (fromEnv && fromEnv.length > 0) {
+    writeFileSync(paths.sessionSecretPath, fromEnv, { mode: 0o600 });
+    return fromEnv;
+  }
 
   if (!existsSync(paths.sessionSecretPath)) {
     const secret = randomBytes(SESSION_SECRET_BYTES).toString("hex");
