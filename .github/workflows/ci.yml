@@ -120,6 +120,8 @@ jobs:
       # Verified pinned tool invocation: rhysd/actionlint v1.7.12
       # (tag v1.7.12 -> 914e7df21a07ef503a81201c76d2b11c789d3fca).
       # Binary checksum from the release checksums.txt for linux_amd64.
+      # Dependabot does not bump this download; update version and checksum by hand.
+
       - name: Install actionlint
         run: |
           set -euo pipefail

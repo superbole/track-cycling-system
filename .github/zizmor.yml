@@ -1,12 +1,14 @@
 # Accepted findings for the Claude automation workflow.
 # Do not change Claude's triggers or permission model to silence these;
 # they are intentional (AGENTS.md / Claude on GitHub).
+# Line-level ignores so a new finding elsewhere in claude.yml still fails CI.
 rules:
   dangerous-triggers:
     ignore:
-      # issue_comment (and related) required so @claude mentions work.
-      - claude.yml
+      # issue_comment required so @claude mentions work.
+      - claude.yml:17
   artipacked:
     ignore:
       # Claude job needs credentials available to push branches; leave as-is.
-      - claude.yml
+      - claude.yml:52
+      - claude.yml:86
