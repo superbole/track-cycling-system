@@ -200,7 +200,7 @@ Race-day failure: restore the latest bundle from `TCS_BACKUP_DIR` onto a spare l
 
 **Experimental.** Pocket-sized venue server without a laptop. Runs the same Docker image on a Pi, powered by a USB power bank, with a small travel router for the officials' Wi-Fi.
 
-SPEC.md item 23 is a **should** goal of a k6 load test with 50–100 phones. That test is not in CI yet, so this guide does not claim a measured client count. Prefer a **Pi 4 or Pi 5**. Pi Zero 2 W (512 MB RAM) can run the image on 64-bit OS, but treat it as a trial board only until the load test covers it.
+The 50–100 phone target is SPEC.md item 23 (should, reliability goal) and the k6 load test in SPEC.md 8.5. That test is not in CI yet, so this guide does not claim a measured client count. Prefer a **Pi 4 or Pi 5**. Pi Zero 2 W (512 MB RAM) can run the image on 64-bit OS, but treat it as a trial board only until the load test covers it.
 
 **Why this shape:** the Pi holds state; the travel router provides a stable AP for many clients. Prefer this over an Android hotspot for multi-device meets (see the hotspot note under Option 4).
 
