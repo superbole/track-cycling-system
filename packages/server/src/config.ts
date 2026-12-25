@@ -1,6 +1,9 @@
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 
+/** Matches SPEC.md 2.3 and the container default. */
+export const DEFAULT_DATA_DIR = "/data";
+
 export type AppConfig = {
   mode: "cloud" | "local";
   port: number;
@@ -16,7 +19,13 @@ export type AppConfig = {
 };
 
 function readMode(raw: string | undefined): "cloud" | "local" {
-  return raw === "cloud" ? "cloud" : "local";
+  if (raw === undefined || raw === "") {
+    return "local";
+  }
+  if (raw === "cloud" || raw === "local") {
+    return raw;
+  }
+  throw new Error(`Invalid TCS_MODE "${raw}"; expected "cloud" or "local"`);
 }
 
 function readBoolean(raw: string | undefined, fallback: boolean): boolean {
@@ -36,10 +45,9 @@ function readOptional(raw: string | undefined): string | undefined {
 /** Load runtime config from SPEC.md 2.3 environment variables. */
 export function loadConfig(
   env: NodeJS.ProcessEnv = process.env,
-  defaults: { webDistPath?: string } = {},
+  defaults: { webDistPath?: string; dataDir?: string } = {},
 ): AppConfig {
-  // Container image sets TCS_DATA_DIR=/data. Outside Docker, default to ./data.
-  const dataDir = path.resolve(env.TCS_DATA_DIR ?? "data");
+  const dataDir = path.resolve(env.TCS_DATA_DIR?.trim() || defaults.dataDir || DEFAULT_DATA_DIR);
 
   return {
     mode: readMode(env.TCS_MODE),

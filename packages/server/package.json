@@ -6,8 +6,8 @@
   "main": "./dist/index.js",
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "dev": "tsx watch src/index.ts",
-    "start": "node dist/index.js",
+    "dev": "TCS_DATA_DIR=${TCS_DATA_DIR:-./data} tsx watch src/index.ts",
+    "start": "TCS_DATA_DIR=${TCS_DATA_DIR:-./data} node dist/index.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run"
   },

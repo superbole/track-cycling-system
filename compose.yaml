@@ -1,5 +1,9 @@
 # Single-container deploy for cloud and race-laptop (SPEC.md 2.3, 2.4, 9.4).
 # Optional local HTTPS (Caddy) can be added later; cloud pilots use the provider's TLS.
+#
+# Second-location backups (USB): set TCS_BACKUP_HOST_DIR to the host mount and
+# TCS_BACKUP_DIR=/backup. The container user is uid 10001; that path must be
+# writable by 10001 (see docs/user-guide/sysadmin.md).
 
 name: track-cycling-system
 
@@ -24,6 +28,9 @@ services:
       TCS_SESSION_SECRET: ${TCS_SESSION_SECRET:-}
     volumes:
       - tcs-data:/data
+      # Bind the host backup disk at /backup. Defaults to a local unused dir
+      # so compose still starts when TCS_BACKUP_HOST_DIR is unset.
+      - ${TCS_BACKUP_HOST_DIR:-./.tcs-backup-unused}:/backup
     restart: unless-stopped
 
 volumes:

@@ -11,6 +11,8 @@ node_modules
 **/node_modules
 **/dist
 **/coverage
+data
+.tcs-backup-unused
 **/*.tsbuildinfo
 .vite
 dev-dist

@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { ensureDataDir, loadConfig } from "./config.js";
+import { DEFAULT_DATA_DIR, ensureDataDir, loadConfig } from "./config.js";
 
 describe("loadConfig", () => {
   const scratchDirs: string[] = [];
@@ -19,7 +19,7 @@ describe("loadConfig", () => {
     expect(config.mode).toBe("local");
     expect(config.port).toBe(8080);
     expect(config.host).toBe("0.0.0.0");
-    expect(config.dataDir).toBe(path.resolve("data"));
+    expect(config.dataDir).toBe(path.resolve(DEFAULT_DATA_DIR));
     expect(config.demoMode).toBe(false);
     expect(config.adminPassword).toBeUndefined();
     expect(config.publicUrl).toBeUndefined();
@@ -58,8 +58,8 @@ describe("loadConfig", () => {
     });
   });
 
-  it("treats unknown TCS_MODE values as local", () => {
-    expect(loadConfig({ TCS_MODE: "staging" }).mode).toBe("local");
+  it("rejects unknown TCS_MODE values", () => {
+    expect(() => loadConfig({ TCS_MODE: "staging" })).toThrow(/Invalid TCS_MODE/);
   });
 
   it("creates the data directory when missing", () => {

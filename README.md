@@ -59,6 +59,8 @@ npm run dev
 - Fastify API on `http://127.0.0.1:8080` (`GET /api/v1/health`)
 - Vite PWA on `http://127.0.0.1:5173` (proxies `/api` to the server)
 
+Local npm scripts use `./data` when `TCS_DATA_DIR` is unset. The container default remains `/data`.
+
 ### Production-style local build
 
 ```bash
@@ -66,7 +68,7 @@ npm run build
 npm start -w @tcs/server
 ```
 
-The server listens on `PORT` (default `8080`), serves `GET /api/v1/health`, and hosts the built PWA from `packages/web/dist` with SPA fallback.
+The server listens on `PORT` (default `8080`), serves `GET /api/v1/health`, and hosts the built PWA from `packages/web/dist` with SPA fallback. Set `TCS_DATA_DIR` to a writable directory for a custom data path (SPEC.md 2.3 default is `/data`).
 
 ### Checks
 
@@ -107,6 +109,8 @@ docker compose logs -f tcs
 docker compose exec tcs sh
 docker compose build --no-cache
 ```
+
+For a USB or second-disk backup, set `TCS_BACKUP_HOST_DIR` to the host mount, set `TCS_BACKUP_DIR=/backup`, and give that host path write access to uid `10001`. See `docs/user-guide/sysadmin.md`.
 
 Configuration is by the environment variables in SPEC.md section 2.3 (see `.env.example`): `TCS_MODE`, `PORT`, `TCS_DATA_DIR`, `TCS_ADMIN_PASSWORD`, `TCS_DEMO_MODE`, `TCS_PUBLIC_URL`, `TCS_BACKUP_DIR`, `TCS_TRUST_PROXY`, `TCS_SESSION_SECRET`.
 

@@ -1,12 +1,15 @@
 # Multi-stage build for a single non-root image (SPEC.md 2.2, 2.4, 9.4).
 # Secrets are never baked in; configure at runtime via environment variables.
+#
+# deps / prod-deps use the full bookworm image so native modules such as
+# better-sqlite3 can compile (python3, make, g++). The runtime stage stays slim.
 
 ARG NODE_VERSION=22
 
 # -----------------------------------------------------------------------------
 # Dependencies (full install for build tooling)
 # -----------------------------------------------------------------------------
-FROM node:${NODE_VERSION}-bookworm-slim AS deps
+FROM node:${NODE_VERSION}-bookworm AS deps
 WORKDIR /app
 
 COPY package.json package-lock.json ./
@@ -27,12 +30,13 @@ COPY packages/shared packages/shared
 COPY packages/web packages/web
 COPY packages/server packages/server
 
-RUN npm run build
+RUN npm run build \
+  && mkdir -p packages/server/migrations
 
 # -----------------------------------------------------------------------------
 # Production node_modules only (keeps workspace package deps)
 # -----------------------------------------------------------------------------
-FROM node:${NODE_VERSION}-bookworm-slim AS prod-deps
+FROM node:${NODE_VERSION}-bookworm AS prod-deps
 WORKDIR /app
 
 COPY package.json package-lock.json ./
@@ -53,8 +57,8 @@ FROM node:${NODE_VERSION}-bookworm-slim AS runtime
 
 RUN groupadd --gid 10001 tcs \
   && useradd --uid 10001 --gid tcs --home-dir /app --shell /usr/sbin/nologin tcs \
-  && mkdir -p /data \
-  && chown tcs:tcs /data
+  && mkdir -p /data /backup \
+  && chown tcs:tcs /data /backup
 
 WORKDIR /app
 
@@ -78,6 +82,8 @@ COPY --from=prod-deps --chown=tcs:tcs /app/packages/web/node_modules ./packages/
 COPY --from=build --chown=tcs:tcs /app/packages/shared/dist ./packages/shared/dist
 COPY --from=build --chown=tcs:tcs /app/packages/server/dist ./packages/server/dist
 COPY --from=build --chown=tcs:tcs /app/packages/web/dist ./packages/web/dist
+# Present after issue #3; empty directory is fine until then.
+COPY --from=build --chown=tcs:tcs /app/packages/server/migrations ./packages/server/migrations
 
 USER tcs
 
