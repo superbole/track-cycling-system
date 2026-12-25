@@ -20,7 +20,11 @@ export {
   type OfficialRow,
   type SetOfficialRolesOptions,
 } from "./meetings.js";
-export { adminPasswordsEqual } from "./password.js";
+export {
+  adminPasswordsEqual,
+  createAdminPasswordVerifier,
+  type AdminPasswordVerifier,
+} from "./password.js";
 export { buildQrLoginUrl, extractTokenFromLoginUrl, isTokenOnlyInFragment } from "./qr-url.js";
 export { renderQrSvg } from "./qr-svg.js";
 export { isSystemAdmin, requireSystemAdmin } from "./require-system-admin.js";

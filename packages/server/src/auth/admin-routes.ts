@@ -17,6 +17,7 @@ import { loginSystemAdmin } from "./admin-login.js";
 import { setSessionCookie } from "./cookie.js";
 import { switchDemoRole } from "./demo.js";
 import { createFailOnlyRateLimiter } from "./fail-rate-limit.js";
+import { createAdminPasswordVerifier } from "./password.js";
 import { createMeeting, createOfficialWithRoles, type MeetingRow } from "./meetings.js";
 import { renderQrSvg } from "./qr-svg.js";
 import { isSystemAdmin, requireSystemAdmin } from "./require-system-admin.js";
@@ -118,6 +119,23 @@ export async function registerAdminRoutes(
     maxFailures: 10,
     windowMs: 60_000,
   });
+  const verifyAdminPassword =
+    options.adminPassword !== undefined && options.adminPassword !== ""
+      ? createAdminPasswordVerifier(options.adminPassword)
+      : undefined;
+  // One in-flight scrypt at a time so a password flood cannot stall SSE.
+  let verifyChain: Promise<void> = Promise.resolve();
+  const verifyOnce = (password: string): Promise<boolean> => {
+    if (!verifyAdminPassword) {
+      return Promise.resolve(false);
+    }
+    const run = verifyChain.then(() => verifyAdminPassword(password));
+    verifyChain = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  };
 
   app.post("/api/v1/admin/login", async (request, reply) => {
     const ip = clientIp(request);
@@ -146,11 +164,13 @@ export async function registerAdminRoutes(
       return sendError(reply, 400, "bad_request", formatZodError(parsed.error));
     }
 
-    if (options.adminPassword === undefined || options.adminPassword === "") {
+    if (!verifyAdminPassword) {
       return sendError(reply, 503, "admin_login_disabled", "System Admin login is not configured");
     }
 
-    const result = loginSystemAdmin(options.getDb(), options.adminPassword, {
+    // Fail-only limit (SPEC.md 5.4): a correct password still signs in when
+    // the IP is limited, so shared venue Wi-Fi cannot lock out System Admin.
+    const result = await loginSystemAdmin(options.getDb(), verifyOnce, {
       password: parsed.data.password,
       ...(parsed.data.deviceLabel !== undefined ? { deviceLabel: parsed.data.deviceLabel } : {}),
       auditFailures: !limited,

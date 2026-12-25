@@ -8,12 +8,14 @@ import { initDatabase, resolveDataPaths, type SqliteDatabase } from "../db/index
 import {
   SESSION_COOKIE_NAME,
   adminPasswordsEqual,
+  createAdminPasswordVerifier,
   createOfficialSession,
   createResolveAuth,
   createSystemAdminSession,
   issueQrToken,
   loadQrSigningKey,
   loginSystemAdmin,
+  setSessionDemoRole,
   signSessionCookieValue,
   switchDemoRole,
 } from "./index.js";
@@ -67,10 +69,10 @@ afterEach(() => {
 });
 
 describe("adminPasswordsEqual", () => {
-  it("compares scrypt-derived keys in constant time", () => {
-    expect(adminPasswordsEqual("same", "same")).toBe(true);
-    expect(adminPasswordsEqual("short", "longer-password")).toBe(false);
-    expect(adminPasswordsEqual("", "x")).toBe(false);
+  it("compares scrypt-derived keys in constant time", async () => {
+    await expect(adminPasswordsEqual("same", "same")).resolves.toBe(true);
+    await expect(adminPasswordsEqual("short", "longer-password")).resolves.toBe(false);
+    await expect(adminPasswordsEqual("", "x")).resolves.toBe(false);
   });
 });
 
@@ -115,7 +117,7 @@ describe("loginSystemAdmin", () => {
   it("fails closed when password is unset", async () => {
     const { db } = await openTestDb();
     try {
-      const result = loginSystemAdmin(db, undefined, { password: "anything" });
+      const result = await loginSystemAdmin(db, undefined, { password: "anything" });
       expect(result.ok).toBe(false);
       if (!result.ok) {
         expect(result.status).toBe(503);
@@ -130,7 +132,9 @@ describe("loginSystemAdmin", () => {
   it("rejects wrong passwords and audits the failure", async () => {
     const { db } = await openTestDb();
     try {
-      const result = loginSystemAdmin(db, ADMIN_PASSWORD, { password: "wrong" });
+      const result = await loginSystemAdmin(db, createAdminPasswordVerifier(ADMIN_PASSWORD), {
+        password: "wrong",
+      });
       expect(result.ok).toBe(false);
       if (!result.ok) {
         expect(result.status).toBe(401);
@@ -145,7 +149,7 @@ describe("loginSystemAdmin", () => {
   it("skips failure audit when auditFailures is false", async () => {
     const { db } = await openTestDb();
     try {
-      const result = loginSystemAdmin(db, ADMIN_PASSWORD, {
+      const result = await loginSystemAdmin(db, createAdminPasswordVerifier(ADMIN_PASSWORD), {
         password: "wrong",
         auditFailures: false,
       });
@@ -159,7 +163,7 @@ describe("loginSystemAdmin", () => {
   it("creates a System Admin session and audits success", async () => {
     const { db } = await openTestDb();
     try {
-      const result = loginSystemAdmin(db, ADMIN_PASSWORD, {
+      const result = await loginSystemAdmin(db, createAdminPasswordVerifier(ADMIN_PASSWORD), {
         password: ADMIN_PASSWORD,
         deviceLabel: "Laptop",
       });
@@ -284,6 +288,72 @@ describe("POST /api/v1/admin/login", () => {
         payload: { password: ADMIN_PASSWORD },
       });
       expect(otherIp.statusCode).toBe(200);
+
+      // SPEC.md 5.4: count failures only; a correct password is not locked out.
+      const correctWhileLimited = await app.inject({
+        method: "POST",
+        url: "/api/v1/admin/login",
+        remoteAddress: "10.1.2.3",
+        payload: { password: ADMIN_PASSWORD },
+      });
+      expect(correctWhileLimited.statusCode).toBe(200);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("does not block QR login while the admin limiter is tripped", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const keys = loadQrSigningKey(paths);
+    const resolveAuth = createResolveAuth({ getDb: () => db, sessionSecret });
+    const app = await buildApp({
+      db,
+      resolveAuth,
+      sessionSecret,
+      qrPublicKey: keys.publicKey,
+      qrPrivateKey: keys.privateKey,
+      cookieSecure: false,
+      adminPassword: ADMIN_PASSWORD,
+      publicUrl: PUBLIC_URL,
+    });
+    try {
+      for (let i = 0; i < 10; i += 1) {
+        const response = await app.inject({
+          method: "POST",
+          url: "/api/v1/admin/login",
+          remoteAddress: "10.4.5.6",
+          payload: { password: "wrong" },
+        });
+        expect(response.statusCode).toBe(401);
+      }
+
+      const meeting = createMeeting(db, {
+        name: "QR Meeting",
+        startDate: "2026-12-25",
+        endDate: "2026-12-26",
+        venue: "Synthetic Velodrome",
+        trackLengthM: 250,
+        level: "national",
+      });
+      const official = createOfficialWithRoles(db, {
+        meetingId: meeting.id,
+        personName: "Official One",
+        roles: ["judge"],
+      });
+      const token = await issueQrToken(db, keys.privateKey, {
+        officialId: official.id,
+        publicUrl: PUBLIC_URL,
+        actor: { role: "system_admin" },
+      });
+      const qrLogin = await app.inject({
+        method: "POST",
+        url: "/api/v1/auth/qr",
+        remoteAddress: "10.4.5.6",
+        payload: { token: token.compact },
+      });
+      expect(qrLogin.statusCode).toBe(200);
+      expect(qrLogin.json().kind).toBe("official");
     } finally {
       await app.close();
       db.close();
@@ -316,6 +386,16 @@ describe("demo mode switch-role", () => {
       });
       expect(response.statusCode).toBe(404);
       expect(listAuditEntries(db, { action: "demo.switch_role" }).total).toBe(0);
+
+      setSessionDemoRole(db, admin.id, "judge");
+      const me = await app.inject({
+        method: "GET",
+        url: "/api/v1/auth/me",
+        headers: { cookie: cookieHeader(admin.id, sessionSecret) },
+      });
+      expect(me.statusCode).toBe(200);
+      expect(me.json().demoMode).toBe(false);
+      expect(me.json().demoRole).toBeNull();
     } finally {
       await app.close();
       db.close();

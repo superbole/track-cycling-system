@@ -233,7 +233,8 @@ export function buildAuthMeResponse(
       sessionId: auth.sessionId,
       roles: ["system_admin"],
       demoMode: options.demoMode === true,
-      demoRole: auth.demoRole ?? null,
+      // Ignore a leftover overlay after TCS_DEMO_MODE is turned off.
+      demoRole: options.demoMode === true ? (auth.demoRole ?? null) : null,
     };
   }
 
