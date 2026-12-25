@@ -14,7 +14,10 @@
   "scripts": {
     "dev": "npm run build -w @tcs/shared && concurrently -k -n shared,server,web -c blue,green,cyan \"npm run dev -w @tcs/shared\" \"npm run dev -w @tcs/server\" \"npm run dev -w @tcs/web\"",
     "build": "npm run build -w @tcs/shared && npm run build -w @tcs/web && npm run build -w @tcs/server",
-    "test": "npm run build -w @tcs/shared && npm run test --workspaces --if-present",
+    "test": "npm run build -w @tcs/shared && npm run test --workspaces --if-present && npm run test:scripts",
+    "test:scripts": "vitest run --config scripts/vitest.config.ts",
+    "test:coverage": "npm run build -w @tcs/shared && npm run test:coverage -w @tcs/shared && npm run test:coverage -w @tcs/server",
+    "check:pii": "node scripts/check-pii.mjs",
     "lint": "eslint .",
     "typecheck": "npm run build -w @tcs/shared && npm run typecheck --workspaces --if-present",
     "format": "prettier --write .",

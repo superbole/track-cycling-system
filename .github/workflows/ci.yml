@@ -44,11 +44,29 @@ jobs:
       - name: Test
         run: npm test
 
+      - name: Core coverage floor
+        run: npm run test:coverage
+
+      - name: PII / privacy guardrail
+        run: npm run check:pii
+
       - name: Build
         run: npm run build
 
       - name: Production dependency audit
         run: npm audit --omit=dev
+
+  docker-smoke:
+    name: Docker smoke
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build image and smoke-test container
+        run: |
+          chmod +x scripts/docker-smoke.sh
+          ./scripts/docker-smoke.sh
 
   dependency-review:
     name: Dependency review

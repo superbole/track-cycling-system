@@ -8,6 +8,8 @@ import {
   allowanceGrants,
   canPerform,
   decidePermission,
+  isOfficialRole,
+  isRole,
   type PermissionAction,
   type Role,
 } from "./permissions.js";
@@ -230,5 +232,22 @@ describe("decidePermission / canPerform", () => {
   it("denies by default for an unknown role string cast as Role", () => {
     const fake = "commentator" as Role;
     expect(canPerform([fake], "view_races")).toBe(false);
+  });
+});
+
+describe("isOfficialRole / isRole", () => {
+  it("accepts every official role and rejects system_admin for isOfficialRole", () => {
+    for (const role of OFFICIAL_ROLES) {
+      expect(isOfficialRole(role)).toBe(true);
+    }
+    expect(isOfficialRole(SYSTEM_ADMIN_ROLE)).toBe(false);
+    expect(isOfficialRole("commentator")).toBe(false);
+  });
+
+  it("accepts every Role including system_admin", () => {
+    for (const role of ROLES) {
+      expect(isRole(role)).toBe(true);
+    }
+    expect(isRole("commentator")).toBe(false);
   });
 });
