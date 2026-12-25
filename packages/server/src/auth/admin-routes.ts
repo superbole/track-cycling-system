@@ -13,7 +13,7 @@ import {
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { KeyObject } from "node:crypto";
 import type { SqliteDatabase } from "../db/open.js";
-import { loginWithAdminPassword } from "./admin-login.js";
+import { loginSystemAdmin } from "./admin-login.js";
 import { setSessionCookie } from "./cookie.js";
 import { switchDemoRole } from "./demo.js";
 import { createFailOnlyRateLimiter } from "./fail-rate-limit.js";
@@ -150,7 +150,7 @@ export async function registerAdminRoutes(
       return sendError(reply, 503, "admin_login_disabled", "System Admin login is not configured");
     }
 
-    const result = loginWithAdminPassword(options.getDb(), options.adminPassword, {
+    const result = loginSystemAdmin(options.getDb(), options.adminPassword, {
       password: parsed.data.password,
       ...(parsed.data.deviceLabel !== undefined ? { deviceLabel: parsed.data.deviceLabel } : {}),
       auditFailures: !limited,

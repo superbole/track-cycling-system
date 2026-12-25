@@ -1,4 +1,4 @@
-export { loginWithAdminPassword } from "./admin-login.js";
+export { loginSystemAdmin } from "./admin-login.js";
 export { registerAdminRoutes, type RegisterAdminRoutesOptions } from "./admin-routes.js";
 export {
   clearSessionCookie,

@@ -13,7 +13,7 @@ import {
   createSystemAdminSession,
   issueQrToken,
   loadQrSigningKey,
-  loginWithAdminPassword,
+  loginSystemAdmin,
   signSessionCookieValue,
   switchDemoRole,
 } from "./index.js";
@@ -111,11 +111,11 @@ describe("switchDemoRole guards", () => {
   });
 });
 
-describe("loginWithAdminPassword", () => {
+describe("loginSystemAdmin", () => {
   it("fails closed when password is unset", async () => {
     const { db } = await openTestDb();
     try {
-      const result = loginWithAdminPassword(db, undefined, { password: "anything" });
+      const result = loginSystemAdmin(db, undefined, { password: "anything" });
       expect(result.ok).toBe(false);
       if (!result.ok) {
         expect(result.status).toBe(503);
@@ -130,7 +130,7 @@ describe("loginWithAdminPassword", () => {
   it("rejects wrong passwords and audits the failure", async () => {
     const { db } = await openTestDb();
     try {
-      const result = loginWithAdminPassword(db, ADMIN_PASSWORD, { password: "wrong" });
+      const result = loginSystemAdmin(db, ADMIN_PASSWORD, { password: "wrong" });
       expect(result.ok).toBe(false);
       if (!result.ok) {
         expect(result.status).toBe(401);
@@ -145,7 +145,7 @@ describe("loginWithAdminPassword", () => {
   it("skips failure audit when auditFailures is false", async () => {
     const { db } = await openTestDb();
     try {
-      const result = loginWithAdminPassword(db, ADMIN_PASSWORD, {
+      const result = loginSystemAdmin(db, ADMIN_PASSWORD, {
         password: "wrong",
         auditFailures: false,
       });
@@ -159,7 +159,7 @@ describe("loginWithAdminPassword", () => {
   it("creates a System Admin session and audits success", async () => {
     const { db } = await openTestDb();
     try {
-      const result = loginWithAdminPassword(db, ADMIN_PASSWORD, {
+      const result = loginSystemAdmin(db, ADMIN_PASSWORD, {
         password: ADMIN_PASSWORD,
         deviceLabel: "Laptop",
       });

@@ -34,7 +34,7 @@ const DEFAULT_ADMIN_SESSION_MS = 12 * 60 * 60 * 1000;
  * System Admin password login (SPEC.md 5.4).
  * Disabled (503) when TCS_ADMIN_PASSWORD is unset or empty.
  */
-export function loginWithAdminPassword(
+export function loginSystemAdmin(
   db: SqliteDatabase,
   configuredPassword: string | undefined,
   input: AdminLoginInput,
