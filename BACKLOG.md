@@ -1,5 +1,5 @@
 # BACKLOG — track-cycling-system
-<!-- last-id: 47 -->
+<!-- last-id: 49 -->
 
 Everything worth doing that is NOT in `NEXT.md`'s Queue. Unbounded and unordered —
 the ordering that matters lives in the Queue, which is capped at 5 and refilled from here.
@@ -37,8 +37,8 @@ Package the app as one container that runs the same on a cloud server and a loca
 - [ ] Data survives container restart and image upgrade
 
 ## B3. Set up SQLite with WAL mode, migrations and automatic backups
-`Opus` · effort `high` · `HITL/Auto` · added `2026-12-24` · issue `#3`
-**Target milestone:** V0.1 - Scaffolding & Auth (milestones not yet created on GitHub; tracked with the `milestone:V0.1` label for now)
+`Opus` · effort `high` · `HITL/Auto` · added `2026-12-24` · issue `#3` · closed `2026-12-25`
+**Target milestone:** V0.1 - Scaffolding & Auth
 
 #### Goal
 Create the database layer and the tables that V0.1 needs. Later issues add their own tables.
@@ -69,8 +69,8 @@ Run lint, type check, tests, build and security scans on every pull request, fol
 - [ ] No ESP32 firmware or timing simulator jobs
 
 ## B5. Implement signed QR token login for officials
-`Opus` · effort `high` · `AFK/Auto` · added `2026-12-24` · issue `#5`
-**Target milestone:** V0.1 - Scaffolding & Auth (milestones not yet created on GitHub; tracked with the `milestone:V0.1` label for now)
+`Opus` · effort `high` · `AFK/Auto` · added `2026-12-24` · issue `#5` · closed `2026-12-25`
+**Target milestone:** V0.1 - Scaffolding & Auth
 
 #### Goal
 Officials log in by scanning a signed QR token bound to their role and meeting; verified offline; revocable.
@@ -92,8 +92,8 @@ Officials log in by scanning a signed QR token bound to their role and meeting; 
 - [ ] QR encodes the token in the URL fragment
 
 ## B6. Add System Admin login and admin-only demo mode
-`Opus` · effort `high` · `AFK/Auto` · added `2026-12-24` · issue `#6`
-**Target milestone:** V0.1 - Scaffolding & Auth (milestones not yet created on GitHub; tracked with the `milestone:V0.1` label for now)
+`Opus` · effort `high` · `AFK/Auto` · added `2026-12-24` · issue `#6` · closed `2026-12-25`
+**Target milestone:** V0.1 - Scaffolding & Auth
 
 #### Goal
 System Admin signs in with the env-var password; demo mode lets an admin open each role's screen without scanning, only when enabled. System Admin also does the first setup, so that the first official can log in.
@@ -110,8 +110,8 @@ System Admin signs in with the env-var password; demo mode lets an admin open ea
 - [ ] Demo role switches are audited
 
 ## B7. Add server-side role permission checks (RBAC)
-`Opus` · effort `high` · `AFK/Auto` · added `2026-12-24` · issue `#7`
-**Target milestone:** V0.1 - Scaffolding & Auth (milestones not yet created on GitHub; tracked with the `milestone:V0.1` label for now)
+`Opus` · effort `high` · `AFK/Auto` · added `2026-12-24` · issue `#7` · closed `2026-12-25`
+**Target milestone:** V0.1 - Scaffolding & Auth
 
 #### Goal
 Enforce the 24 Dec role permission matrix on every write, deny by default, with PC override.
@@ -128,8 +128,8 @@ Enforce the 24 Dec role permission matrix on every write, deny by default, with 
 - [ ] Checks use the official's current roles from the database, never the roles in the token
 
 ## B8. Add append-only audit log with System Admin view
-`Sonnet` · effort `medium` · `AFK/Auto` · added `2026-12-24` · issue `#8`
-**Target milestone:** V0.1 - Scaffolding & Auth (milestones not yet created on GitHub; tracked with the `milestone:V0.1` label for now)
+`Sonnet` · effort `medium` · `AFK/Auto` · added `2026-12-24` · issue `#8` · closed `2026-12-25`
+**Target milestone:** V0.1 - Scaffolding & Auth
 
 #### Goal
 Record who changed what and when, viewable only by System Admin.
@@ -409,9 +409,9 @@ Code scanning (CodeQL) and secret scanning on private repos may need a separate 
 
 #### Acceptance criteria
 - [x] Option chosen by the maintainer: make the repo public, under Apache-2.0 (24 Dec 2026)
-- [ ] The maintainer has changed the visibility
-- [ ] `main` requires a pull request and passing checks, and blocks force-push and deletion. An approving review is added once someone other than the pull request's author can give it
-- [ ] #4 updated if CodeQL is not available
+- [x] The maintainer has changed the visibility
+- [x] `main` requires a pull request and the three CI checks (Lint, test and build; CodeQL; Dependency review), admins included, and blocks force-push and deletion (D21). API readback done; **manual UI confirmation** remains the only V0.1 checklist item (see `NEXT.md` W4)
+- [x] #4 updated; CodeQL runs on the public repo
 
 Found in the design review of 24 Dec 2026. The related fixes are in SPEC.md.
 
@@ -488,12 +488,12 @@ Brief: [briefs/server-error-logging.md](briefs/server-error-logging.md)
 The server returns a clean 500 for unexpected errors but logs nothing, so the cause is lost. Found while re-checking the scaffold. Do it before issue #3. The brief also covers the review nits that were left: the error format for bad URLs, type-checking the test files, the iPhone icon, two undocumented settings and a service worker test.
 
 ## B26. Add the security headers required by SPEC.md 8.1
-`Sonnet` · effort `medium` · `AFK/Auto` · added `2026-12-25` · issue `#29`
+`Sonnet` · effort `medium` · `AFK/Auto` · added `2026-12-25` · issue `#29` · closed `2026-12-25`
 Milestone: V0.1 - Scaffolding & Auth. Goal, dependencies and acceptance criteria are in the issue.
 
 ## B27. Implement the scoring engine as a pure module, with the SPEC.md 8.6 worked examples
-`Opus` · effort `high` · `AFK/Auto` · added `2026-12-25` · issue `#30`
-Milestone: V0.3 - Live Scoring & Sign-off. Goal, dependencies and acceptance criteria are in the issue.
+`Opus` · effort `high` · `AFK/Auto` · added `2026-12-25` · issue `#30` · closed `2026-12-25`
+Milestone: V0.3 - Live Scoring & Sign-off (landed early on `main` during V0.1). Goal, dependencies and acceptance criteria are in the issue.
 
 ## B28. Safe saving: server-side optimistic locking and idempotency keys
 `Opus` · effort `high` · `AFK/Auto` · added `2026-12-25` · issue `#31`
@@ -574,3 +574,11 @@ Milestone: V1.0 - Pilot Ready. Goal, dependencies and acceptance criteria are in
 ## B47. Review Dependabot's first updates (#51–#54)
 `Sonnet` · effort `medium` · `HITL/Auto` · added `2026-12-25`
 Four development-tool updates opened when CI merged: TypeScript 5 to 7, ESLint 9 to 10, eslint-config-prettier 9 to 10 and eslint-plugin-react-refresh 0.4 to 0.5. Look at them together after the database work (#26). Check each against its CI result; a major jump may need code or config changes, or an ignore rule in `.github/dependabot.yml`. Do not merge on green alone.
+
+## B48. Spec: document non-Secure session cookie exception for local HTTP mode
+`Sonnet` · effort `low` · `AFK/Auto` · added `2026-12-25` · issue `#85` · closed `2026-12-25`
+**Target milestone:** V0.1 - Scaffolding & Auth. Documents `TCS_COOKIE_SECURE` in `SPEC.md` 5.2 and the sysadmin guide (D23). No code default change.
+
+## B49. Spec: document GET /api/v1/admin/setup/status in SPEC.md 6.2
+`Sonnet` · effort `low` · `AFK/Auto` · added `2026-12-25` · issue `#89` · closed `2026-12-25`
+**Target milestone:** V0.1 - Scaffolding & Auth. Lists the System Admin first-run status endpoint and response shape from PR `#88`.

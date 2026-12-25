@@ -18,7 +18,7 @@ export type AppConfig = {
   /**
    * Secure flag for session cookies (SPEC.md 5.2 / 8.1).
    * Cloud mode always requires Secure. Local mode may opt out with
-   * TCS_COOKIE_SECURE=false for isolated LAN HTTP (tracked in #85).
+   * TCS_COOKIE_SECURE=false for isolated LAN / localhost HTTP only.
    */
   cookieSecure: boolean;
   webDistPath: string | undefined;
@@ -75,7 +75,7 @@ function readOptional(raw: string | undefined): string | undefined {
  * Default Secure cookie policy:
  * - cloud: always Secure
  * - local + https public URL: Secure
- * - local + http public URL (or no URL): not Secure (opt-in/out via TCS_COOKIE_SECURE; #85)
+ * - local + http public URL (or no URL): not Secure (isolated LAN / localhost only; SPEC.md 5.2)
  */
 function defaultCookieSecure(mode: "cloud" | "local", publicUrl: string | undefined): boolean {
   if (mode === "cloud") {

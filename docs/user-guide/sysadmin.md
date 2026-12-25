@@ -34,8 +34,19 @@ Source of truth: SPEC.md 2.3 and `.env.example`. Secrets never go in the image, 
 | `TCS_BACKUP_HOST_DIR` | Compose-only: host path bind-mounted at `/backup` | `./.tcs-backup-unused` |
 | `TCS_TRUST_PROXY` | Reverse proxy whose forwarded client IP is trusted | unset → ignore forwarded headers |
 | `TCS_SESSION_SECRET` | Signs session cookies | generated and stored under `TCS_DATA_DIR` if unset |
+| `TCS_COOKIE_SECURE` | Session cookie `Secure` flag (`true`/`false` or `1`/`0`) | `true` in cloud mode and when `TCS_PUBLIC_URL` is `https://`; see Session cookies below |
 
 Copy `.env.example` to `.env` for compose. Never commit `.env`.
+
+### Session cookies (`TCS_COOKIE_SECURE`)
+
+Session cookies are HttpOnly and SameSite=Strict. They also carry the `Secure` attribute by default, except local plain HTTP (SPEC.md 5.2).
+
+- **Default on:** cloud mode (`TCS_MODE=cloud`) and any deployment whose `TCS_PUBLIC_URL` is `https://`.
+- **Default off:** `TCS_MODE=local` with `TCS_PUBLIC_URL` unset or `http://`, so isolated LAN / `localhost` sessions work without TLS. Override with `TCS_COOKIE_SECURE=true` once HTTPS is in front of the app.
+- **Fail closed:** unknown values are rejected at startup. `TCS_COOKIE_SECURE=false` is refused when `TCS_MODE=cloud`. The server does not currently refuse non-Secure cookies just because the host looks public while `TCS_MODE=local`.
+- **Local plain HTTP only:** `TCS_COOKIE_SECURE=false` is permitted only on an isolated venue LAN or `localhost` where local HTTPS is not configured. Browsers drop `Secure` cookies over plain HTTP, so a local dry-run without TLS needs the override (or the local-HTTP default when `TCS_PUBLIC_URL` is unset or `http://`).
+- **Prefer local HTTPS** (SPEC.md 2.5 and Local HTTPS below) so `Secure` stays on. Never set `TCS_COOKIE_SECURE=false` on a public, cloud, or internet-facing host.
 
 ## Health check
 
@@ -112,9 +123,9 @@ Phone cameras need a secure context to scan QR codes in-app (SPEC.md 2.5).
 4. Cloud pilots use the provider's normal HTTPS certificate; no phone CA install needed.
 5. Fallback: the phone's built-in camera app opens the QR login link; the certificate must still be trusted for a clean login.
 
-Until TLS is in front of the app, phones can still reach `http://<lan-ip>:8080` for a dry-run of health and page load. In-app camera QR scan needs HTTPS.
+Until TLS is in front of the app, phones can still reach `http://<lan-ip>:8080` for a dry-run of health and page load. In-app camera QR scan needs HTTPS. Plain HTTP on an isolated LAN also needs `TCS_COOKIE_SECURE=false` (or the local-HTTP default) so session cookies stick; prefer finishing local HTTPS instead (see Session cookies above).
 
-`localhost` is a secure context in browsers, so a solo phone opening `http://localhost:<port>` does **not** need a TLS certificate (see Option 4).
+`localhost` is a secure context in browsers, so a solo phone opening `http://localhost:<port>` does **not** need a TLS certificate (see Option 4). The same plain-HTTP cookie rule applies.
 
 ### Audit and wipe
 
