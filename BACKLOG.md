@@ -23,7 +23,7 @@ Create the project skeleton: Node.js 22 + TypeScript, Fastify API, React + Vite 
 - [ ] README quickstart updated with the real commands
 
 ## B2. Add single Docker image and docker compose setup
-`Sonnet` · effort `medium` · `AFK/Auto` · added `2026-12-24` · issue `#2`
+`Sonnet` · effort `medium` · `AFK/Auto` · added `2026-12-24` · issue `#2` · closed `2026-12-25`
 **Target milestone:** V0.1 - Scaffolding & Auth (milestones not yet created on GitHub; tracked with the `milestone:V0.1` label for now)
 
 #### Goal
@@ -32,9 +32,9 @@ Package the app as one container that runs the same on a cloud server and a loca
 **Spec reference:** SPEC.md 2.3, 2.4, 9.4
 
 #### Acceptance criteria
-- [ ] Multi-stage Dockerfile, non-root user, data in `/data` on a named volume
-- [ ] Configuration via the environment variables in SPEC.md 2.3; no secrets baked into the image
-- [ ] Data survives container restart and image upgrade
+- [x] Multi-stage Dockerfile, non-root user, data in `/data` on a named volume
+- [x] Configuration via the environment variables in SPEC.md 2.3; no secrets baked into the image
+- [x] Data survives container restart and image upgrade
 
 ## B3. Set up SQLite with WAL mode, migrations and automatic backups
 `Opus` · effort `high` · `HITL/Auto` · added `2026-12-24` · issue `#3`

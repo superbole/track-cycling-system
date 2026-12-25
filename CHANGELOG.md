@@ -2,6 +2,12 @@
 
 Finished work, newest first: one dated entry per session that shipped something.
 
+## 2026-12-25 — Docker image and compose (issue #2)
+
+- Multi-stage `Dockerfile` (Node 22 slim, non-root `tcs` user), `compose.yaml` with named volume `tcs-data` at `/data`, `.dockerignore` and `.env.example`.
+- Server loads SPEC.md 2.3 env vars and ensures `TCS_DATA_DIR` exists on start.
+- README and System Admin guide updated with Docker quickstart.
+
 ## 2026-12-24 — Moved to a clean repo
 
 - Started this repo from the current files with a clean first commit, ready to be made public (D16). The earlier repo, with the pull requests and reviews, stays private as an archive.

@@ -17,6 +17,8 @@ Laptop and cloud ops outside race-day roles: first setup, admin login, demo mode
 
 ### First setup
 
+- [ ] Copy `.env.example` to `.env` and set only the values you need (never commit secrets).
+- [ ] Start with `docker compose up --build -d`. Data is stored on the `tcs-data` volume at `/data`.
 - [ ] Create the meeting on the device that will run it (or import a setup bundle prepared in the cloud).
 - [ ] Add the Race Secretary as an official and print their QR code. They do the rest.
 

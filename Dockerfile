@@ -1,0 +1,90 @@
+# Multi-stage build for a single non-root image (SPEC.md 2.2, 2.4, 9.4).
+# Secrets are never baked in; configure at runtime via environment variables.
+
+ARG NODE_VERSION=22
+
+# -----------------------------------------------------------------------------
+# Dependencies (full install for build tooling)
+# -----------------------------------------------------------------------------
+FROM node:${NODE_VERSION}-bookworm-slim AS deps
+WORKDIR /app
+
+COPY package.json package-lock.json ./
+COPY packages/shared/package.json packages/shared/
+COPY packages/server/package.json packages/server/
+COPY packages/web/package.json packages/web/
+
+RUN npm ci
+
+# -----------------------------------------------------------------------------
+# Build shared, web and server
+# -----------------------------------------------------------------------------
+FROM deps AS build
+WORKDIR /app
+
+COPY tsconfig.base.json ./
+COPY packages/shared packages/shared
+COPY packages/web packages/web
+COPY packages/server packages/server
+
+RUN npm run build
+
+# -----------------------------------------------------------------------------
+# Production node_modules only (keeps workspace package deps)
+# -----------------------------------------------------------------------------
+FROM node:${NODE_VERSION}-bookworm-slim AS prod-deps
+WORKDIR /app
+
+COPY package.json package-lock.json ./
+COPY packages/shared/package.json packages/shared/
+COPY packages/server/package.json packages/server/
+COPY packages/web/package.json packages/web/
+
+RUN npm ci --omit=dev \
+  && mkdir -p \
+    packages/server/node_modules \
+    packages/shared/node_modules \
+    packages/web/node_modules
+
+# -----------------------------------------------------------------------------
+# Production runtime
+# -----------------------------------------------------------------------------
+FROM node:${NODE_VERSION}-bookworm-slim AS runtime
+
+RUN groupadd --gid 10001 tcs \
+  && useradd --uid 10001 --gid tcs --home-dir /app --shell /usr/sbin/nologin tcs \
+  && mkdir -p /data \
+  && chown tcs:tcs /data
+
+WORKDIR /app
+
+ENV NODE_ENV=production \
+  PORT=8080 \
+  HOST=0.0.0.0 \
+  TCS_MODE=local \
+  TCS_DATA_DIR=/data \
+  TCS_DEMO_MODE=false
+
+COPY --from=prod-deps --chown=tcs:tcs /app/package.json /app/package-lock.json ./
+COPY --from=prod-deps --chown=tcs:tcs /app/node_modules ./node_modules
+COPY --from=prod-deps --chown=tcs:tcs /app/packages/shared/package.json ./packages/shared/
+COPY --from=prod-deps --chown=tcs:tcs /app/packages/server/package.json ./packages/server/
+COPY --from=prod-deps --chown=tcs:tcs /app/packages/web/package.json ./packages/web/
+# Nested installs (npm may place workspace deps under packages/*/node_modules).
+COPY --from=prod-deps --chown=tcs:tcs /app/packages/server/node_modules ./packages/server/node_modules
+COPY --from=prod-deps --chown=tcs:tcs /app/packages/shared/node_modules ./packages/shared/node_modules
+COPY --from=prod-deps --chown=tcs:tcs /app/packages/web/node_modules ./packages/web/node_modules
+
+COPY --from=build --chown=tcs:tcs /app/packages/shared/dist ./packages/shared/dist
+COPY --from=build --chown=tcs:tcs /app/packages/server/dist ./packages/server/dist
+COPY --from=build --chown=tcs:tcs /app/packages/web/dist ./packages/web/dist
+
+USER tcs
+
+VOLUME ["/data"]
+EXPOSE 8080
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||8080)+'/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+
+CMD ["node", "packages/server/dist/index.js"]

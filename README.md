@@ -32,7 +32,7 @@ Other documents:
 
 ## Status
 
-Milestone **V0.1 - Scaffolding & Auth** is in progress. The TypeScript monorepo skeleton (shared schemas, Fastify API, React PWA) is in place.
+Milestone **V0.1 - Scaffolding & Auth** is in progress. The TypeScript monorepo skeleton (shared schemas, Fastify API, React PWA) and the single Docker image / compose setup are in place.
 
 ## Workspace layout
 
@@ -78,12 +78,37 @@ npm test
 
 ### Docker
 
+One image runs the API and the built PWA. Persistent data lives on the named volume `tcs-data` mounted at `/data` (SPEC.md 2.3, 2.4, 9.4). Secrets stay out of the image; pass them at runtime.
+
 ```bash
-# TODO(V0.1 / Issue #2): build and run the single container
-docker compose up --build
+cp .env.example .env
+# Edit .env as needed. Leave TCS_ADMIN_PASSWORD unset until admin login is needed.
+
+docker compose up --build -d
+curl -sS http://127.0.0.1:8080/api/v1/health
 ```
 
-Configuration is by environment variables, for example `PORT` (default `8080`), `TCS_ADMIN_PASSWORD` (System Admin password) and `TCS_DEMO_MODE` (`true`/`false`). See SPEC.md section 2.3.
+Stop without deleting data:
+
+```bash
+docker compose down
+```
+
+Data survives restarts and image rebuilds because it is on the `tcs-data` volume. To remove the container **and** the volume (wipes local data):
+
+```bash
+docker compose down -v
+```
+
+Useful commands:
+
+```bash
+docker compose logs -f tcs
+docker compose exec tcs sh
+docker compose build --no-cache
+```
+
+Configuration is by the environment variables in SPEC.md section 2.3 (see `.env.example`): `TCS_MODE`, `PORT`, `TCS_DATA_DIR`, `TCS_ADMIN_PASSWORD`, `TCS_DEMO_MODE`, `TCS_PUBLIC_URL`, `TCS_BACKUP_DIR`, `TCS_TRUST_PROXY`, `TCS_SESSION_SECRET`.
 
 ## Test data and privacy
 

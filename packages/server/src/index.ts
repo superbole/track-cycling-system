@@ -1,14 +1,18 @@
 import { buildApp, defaultWebDistPath } from "./app.js";
+import { ensureDataDir, loadConfig } from "./config.js";
 
-const port = Number(process.env.PORT ?? 8080);
-const host = process.env.HOST ?? "0.0.0.0";
-const webDistPath = process.env.TCS_WEB_DIST ?? defaultWebDistPath();
+const config = loadConfig(process.env, { webDistPath: defaultWebDistPath() });
+ensureDataDir(config.dataDir);
 
-const app = await buildApp({ webDistPath });
+const app = await buildApp(
+  config.webDistPath === undefined ? {} : { webDistPath: config.webDistPath },
+);
 
 try {
-  await app.listen({ port, host });
-  console.log(`Listening on http://${host}:${port}`);
+  await app.listen({ port: config.port, host: config.host });
+  console.log(
+    `Listening on http://${config.host}:${config.port} (mode=${config.mode}, dataDir=${config.dataDir})`,
+  );
 } catch (error) {
   console.error(error);
   process.exit(1);
