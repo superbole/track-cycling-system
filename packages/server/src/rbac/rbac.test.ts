@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { PERMISSION_ACTIONS, canPerform, type PermissionAction, type Role } from "@tcs/shared";
-import Fastify, { type FastifyInstance } from "fastify";
+import type { FastifyReply, FastifyRequest } from "fastify";
 import { afterEach, describe, expect, it } from "vitest";
 import { initDatabase, resolveDataPaths, type SqliteDatabase } from "../db/index.js";
 import { createRbacGuards } from "./guard.js";
@@ -94,54 +94,53 @@ function seedOfficial(
   }
 }
 
-async function buildGuardApp(
+type GuardOutcome = {
+  statusCode: number;
+  body: unknown;
+  roles: readonly Role[] | undefined;
+  allowed: boolean;
+};
+
+/**
+ * Exercise the Fastify preHandler without registering HTTP routes.
+ * CodeQL flags test routes that authorize and query SQLite without rate limiting.
+ */
+async function runRequirePermission(
   db: SqliteDatabase,
-  authForRequest: (request: {
-    headers: Record<string, string | string[] | undefined>;
-  }) => RequestAuth | undefined,
-): Promise<FastifyInstance> {
-  const app = Fastify({ logger: false });
+  auth: RequestAuth | undefined,
+  action: PermissionAction,
+  headers: Record<string, string> = {},
+): Promise<GuardOutcome> {
   const guards = createRbacGuards(() => db);
+  const request = {
+    auth,
+    headers,
+    rbac: undefined,
+  } as unknown as FastifyRequest;
 
-  app.addHook("preHandler", async (request) => {
-    const auth = authForRequest({
-      headers: request.headers as Record<string, string | string[] | undefined>,
-    });
-    if (auth) {
-      request.auth = auth;
-    }
-  });
-
-  app.get(
-    "/probe/view",
-    { preHandler: guards.requirePermission("view_races") },
-    async (request) => ({
-      ok: true,
-      roles: request.rbac?.roles ?? [],
-    }),
-  );
-
-  app.post(
-    "/probe/write/:action",
-    {
-      preHandler: async (request, reply) => {
-        const action = (request.params as { action: string }).action as PermissionAction;
-        if (!(PERMISSION_ACTIONS as readonly string[]).includes(action)) {
-          return reply.status(400).send({
-            error: { code: "bad_request", message: "Unknown action" },
-          });
-        }
-        return guards.requirePermission(action)(request, reply);
-      },
+  let statusCode = 200;
+  let body: unknown;
+  let sent = false;
+  const reply = {
+    status(code: number) {
+      statusCode = code;
+      return this;
     },
-    async (request) => ({
-      ok: true,
-      roles: request.rbac?.roles ?? [],
-      action: (request.params as { action: string }).action,
-    }),
-  );
+    send(payload: unknown) {
+      sent = true;
+      body = payload;
+      return this;
+    },
+  } as unknown as FastifyReply;
 
-  return app;
+  await guards.requirePermission(action)(request, reply);
+
+  return {
+    statusCode: sent ? statusCode : 200,
+    body: sent ? body : { ok: true, roles: request.rbac?.roles ?? [] },
+    roles: request.rbac?.roles,
+    allowed: !sent,
+  };
 }
 
 describe("loadOfficialRoles", () => {
@@ -231,18 +230,14 @@ describe("resolveRolesForAuth", () => {
   });
 });
 
-describe("createRbacGuards HTTP behaviour", () => {
+describe("createRbacGuards behaviour", () => {
   it("returns 401 when no session is present", async () => {
     const db = await openTestDb();
-    const app = await buildGuardApp(db, () => undefined);
-
-    const response = await app.inject({ method: "POST", url: "/probe/write/set_dns" });
-    expect(response.statusCode).toBe(401);
-    expect(response.json()).toEqual({
+    const outcome = await runRequirePermission(db, undefined, "set_dns");
+    expect(outcome.statusCode).toBe(401);
+    expect(outcome.body).toEqual({
       error: { code: "unauthorized", message: "Authentication required" },
     });
-
-    await app.close();
     db.close();
   });
 
@@ -252,25 +247,22 @@ describe("createRbacGuards HTTP behaviour", () => {
     const officialId = "ffffffff-ffff-4fff-8fff-ffffffffffff";
     seedOfficial(db, { meetingId, officialId, roles: ["live_screen"] });
 
-    const app = await buildGuardApp(db, () => ({
+    const auth: RequestAuth = {
       kind: "official",
       sessionId: "sess-live",
       officialId,
       meetingId,
       tokenId: "token-live",
-    }));
+    };
 
-    const view = await app.inject({ method: "GET", url: "/probe/view" });
+    const view = await runRequirePermission(db, auth, "view_races");
     expect(view.statusCode).toBe(200);
 
     const writeActions = PERMISSION_ACTIONS.filter((action) => action !== "view_races");
     for (const action of writeActions) {
-      const response = await app.inject({
-        method: "POST",
-        url: `/probe/write/${action}`,
-      });
-      expect(response.statusCode, action).toBe(403);
-      expect(response.json()).toEqual({
+      const outcome = await runRequirePermission(db, auth, action);
+      expect(outcome.statusCode, action).toBe(403);
+      expect(outcome.body).toEqual({
         error: {
           code: "forbidden",
           message: "You do not have permission to perform this action",
@@ -278,7 +270,6 @@ describe("createRbacGuards HTTP behaviour", () => {
       });
     }
 
-    await app.close();
     db.close();
   });
 
@@ -288,13 +279,13 @@ describe("createRbacGuards HTTP behaviour", () => {
     const officialId = "11111111-1111-4111-8111-111111111111";
     seedOfficial(db, { meetingId, officialId, roles: ["pc"] });
 
-    const app = await buildGuardApp(db, () => ({
+    const auth: RequestAuth = {
       kind: "official",
       sessionId: "sess-pc",
       officialId,
       meetingId,
       tokenId: "token-pc",
-    }));
+    };
 
     for (const action of [
       "manage_start_list",
@@ -305,14 +296,10 @@ describe("createRbacGuards HTTP behaviour", () => {
       "add_scratch_after_close",
       "reopen_official_to_corrected",
     ] as const) {
-      const response = await app.inject({
-        method: "POST",
-        url: `/probe/write/${action}`,
-      });
-      expect(response.statusCode, action).toBe(200);
+      const outcome = await runRequirePermission(db, auth, action);
+      expect(outcome.statusCode, action).toBe(200);
     }
 
-    await app.close();
     db.close();
   });
 
@@ -333,36 +320,28 @@ describe("createRbacGuards HTTP behaviour", () => {
       "create_meeting",
     ];
 
-    const officialApp = await buildGuardApp(db, () => ({
+    const officialAuth: RequestAuth = {
       kind: "official",
       sessionId: "sess-official",
       officialId,
       meetingId,
       tokenId: "token-official",
-    }));
+    };
 
     for (const action of adminOnly) {
-      const response = await officialApp.inject({
-        method: "POST",
-        url: `/probe/write/${action}`,
-      });
-      expect(response.statusCode, action).toBe(403);
+      const outcome = await runRequirePermission(db, officialAuth, action);
+      expect(outcome.statusCode, action).toBe(403);
     }
-    await officialApp.close();
 
-    const adminApp = await buildGuardApp(db, () => ({
+    const adminAuth: RequestAuth = {
       kind: "system_admin",
       sessionId: "sess-admin",
-    }));
+    };
 
     for (const action of adminOnly) {
-      const response = await adminApp.inject({
-        method: "POST",
-        url: `/probe/write/${action}`,
-      });
-      expect(response.statusCode, action).toBe(200);
+      const outcome = await runRequirePermission(db, adminAuth, action);
+      expect(outcome.statusCode, action).toBe(200);
     }
-    await adminApp.close();
     db.close();
   });
 
@@ -385,7 +364,7 @@ describe("createRbacGuards HTTP behaviour", () => {
         seedOfficial(db, { meetingId, officialId, roles: [role] });
       }
 
-      const app = await buildGuardApp(db, () =>
+      const auth: RequestAuth =
         role === "system_admin"
           ? { kind: "system_admin", sessionId: `sess-${role}` }
           : {
@@ -394,19 +373,13 @@ describe("createRbacGuards HTTP behaviour", () => {
               officialId,
               meetingId,
               tokenId: `token-${role}`,
-            },
-      );
+            };
 
       for (const action of PERMISSION_ACTIONS) {
         const expected = canPerform([role], action) ? 200 : 403;
-        const response = await app.inject({
-          method: "POST",
-          url: `/probe/write/${action}`,
-        });
-        expect(response.statusCode, `${role} ${action}`).toBe(expected);
+        const outcome = await runRequirePermission(db, auth, action);
+        expect(outcome.statusCode, `${role} ${action}`).toBe(expected);
       }
-
-      await app.close();
     }
 
     db.close();
@@ -418,31 +391,24 @@ describe("createRbacGuards HTTP behaviour", () => {
     const officialId = "44444444-4444-4444-8444-444444444444";
     seedOfficial(db, { meetingId, officialId, roles: ["live_screen"] });
 
-    const app = await buildGuardApp(db, () => ({
+    const auth: RequestAuth = {
       kind: "official",
       sessionId: "sess-spoof",
       officialId,
       meetingId,
       tokenId: "token-spoof",
-    }));
+    };
 
     // Client-supplied "roles" must never affect the check; only OfficialAssignment does.
-    const response = await app.inject({
-      method: "POST",
-      url: "/probe/write/sign_off_results",
-      headers: { "x-roles": "pc,judge_referee" },
+    const denied = await runRequirePermission(db, auth, "sign_off_results", {
+      "x-roles": "pc,judge_referee",
     });
-    expect(response.statusCode).toBe(403);
+    expect(denied.statusCode).toBe(403);
 
-    const view = await app.inject({
-      method: "GET",
-      url: "/probe/view",
-      headers: { "x-roles": "pc" },
-    });
+    const view = await runRequirePermission(db, auth, "view_races", { "x-roles": "pc" });
     expect(view.statusCode).toBe(200);
-    expect(view.json()).toEqual({ ok: true, roles: ["live_screen"] });
+    expect(view.body).toEqual({ ok: true, roles: ["live_screen"] });
 
-    await app.close();
     db.close();
   });
 });
