@@ -40,10 +40,11 @@ Copy `.env.example` to `.env` for compose. Never commit `.env`.
 
 ### Session cookies (`TCS_COOKIE_SECURE`)
 
-Session cookies are HttpOnly and SameSite=Strict. They also carry the `Secure` attribute by default (SPEC.md 5.2).
+Session cookies are HttpOnly and SameSite=Strict. They also carry the `Secure` attribute by default, except local plain HTTP (SPEC.md 5.2).
 
 - **Default on:** cloud mode (`TCS_MODE=cloud`) and any deployment whose `TCS_PUBLIC_URL` is `https://`.
-- **Fail closed:** unknown values are rejected at startup. `TCS_COOKIE_SECURE=false` is refused when `TCS_MODE=cloud` (including production and internet-facing hosts).
+- **Default off:** `TCS_MODE=local` with `TCS_PUBLIC_URL` unset or `http://`, so isolated LAN / `localhost` sessions work without TLS. Override with `TCS_COOKIE_SECURE=true` once HTTPS is in front of the app.
+- **Fail closed:** unknown values are rejected at startup. `TCS_COOKIE_SECURE=false` is refused when `TCS_MODE=cloud`. The server does not currently refuse non-Secure cookies just because the host looks public while `TCS_MODE=local`.
 - **Local plain HTTP only:** `TCS_COOKIE_SECURE=false` is permitted only on an isolated venue LAN or `localhost` where local HTTPS is not configured. Browsers drop `Secure` cookies over plain HTTP, so a local dry-run without TLS needs the override (or the local-HTTP default when `TCS_PUBLIC_URL` is unset or `http://`).
 - **Prefer local HTTPS** (SPEC.md 2.5 and Local HTTPS below) so `Secure` stays on. Never set `TCS_COOKIE_SECURE=false` on a public, cloud, or internet-facing host.
 
