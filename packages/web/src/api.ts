@@ -1,13 +1,17 @@
 import {
   AdminSetupStatusSchema,
+  ApiErrorResponseSchema,
   AuthMeResponseSchema,
+  HealthResponseSchema,
   IssuedTokenResponseSchema,
   MeetingResponseSchema,
   OfficialResponseSchema,
   type AdminSetupStatus,
+  type ApiError as SharedApiError,
   type AuthMeResponse,
   type CreateMeetingInput,
   type CreateMeetingOfficialBody,
+  type HealthResponse,
   type IssuedTokenResponse,
   type MeetingResponse,
   type OfficialResponse,
@@ -15,19 +19,18 @@ import {
   SYSTEM_ADMIN_ROLE,
 } from "@tcs/shared";
 
-export type ApiError = {
+/** Client-facing API failure: HTTP status plus the shared error envelope fields. */
+export type ApiError = SharedApiError & {
   status: number;
-  code: string;
-  message: string;
 };
 
 async function parseError(response: Response): Promise<ApiError> {
   try {
-    const body = (await response.json()) as { error?: { code?: string; message?: string } };
+    const body = ApiErrorResponseSchema.parse(await response.json());
     return {
       status: response.status,
-      code: body.error?.code ?? "request_failed",
-      message: body.error?.message ?? `Request failed (${response.status})`,
+      code: body.error.code,
+      message: body.error.message,
     };
   } catch {
     return {
@@ -56,7 +59,7 @@ async function requestJson<T>(
     throw await parseError(response);
   }
   if (response.status === 204) {
-    return parse(null);
+    return parse(undefined);
   }
   return parse(await response.json());
 }
@@ -66,8 +69,17 @@ export function isApiError(error: unknown): error is ApiError {
     typeof error === "object" &&
     error !== null &&
     "status" in error &&
+    "code" in error &&
     "message" in error &&
+    typeof (error as ApiError).status === "number" &&
+    typeof (error as ApiError).code === "string" &&
     typeof (error as ApiError).message === "string"
+  );
+}
+
+export async function fetchHealth(): Promise<HealthResponse> {
+  return requestJson("/api/v1/health", { method: "GET" }, (data) =>
+    HealthResponseSchema.parse(data),
   );
 }
 

@@ -4,7 +4,7 @@ import type { KeyObject } from "node:crypto";
 import cookie from "@fastify/cookie";
 import rateLimit from "@fastify/rate-limit";
 import fastifyStatic from "@fastify/static";
-import { APP_VERSION, HealthResponseSchema } from "@tcs/shared";
+import { APP_VERSION, HealthResponseSchema, apiErrorResponse } from "@tcs/shared";
 import Fastify, { type FastifyInstance } from "fastify";
 import { registerAuditRoutes } from "./audit/index.js";
 import {
@@ -49,12 +49,7 @@ export type BuildAppOptions = {
   publicUrl?: string | undefined;
 };
 
-const NOT_FOUND_BODY = {
-  error: {
-    code: "not_found",
-    message: "Not found",
-  },
-} as const;
+const NOT_FOUND_BODY = apiErrorResponse("not_found", "Not found");
 
 function requestPathname(url: string): string {
   return url.split("?")[0] ?? url;
@@ -171,20 +166,17 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         : 500;
 
     if (statusCode >= 500) {
-      return reply.status(500).send({
-        error: {
-          code: "internal_error",
-          message: "Internal server error",
-        },
-      });
+      return reply.status(500).send(apiErrorResponse("internal_error", "Internal server error"));
     }
 
-    return reply.status(statusCode).send({
-      error: {
-        code: statusCode === 404 ? "not_found" : "bad_request",
-        message: error instanceof Error ? error.message : "Request failed",
-      },
-    });
+    return reply
+      .status(statusCode)
+      .send(
+        apiErrorResponse(
+          statusCode === 404 ? "not_found" : "bad_request",
+          error instanceof Error ? error.message : "Request failed",
+        ),
+      );
   });
 
   return app;

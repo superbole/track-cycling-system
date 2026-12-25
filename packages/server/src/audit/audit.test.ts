@@ -1,7 +1,12 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { OFFICIAL_ROLES, type OfficialRole } from "@tcs/shared";
+import {
+  ApiErrorResponseSchema,
+  AuditListResponseSchema,
+  OFFICIAL_ROLES,
+  type OfficialRole,
+} from "@tcs/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import type { FastifyInstance } from "fastify";
 import { buildApp } from "../app.js";
@@ -243,7 +248,7 @@ describe("GET /api/v1/admin/audit", () => {
     try {
       const response = await app.inject({ method: "GET", url: "/api/v1/admin/audit" });
       expect(response.statusCode).toBe(401);
-      expect(response.json()).toEqual({
+      expect(ApiErrorResponseSchema.parse(response.json())).toEqual({
         error: { code: "unauthorized", message: "Authentication required" },
       });
     } finally {
@@ -260,7 +265,7 @@ describe("GET /api/v1/admin/audit", () => {
         try {
           const response = await app.inject({ method: "GET", url: "/api/v1/admin/audit" });
           expect(response.statusCode).toBe(403);
-          expect(response.json()).toEqual({
+          expect(ApiErrorResponseSchema.parse(response.json())).toEqual({
             error: { code: "forbidden", message: "System Admin access required" },
           });
         } finally {
@@ -302,7 +307,7 @@ describe("GET /api/v1/admin/audit", () => {
     try {
       const all = await app.inject({ method: "GET", url: "/api/v1/admin/audit" });
       expect(all.statusCode).toBe(200);
-      const allBody = all.json();
+      const allBody = AuditListResponseSchema.parse(all.json());
       expect(allBody.total).toBe(2);
       expect(allBody.entries).toHaveLength(2);
       expect(allBody.entries[0]?.action).toBe("race.reopen");
@@ -314,7 +319,7 @@ describe("GET /api/v1/admin/audit", () => {
         url: "/api/v1/admin/audit?action=meeting.create&limit=10",
       });
       expect(filtered.statusCode).toBe(200);
-      const filteredBody = filtered.json();
+      const filteredBody = AuditListResponseSchema.parse(filtered.json());
       expect(filteredBody.total).toBe(1);
       expect(filteredBody.entries[0]?.action).toBe("meeting.create");
 
@@ -325,8 +330,9 @@ describe("GET /api/v1/admin/audit", () => {
           "&race_id=race-1&entity=race&entity_id=race-1&actor_role=pc&offset=0&limit=5",
       });
       expect(multi.statusCode).toBe(200);
-      expect(multi.json().total).toBe(1);
-      expect(multi.json().entries[0]?.action).toBe("race.reopen");
+      const multiBody = AuditListResponseSchema.parse(multi.json());
+      expect(multiBody.total).toBe(1);
+      expect(multiBody.entries[0]?.action).toBe("race.reopen");
     } finally {
       await app.close();
       db.close();
@@ -351,7 +357,7 @@ describe("GET /api/v1/admin/audit", () => {
       for (const url of cases) {
         const response = await app.inject({ method: "GET", url });
         expect(response.statusCode, url).toBe(400);
-        expect(response.json().error.code, url).toBe("bad_request");
+        expect(ApiErrorResponseSchema.parse(response.json()).error.code, url).toBe("bad_request");
       }
     } finally {
       await app.close();

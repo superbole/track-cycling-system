@@ -7,12 +7,15 @@ import {
   DemoSwitchRoleRequestSchema,
   GenerateMeetingTokenBodySchema,
   IssuedTokenResponseSchema,
+  MeetingIdParamsSchema,
   MeetingResponseSchema,
+  MeetingsListResponseSchema,
   OfficialResponseSchema,
 } from "@tcs/shared";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { KeyObject } from "node:crypto";
 import type { SqliteDatabase } from "../db/open.js";
+import { parseWithSchema, sendApiError, validateRequest } from "../http/index.js";
 import { loginSystemAdmin } from "./admin-login.js";
 import { setSessionCookie } from "./cookie.js";
 import { switchDemoRole } from "./demo.js";
@@ -49,27 +52,8 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-function sendError(
-  reply: FastifyReply,
-  status: number,
-  code: string,
-  message: string,
-): FastifyReply {
-  return reply.status(status).send({
-    error: { code, message },
-  });
-}
-
 function clientIp(request: FastifyRequest): string {
   return request.ip || "unknown";
-}
-
-function formatZodError(error: {
-  issues: Array<{ path: PropertyKey[]; message: string }>;
-}): string {
-  const first = error.issues[0]!;
-  const path = first.path.map(String).join(".") || "body";
-  return `${path}: ${first.message}`;
 }
 
 async function attachAuth(
@@ -83,9 +67,7 @@ async function attachAuth(
     return true;
   }
   delete request.auth;
-  void reply.status(401).send({
-    error: { code: "unauthorized", message: "Authentication required" },
-  });
+  sendApiError(reply, 401, "unauthorized", "Authentication required");
   return false;
 }
 
@@ -164,10 +146,10 @@ export async function registerAdminRoutes(
     const ip = clientIp(request);
     const limited = adminLoginLimiter.isLimited(ip);
 
-    const parsed = AdminLoginRequestSchema.safeParse(request.body);
-    if (!parsed.success) {
+    const parsed = parseWithSchema(AdminLoginRequestSchema, request.body);
+    if (!parsed.ok) {
       if (limited) {
-        return sendError(
+        return sendApiError(
           reply,
           429,
           "rate_limited",
@@ -176,7 +158,7 @@ export async function registerAdminRoutes(
       }
       // Do not spend the failure budget on malformed bodies when login is disabled.
       if (options.adminPassword === undefined || options.adminPassword === "") {
-        return sendError(
+        return sendApiError(
           reply,
           503,
           "admin_login_disabled",
@@ -184,11 +166,16 @@ export async function registerAdminRoutes(
         );
       }
       adminLoginLimiter.recordFailure(ip);
-      return sendError(reply, 400, "bad_request", formatZodError(parsed.error));
+      return sendApiError(reply, 400, "bad_request", parsed.message);
     }
 
     if (!verifyAdminPassword) {
-      return sendError(reply, 503, "admin_login_disabled", "System Admin login is not configured");
+      return sendApiError(
+        reply,
+        503,
+        "admin_login_disabled",
+        "System Admin login is not configured",
+      );
     }
 
     // Fail-only limit (SPEC.md 5.4): slow down after the failure budget, but a
@@ -207,7 +194,7 @@ export async function registerAdminRoutes(
       });
     } catch (error) {
       if (error instanceof AdminLoginBusyError) {
-        return sendError(
+        return sendApiError(
           reply,
           429,
           "rate_limited",
@@ -219,7 +206,7 @@ export async function registerAdminRoutes(
 
     if (!result.ok) {
       if (limited) {
-        return sendError(
+        return sendApiError(
           reply,
           429,
           "rate_limited",
@@ -227,7 +214,7 @@ export async function registerAdminRoutes(
         );
       }
       adminLoginLimiter.recordFailure(ip);
-      return sendError(reply, result.status, result.code, result.message);
+      return sendApiError(reply, result.status, result.code, result.message);
     }
 
     adminLoginLimiter.clear(ip);
@@ -248,7 +235,7 @@ export async function registerAdminRoutes(
 
   app.post("/api/v1/admin/demo/switch-role", async (request, reply) => {
     if (!options.demoMode) {
-      return sendError(reply, 404, "demo_disabled", "Not found");
+      return sendApiError(reply, 404, "demo_disabled", "Not found");
     }
 
     if (!(await attachAuth(request, reply, options.resolveAuth))) {
@@ -256,12 +243,12 @@ export async function registerAdminRoutes(
     }
 
     if (!isSystemAdmin(request.auth)) {
-      return sendError(reply, 403, "forbidden", "System Admin access required");
+      return sendApiError(reply, 403, "forbidden", "System Admin access required");
     }
 
-    const parsed = DemoSwitchRoleRequestSchema.safeParse(request.body);
-    if (!parsed.success) {
-      return sendError(reply, 400, "bad_request", formatZodError(parsed.error));
+    const parsed = validateRequest(DemoSwitchRoleRequestSchema, request.body, reply);
+    if (!parsed.ok) {
+      return parsed.response;
     }
 
     const auth = request.auth!;
@@ -273,7 +260,7 @@ export async function registerAdminRoutes(
     });
 
     if (!result.ok) {
-      return sendError(reply, result.status, result.code, result.message);
+      return sendApiError(reply, result.status, result.code, result.message);
     }
 
     return AuthMeResponseSchema.parse(
@@ -312,9 +299,9 @@ export async function registerAdminRoutes(
       return;
     }
 
-    return {
+    return MeetingsListResponseSchema.parse({
       meetings: listMeetings(options.getDb()).map(meetingToResponse),
-    };
+    });
   });
 
   app.post("/api/v1/meetings", async (request, reply) => {
@@ -326,9 +313,9 @@ export async function registerAdminRoutes(
       return;
     }
 
-    const parsed = CreateMeetingInputSchema.safeParse(request.body);
-    if (!parsed.success) {
-      return sendError(reply, 400, "bad_request", formatZodError(parsed.error));
+    const parsed = validateRequest(CreateMeetingInputSchema, request.body, reply);
+    if (!parsed.ok) {
+      return parsed.response;
     }
 
     try {
@@ -337,7 +324,7 @@ export async function registerAdminRoutes(
       });
       return reply.status(201).send(meetingToResponse(meeting));
     } catch (error) {
-      return sendError(
+      return sendApiError(
         reply,
         400,
         "bad_request",
@@ -355,17 +342,20 @@ export async function registerAdminRoutes(
       return;
     }
 
-    const meetingId = (request.params as { meetingId: string }).meetingId;
-    const parsed = CreateMeetingOfficialBodySchema.safeParse(request.body);
-    if (!parsed.success) {
-      return sendError(reply, 400, "bad_request", formatZodError(parsed.error));
+    const params = validateRequest(MeetingIdParamsSchema, request.params, reply, "params");
+    if (!params.ok) {
+      return params.response;
+    }
+    const parsed = validateRequest(CreateMeetingOfficialBodySchema, request.body, reply);
+    if (!parsed.ok) {
+      return parsed.response;
     }
 
     try {
       const official = createOfficialWithRoles(
         options.getDb(),
         {
-          meetingId,
+          meetingId: params.data.meetingId,
           roles: parsed.data.roles,
           ...(parsed.data.personName !== undefined ? { personName: parsed.data.personName } : {}),
         },
@@ -382,7 +372,7 @@ export async function registerAdminRoutes(
     } catch (error) {
       const message = error instanceof Error ? error.message : "Unable to create official";
       const status = message === "Meeting not found" ? 404 : 400;
-      return sendError(reply, status, status === 404 ? "not_found" : "bad_request", message);
+      return sendApiError(reply, status, status === 404 ? "not_found" : "bad_request", message);
     }
   });
 
@@ -396,7 +386,7 @@ export async function registerAdminRoutes(
     }
 
     if (!options.publicUrl) {
-      return sendError(
+      return sendApiError(
         reply,
         503,
         "public_url_required",
@@ -404,10 +394,13 @@ export async function registerAdminRoutes(
       );
     }
 
-    const meetingId = (request.params as { meetingId: string }).meetingId;
-    const parsed = GenerateMeetingTokenBodySchema.safeParse(request.body);
-    if (!parsed.success) {
-      return sendError(reply, 400, "bad_request", formatZodError(parsed.error));
+    const params = validateRequest(MeetingIdParamsSchema, request.params, reply, "params");
+    if (!params.ok) {
+      return params.response;
+    }
+    const parsed = validateRequest(GenerateMeetingTokenBodySchema, request.body, reply);
+    if (!parsed.ok) {
+      return parsed.response;
     }
 
     const official = options
@@ -415,8 +408,8 @@ export async function registerAdminRoutes(
       .prepare(`SELECT id, meeting_id FROM Official WHERE id = ?`)
       .get(parsed.data.officialId) as { id: string; meeting_id: string } | undefined;
 
-    if (!official || official.meeting_id !== meetingId) {
-      return sendError(reply, 404, "not_found", "Official not found in this meeting");
+    if (!official || official.meeting_id !== params.data.meetingId) {
+      return sendApiError(reply, 404, "not_found", "Official not found in this meeting");
     }
 
     try {
@@ -440,7 +433,7 @@ export async function registerAdminRoutes(
         }),
       );
     } catch (error) {
-      return sendError(
+      return sendApiError(
         reply,
         400,
         "bad_request",

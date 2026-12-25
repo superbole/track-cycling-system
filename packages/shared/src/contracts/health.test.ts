@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { APP_VERSION } from "../version.js";
 import { HealthResponseSchema } from "./health.js";
-import { APP_VERSION } from "./version.js";
 
 describe("HealthResponseSchema", () => {
   it("accepts a valid health payload", () => {

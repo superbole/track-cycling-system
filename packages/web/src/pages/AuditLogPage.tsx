@@ -1,4 +1,9 @@
-import { AuditListResponseSchema, type AuditEntry, type AuditListResponse } from "@tcs/shared";
+import {
+  ApiErrorResponseSchema,
+  AuditListResponseSchema,
+  type AuditEntry,
+  type AuditListResponse,
+} from "@tcs/shared";
 import { useEffect, useState } from "react";
 
 type LoadState =
@@ -47,12 +52,17 @@ export function AuditLogPage() {
       try {
         const response = await fetch("/api/v1/admin/audit?limit=100");
         if (response.status === 401 || response.status === 403) {
-          const body = (await response.json()) as { error?: { message?: string } };
+          let message = "Access denied";
+          try {
+            message = ApiErrorResponseSchema.parse(await response.json()).error.message;
+          } catch {
+            // Keep the default message when the body is not a structured error.
+          }
           if (!cancelled) {
             setState({
               kind: "denied",
               status: response.status,
-              message: body.error?.message ?? "Access denied",
+              message,
             });
           }
           return;

@@ -1,67 +1,15 @@
 import { z } from "zod";
-import { OFFICIAL_ROLES, SYSTEM_ADMIN_ROLE } from "./permissions.js";
+import { OFFICIAL_ROLES } from "../permissions.js";
+import { UuidSchema } from "./common.js";
 
 const OfficialRoleSchema = z.enum(OFFICIAL_ROLES);
 
-/** POST /api/v1/auth/qr body (SPEC.md 6.2). */
-export const QrLoginRequestSchema = z.object({
-  token: z.string().min(1).max(8192),
-  deviceLabel: z.string().min(1).max(200).optional(),
+/** Path params for `/api/v1/meetings/:meetingId/...` routes. */
+export const MeetingIdParamsSchema = z.object({
+  meetingId: UuidSchema,
 });
 
-export type QrLoginRequest = z.infer<typeof QrLoginRequestSchema>;
-
-/** POST /api/v1/admin/login body (SPEC.md 5.4, 6.2). */
-export const AdminLoginRequestSchema = z.object({
-  password: z.string().min(1).max(1024),
-  deviceLabel: z.string().min(1).max(200).optional(),
-});
-
-export type AdminLoginRequest = z.infer<typeof AdminLoginRequestSchema>;
-
-/**
- * POST /api/v1/admin/demo/switch-role body (SPEC.md 5.5, 6.2).
- * Pass an official role to enter that screen, or `system_admin` to exit demo.
- */
-export const DemoSwitchRoleRequestSchema = z.object({
-  role: z.union([OfficialRoleSchema, z.literal(SYSTEM_ADMIN_ROLE)]),
-});
-
-export type DemoSwitchRoleRequest = z.infer<typeof DemoSwitchRoleRequestSchema>;
-
-const OfficialSessionResponseSchema = z.object({
-  kind: z.literal("official"),
-  sessionId: z.string().min(1),
-  meetingId: z.string().min(1),
-  officialId: z.string().min(1),
-  tokenId: z.string().min(1),
-  name: z.string().nullable(),
-  /** Current roles from OfficialAssignment (authority). */
-  roles: z.array(OfficialRoleSchema),
-  /** Roles embedded in the QR token (display only). */
-  tokenRoles: z.array(OfficialRoleSchema),
-});
-
-const SystemAdminSessionResponseSchema = z.object({
-  kind: z.literal("system_admin"),
-  sessionId: z.string().min(1),
-  roles: z.tuple([z.literal(SYSTEM_ADMIN_ROLE)]),
-  /** Whether TCS_DEMO_MODE=true on the server. */
-  demoMode: z.boolean(),
-  /**
-   * Official role screen currently open in demo mode, or null when viewing
-   * System Admin. Underlying session remains System Admin either way.
-   */
-  demoRole: OfficialRoleSchema.nullable(),
-});
-
-/** GET /api/v1/auth/me and successful login response. */
-export const AuthMeResponseSchema = z.discriminatedUnion("kind", [
-  OfficialSessionResponseSchema,
-  SystemAdminSessionResponseSchema,
-]);
-
-export type AuthMeResponse = z.infer<typeof AuthMeResponseSchema>;
+export type MeetingIdParams = z.infer<typeof MeetingIdParamsSchema>;
 
 /** Meeting fields accepted by server createMeeting (SPEC.md 3.2). */
 export const CreateMeetingInputSchema = z.object({
@@ -78,7 +26,7 @@ export type CreateMeetingInput = z.infer<typeof CreateMeetingInputSchema>;
 
 /** Official + role assignments (SPEC.md 3.2, 5.1). */
 export const CreateOfficialInputSchema = z.object({
-  meetingId: z.string().uuid(),
+  meetingId: UuidSchema,
   personName: z.string().min(1).max(200).nullable().optional(),
   roles: z.array(OfficialRoleSchema).min(1),
 });
@@ -95,13 +43,13 @@ export type CreateMeetingOfficialBody = z.infer<typeof CreateMeetingOfficialBody
 
 /** POST /api/v1/meetings/{id}/tokens/generate (SPEC.md 6.2). */
 export const GenerateMeetingTokenBodySchema = z.object({
-  officialId: z.string().uuid(),
+  officialId: UuidSchema,
 });
 
 export type GenerateMeetingTokenBody = z.infer<typeof GenerateMeetingTokenBodySchema>;
 
 export const MeetingResponseSchema = z.object({
-  id: z.string().uuid(),
+  id: UuidSchema,
   name: z.string(),
   startDate: z.string(),
   endDate: z.string(),
@@ -116,9 +64,16 @@ export const MeetingResponseSchema = z.object({
 
 export type MeetingResponse = z.infer<typeof MeetingResponseSchema>;
 
+/** GET /api/v1/meetings — System Admin list. */
+export const MeetingsListResponseSchema = z.object({
+  meetings: z.array(MeetingResponseSchema),
+});
+
+export type MeetingsListResponse = z.infer<typeof MeetingsListResponseSchema>;
+
 export const OfficialResponseSchema = z.object({
-  id: z.string().uuid(),
-  meetingId: z.string().uuid(),
+  id: UuidSchema,
+  meetingId: UuidSchema,
   personName: z.string().nullable(),
   roles: z.array(OfficialRoleSchema),
 });
@@ -126,9 +81,9 @@ export const OfficialResponseSchema = z.object({
 export type OfficialResponse = z.infer<typeof OfficialResponseSchema>;
 
 export const IssuedTokenResponseSchema = z.object({
-  id: z.string().uuid(),
-  officialId: z.string().uuid(),
-  meetingId: z.string().uuid(),
+  id: UuidSchema,
+  officialId: UuidSchema,
+  meetingId: UuidSchema,
   issuedAt: z.string(),
   expiresAt: z.string(),
   loginUrl: z.string().url(),

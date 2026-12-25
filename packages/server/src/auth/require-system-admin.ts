@@ -1,19 +1,9 @@
+import { apiErrorResponse } from "@tcs/shared";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import type { RequestAuth } from "../rbac/types.js";
 
-const UNAUTHORIZED = {
-  error: {
-    code: "unauthorized",
-    message: "Authentication required",
-  },
-} as const;
-
-const FORBIDDEN = {
-  error: {
-    code: "forbidden",
-    message: "System Admin access required",
-  },
-} as const;
+const UNAUTHORIZED = apiErrorResponse("unauthorized", "Authentication required");
+const FORBIDDEN = apiErrorResponse("forbidden", "System Admin access required");
 
 export function isSystemAdmin(auth: RequestAuth | null | undefined): boolean {
   return auth?.kind === "system_admin";

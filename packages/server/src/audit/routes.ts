@@ -1,7 +1,8 @@
 import { AuditListQuerySchema, AuditListResponseSchema } from "@tcs/shared";
-import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import { requireSystemAdmin, sessionOrIpKey, type ResolveAuth } from "../auth/index.js";
 import type { SqliteDatabase } from "../db/open.js";
+import { validateRequest } from "../http/index.js";
 import { listAuditEntries } from "./list.js";
 
 export type RegisterAuditRoutesOptions = {
@@ -10,24 +11,6 @@ export type RegisterAuditRoutesOptions = {
   /** When set, audit rate limits key on session id (fallback IP). */
   sessionSecret?: string;
 };
-
-function sendBadRequest(reply: FastifyReply, message: string): FastifyReply {
-  return reply.status(400).send({
-    error: {
-      code: "bad_request",
-      message,
-    },
-  });
-}
-
-function formatQueryError(error: {
-  issues: Array<{ path: PropertyKey[]; message: string }>;
-}): string {
-  // Zod always supplies at least one issue on safeParse failure.
-  const first = error.issues[0]!;
-  const path = first.path.map(String).join(".") || "query";
-  return `${path}: ${first.message}`;
-}
 
 /** GET /api/v1/admin/audit — System Admin only (SPEC.md 6.2, 8.3). */
 export async function registerAuditRoutes(
@@ -61,9 +44,9 @@ export async function registerAuditRoutes(
       },
     },
     async (request, reply) => {
-      const parsed = AuditListQuerySchema.safeParse(request.query);
-      if (!parsed.success) {
-        return sendBadRequest(reply, formatQueryError(parsed.error));
+      const parsed = validateRequest(AuditListQuerySchema, request.query, reply, "query");
+      if (!parsed.ok) {
+        return parsed.response;
       }
 
       const query = parsed.data;

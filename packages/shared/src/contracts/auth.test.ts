@@ -2,11 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   AdminLoginRequestSchema,
   AuthMeResponseSchema,
-  CreateMeetingInputSchema,
-  CreateOfficialInputSchema,
   DemoSwitchRoleRequestSchema,
   QrLoginRequestSchema,
 } from "./auth.js";
+import { CreateMeetingInputSchema, CreateOfficialInputSchema } from "./admin.js";
 
 describe("QrLoginRequestSchema", () => {
   it("accepts a token and optional device label", () => {
