@@ -21,10 +21,8 @@ function sendBadRequest(reply: FastifyReply, message: string): FastifyReply {
 function formatQueryError(error: {
   issues: Array<{ path: PropertyKey[]; message: string }>;
 }): string {
-  const first = error.issues[0];
-  if (!first) {
-    return "Invalid query parameters";
-  }
+  // Zod always supplies at least one issue on safeParse failure.
+  const first = error.issues[0]!;
   const path = first.path.map(String).join(".") || "query";
   return `${path}: ${first.message}`;
 }

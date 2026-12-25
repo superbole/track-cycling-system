@@ -119,6 +119,82 @@ describe("writeAuditEntry", () => {
   });
 });
 
+describe("listAuditEntries filters and clamps", () => {
+  it("applies each filter field and clamps limit/offset extremes", async () => {
+    const db = await openTestDb();
+    try {
+      writeAuditEntry(db, {
+        at: "2026-12-25T08:00:00.000Z",
+        meetingId: "11111111-1111-4111-8111-111111111111",
+        raceId: "race-a",
+        actor: { tokenId: "token-a", role: "judge", name: "Synthetic Judge" },
+        action: "sprint.update",
+        entity: "sprint",
+        entityId: "sprint-1",
+        before: { places: [1] },
+        after: { places: [2] },
+      });
+      writeAuditEntry(db, {
+        at: "2026-12-25T09:00:00.000Z",
+        meetingId: "22222222-2222-4222-8222-222222222222",
+        raceId: "race-b",
+        actor: { role: "system_admin" },
+        action: "meeting.create",
+        entity: "meeting",
+        entityId: "meeting-2",
+      });
+      // Invalid JSON in before/after is returned as the raw string.
+      db.prepare(
+        `INSERT INTO AuditLog (
+          at, meeting_id, race_id, actor_token_id, actor_role, actor_name,
+          action, entity, entity_id, before, after, reason
+        ) VALUES (?, ?, NULL, NULL, 'pc', NULL, ?, ?, ?, ?, ?, NULL)`,
+      ).run(
+        "2026-12-25T09:30:00.000Z",
+        "11111111-1111-4111-8111-111111111111",
+        "race.reopen",
+        "race",
+        "race-a",
+        "{not-json",
+        "{also-bad",
+      );
+
+      const byMeeting = listAuditEntries(db, {
+        meetingId: "11111111-1111-4111-8111-111111111111",
+      });
+      expect(byMeeting.total).toBe(2);
+
+      const byRace = listAuditEntries(db, { raceId: "race-b" });
+      expect(byRace.total).toBe(1);
+      expect(byRace.entries[0]?.entityId).toBe("meeting-2");
+
+      const byEntity = listAuditEntries(db, { entity: "sprint", entityId: "sprint-1" });
+      expect(byEntity.total).toBe(1);
+      expect(byEntity.entries[0]?.action).toBe("sprint.update");
+
+      const byActor = listAuditEntries(db, { actorRole: "pc" });
+      expect(byActor.total).toBe(1);
+      expect(byActor.entries[0]?.before).toBe("{not-json");
+      expect(byActor.entries[0]?.after).toBe("{also-bad");
+
+      const clampedLow = listAuditEntries(db, { limit: 0, offset: -5 });
+      expect(clampedLow.entries.length).toBe(1);
+
+      const clampedHigh = listAuditEntries(db, { limit: 999, offset: 1 });
+      expect(clampedHigh.entries.length).toBe(2);
+
+      const defaults = listAuditEntries(db, {
+        limit: Number.NaN,
+        offset: Number.POSITIVE_INFINITY,
+      });
+      expect(defaults.total).toBe(3);
+      expect(defaults.entries.length).toBe(3);
+    } finally {
+      db.close();
+    }
+  });
+});
+
 describe("AuditLog append-only", () => {
   it("rejects UPDATE and DELETE at the database layer", async () => {
     const db = await openTestDb();
@@ -210,6 +286,7 @@ describe("GET /api/v1/admin/audit", () => {
     writeAuditEntry(db, {
       at: "2026-12-25T10:00:00.000Z",
       meetingId: "11111111-1111-4111-8111-111111111111",
+      raceId: "race-1",
       actor: {
         tokenId: "33333333-3333-4333-8333-333333333333",
         role: "pc",
@@ -240,6 +317,16 @@ describe("GET /api/v1/admin/audit", () => {
       const filteredBody = filtered.json();
       expect(filteredBody.total).toBe(1);
       expect(filteredBody.entries[0]?.action).toBe("meeting.create");
+
+      const multi = await app.inject({
+        method: "GET",
+        url:
+          "/api/v1/admin/audit?meeting_id=11111111-1111-4111-8111-111111111111" +
+          "&race_id=race-1&entity=race&entity_id=race-1&actor_role=pc&offset=0&limit=5",
+      });
+      expect(multi.statusCode).toBe(200);
+      expect(multi.json().total).toBe(1);
+      expect(multi.json().entries[0]?.action).toBe("race.reopen");
     } finally {
       await app.close();
       db.close();
