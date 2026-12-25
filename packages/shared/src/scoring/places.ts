@@ -1,4 +1,9 @@
-import type { ComputedRaceResult, ScoringCategory, ScoringStartListEntry } from "./types.js";
+import type {
+  ComputedRaceResult,
+  ScoringCategory,
+  ScoringIssue,
+  ScoringStartListEntry,
+} from "./types.js";
 
 export type PlacedRider = {
   entryId: string;
@@ -17,29 +22,71 @@ export function isOnTrackStatus(status: ScoringStartListEntry["status"]): boolea
   return false;
 }
 
+export function isNonFinishingStatus(status: ScoringStartListEntry["status"]): boolean {
+  if (status === null) return false;
+  return EXCLUDED_FROM_ORDER.has(status) || AFTER_PLACED_NO_PLACE.has(status);
+}
+
 /**
  * Apply REL to the final result only (V1 default #18): move the rider to
  * `relToPlace`, shifting riders between the old and new place.
+ *
+ * - Missing `relToPlace` ⇒ warning, rider stays put.
+ * - `relToPlace` past the last place ⇒ clamp to field size and warn.
+ * - Multiple RELs are applied in ascending current-place order (deterministic).
  */
 export function applyRelegations(
   placed: PlacedRider[],
   startList: ScoringStartListEntry[],
-): PlacedRider[] {
-  const relByEntry = new Map<string, number>();
-  for (const entry of startList) {
-    if (entry.status === "REL" && entry.relToPlace !== null) {
-      relByEntry.set(entry.entryId, entry.relToPlace);
-    }
-  }
-  if (relByEntry.size === 0) return placed;
+): { placed: PlacedRider[]; warnings: ScoringIssue[] } {
+  const warnings: ScoringIssue[] = [];
+  const relEntries = startList.filter((e) => e.status === "REL");
+  if (relEntries.length === 0) return { placed, warnings };
 
   let current = [...placed].sort((a, b) => a.place - b.place);
-  for (const [entryId, relToPlace] of relByEntry) {
+
+  for (const entry of relEntries) {
+    if (entry.relToPlace === null) {
+      warnings.push({
+        code: "rel_missing_place",
+        message: `REL rider ${entry.entryId} has no rel_to_place; left in current place.`,
+        entryIds: [entry.entryId],
+      });
+    }
+  }
+
+  const withTarget = relEntries
+    .filter((e) => e.relToPlace !== null)
+    .map((e) => ({
+      entryId: e.entryId,
+      requested: e.relToPlace as number,
+    }));
+
+  // Apply in place order so several RELs are deterministic.
+  withTarget.sort((a, b) => {
+    const pa = current.find((r) => r.entryId === a.entryId)?.place ?? Number.MAX_SAFE_INTEGER;
+    const pb = current.find((r) => r.entryId === b.entryId)?.place ?? Number.MAX_SAFE_INTEGER;
+    if (pa !== pb) return pa - pb;
+    return a.entryId.localeCompare(b.entryId);
+  });
+
+  for (const { entryId, requested } of withTarget) {
     const fromIndex = current.findIndex((r) => r.entryId === entryId);
     if (fromIndex < 0) continue;
     const fromRow = current[fromIndex];
     if (fromRow === undefined) continue;
     const fromPlace = fromRow.place;
+    const fieldSize = current.length;
+    let relToPlace = requested;
+    if (relToPlace < 1) relToPlace = 1;
+    if (relToPlace > fieldSize) {
+      warnings.push({
+        code: "rel_place_clamped",
+        message: `REL rider ${entryId}: rel_to_place ${requested} is past the field (${fieldSize}); clamped to ${fieldSize}.`,
+        entryIds: [entryId],
+      });
+      relToPlace = fieldSize;
+    }
     if (relToPlace === fromPlace) continue;
 
     const without = current.filter((r) => r.entryId !== entryId);
@@ -65,7 +112,7 @@ export function applyRelegations(
       current = shifted.sort((a, b) => a.place - b.place);
     }
   }
-  return current;
+  return { placed: current, warnings };
 }
 
 /**
@@ -111,18 +158,6 @@ export function assignCategoryPlaces(
 
   const placed = results.filter((r) => r.overallPlace !== null);
 
-  const categoryGroupIds = (categoryId: string): Set<string> => {
-    const cat = categoryById.get(categoryId);
-    if (!cat) return new Set([categoryId]);
-    const rootId = cat.isSubClassification && cat.parentCategoryId ? cat.parentCategoryId : cat.id;
-    const ids = new Set<string>([rootId]);
-    for (const other of categories) {
-      if (other.id === rootId) ids.add(other.id);
-      if (other.parentCategoryId === rootId) ids.add(other.id);
-    }
-    return ids;
-  };
-
   const assignCompetitionPlaces = (
     group: ComputedRaceResult[],
     write: (row: ComputedRaceResult, place: number) => void,
@@ -158,8 +193,6 @@ export function assignCategoryPlaces(
       cat?.isSubClassification && cat.parentCategoryId
         ? cat.parentCategoryId
         : (cat?.id ?? entry.categoryId);
-    // Only include riders that belong to this root's group.
-    if (!categoryGroupIds(entry.categoryId).has(rootKey)) continue;
     const list = rootGroups.get(rootKey) ?? [];
     list.push(row);
     rootGroups.set(rootKey, list);

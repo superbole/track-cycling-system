@@ -42,6 +42,10 @@ function matchAgainstRecord(timeMs: number, record: ScoringRecord): RecordMatch 
  * Pick the applicable record flag for a winner's time.
  * When both national and provincial match/beat, keep the national flag
  * (decided 25 Dec 2026).
+ *
+ * Provincial records only match the winning rider's own province. At a
+ * provincial meeting that is `meetingProvince`; at a national meeting it is
+ * `entry.province`. No rider province ⇒ no provincial match.
  */
 export function compareWinnerTimeToRecords(args: {
   timeMs: number;
@@ -56,20 +60,15 @@ export function compareWinnerTimeToRecords(args: {
 
   const gender = category.gender;
   const recordCategory = category.recordCategory;
+  const riderProvince = meetingLevel === "provincial" ? meetingProvince : (entry.province ?? null);
 
   const applicable = records.filter((r) => {
     if (r.discipline !== "1500m") return false;
     if (r.gender !== gender) return false;
     if (r.recordCategory !== recordCategory) return false;
     if (r.scope === "national") return true;
-    if (meetingLevel === "provincial") {
-      return meetingProvince !== null && r.province === meetingProvince;
-    }
-    // National meeting: provincial records checked when loaded for the rider's province.
-    // Entry does not carry province here; provincial rows that match gender/category apply
-    // when the caller supplied them for this meeting.
-    void entry;
-    return r.scope === "provincial";
+    if (riderProvince === null || riderProvince === undefined) return false;
+    return r.province === riderProvince;
   });
 
   let national: RecordMatch | null = null;

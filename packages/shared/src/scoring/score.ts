@@ -4,6 +4,7 @@ import {
   appendWbcPlaces,
   applyRelegations,
   assignCategoryPlaces,
+  isNonFinishingStatus,
   isOnTrackStatus,
   type PlacedRider,
 } from "./places.js";
@@ -37,11 +38,19 @@ function finalLapPositionMap(finalLapOrder: ScoringFinalLapPosition[]): Map<stri
   return new Map(finalLapOrder.map((r) => [r.entryId, r.position]));
 }
 
+/**
+ * Rank on-track Points Race riders by total points, then final-lap position.
+ *
+ * When a points tie cannot be broken because the final-lap order is incomplete,
+ * riders still receive provisional places (broken by entryId for stability).
+ * Those places must not be treated as final while an `unresolved_points_tie`
+ * warning is present — commissaires decide the order (SPEC.md 4.2).
+ */
 function rankPointsRaceOnTrack(
   onTrack: ScoringStartListEntry[],
   totals: Map<string, number>,
   finalLap: Map<string, number>,
-): { placed: PlacedRider[]; unresolvedTies: string[][] } {
+): { placed: PlacedRider[]; unresolvedTieGroups: string[][] } {
   const sorted = [...onTrack].sort((a, b) => {
     const pa = totals.get(a.entryId) ?? 0;
     const pb = totals.get(b.entryId) ?? 0;
@@ -52,44 +61,76 @@ function rankPointsRaceOnTrack(
     return a.entryId.localeCompare(b.entryId);
   });
 
-  const unresolvedTies: string[][] = [];
-  for (let i = 0; i < sorted.length; i++) {
-    for (let j = i + 1; j < sorted.length; j++) {
-      const a = sorted[i];
-      const b = sorted[j];
-      if (a === undefined || b === undefined) continue;
-      const pa = totals.get(a.entryId) ?? 0;
-      const pb = totals.get(b.entryId) ?? 0;
-      if (pa !== pb) break;
-      const fa = finalLap.get(a.entryId);
-      const fb = finalLap.get(b.entryId);
-      if (fa === undefined || fb === undefined) {
-        unresolvedTies.push([a.entryId, b.entryId]);
+  const unresolvedTieGroups: string[][] = [];
+  let i = 0;
+  while (i < sorted.length) {
+    const head = sorted[i];
+    if (head === undefined) break;
+    const points = totals.get(head.entryId) ?? 0;
+    let j = i + 1;
+    while (j < sorted.length) {
+      const next = sorted[j];
+      if (next === undefined) break;
+      if ((totals.get(next.entryId) ?? 0) !== points) break;
+      j += 1;
+    }
+    if (j - i > 1) {
+      const group = sorted.slice(i, j);
+      const incomplete = group.some((e) => !finalLap.has(e.entryId));
+      if (incomplete) {
+        unresolvedTieGroups.push(group.map((e) => e.entryId).sort());
       }
     }
+    i = j;
   }
 
   const placed: PlacedRider[] = sorted.map((entry, index) => ({
     entryId: entry.entryId,
     place: index + 1,
   }));
-  return { placed, unresolvedTies };
+  return { placed, unresolvedTieGroups };
 }
 
+function statusByEntryId(startList: ScoringStartListEntry[]): Map<string, ScoringStartListEntry> {
+  return new Map(startList.map((e) => [e.entryId, e]));
+}
+
+/**
+ * Scratch / 1500m finishing order. Non-finishing statuses accidentally left in
+ * `finishOrder` or `lappedOrder` are ignored (consistent with Points Race).
+ *
+ * Lapped riders start after competition ranking of the lead lap: if the last
+ * lead place is shared (e.g. two riders on 3), the first lapped rider is 5.
+ */
 function rankScratchFinishers(input: ScoreRaceInput): PlacedRider[] {
-  const lead = [...input.finishOrder].sort((a, b) => a.position - b.position);
+  const byId = statusByEntryId(input.startList);
+  const isFinisher = (entryId: string): boolean => {
+    const entry = byId.get(entryId);
+    if (!entry) return true; // unknown entry: keep as given
+    return !isNonFinishingStatus(entry.status);
+  };
+
+  const lead = [...input.finishOrder]
+    .filter((row) => isFinisher(row.entryId))
+    .sort((a, b) => a.position - b.position);
   const placed: PlacedRider[] = lead.map((row) => ({
     entryId: row.entryId,
     place: row.position,
   }));
 
   const maxLeadPlace = placed.reduce((m, r) => Math.max(m, r.place), 0);
-  const lapped = [...input.lappedOrder].sort((a, b) => {
-    // Last lapped (higher sequence) placed higher.
-    if (a.sequence !== b.sequence) return b.sequence - a.sequence;
-    return a.entryId.localeCompare(b.entryId);
-  });
-  let next = maxLeadPlace + 1;
+  const sharingMax = maxLeadPlace === 0 ? 0 : placed.filter((r) => r.place === maxLeadPlace).length;
+  // Competition ranking: after a shared last lead place N held by K riders,
+  // the next place is N + K (e.g. 1,2,3,3 → next is 5).
+  let next = maxLeadPlace === 0 ? 1 : maxLeadPlace + sharingMax;
+
+  const lapped = [...input.lappedOrder]
+    .filter((row) => isFinisher(row.entryId))
+    .sort((a, b) => {
+      // Last lapped (higher sequence) placed higher.
+      if (a.sequence !== b.sequence) return b.sequence - a.sequence;
+      return a.entryId.localeCompare(b.entryId);
+    });
   for (const row of lapped) {
     placed.push({ entryId: row.entryId, place: next });
     next += 1;
@@ -253,12 +294,12 @@ export function scoreRace(input: ScoreRaceInput): ScoreRaceOutput {
 
     const ranked = rankPointsRaceOnTrack(onTrack, totals, finalLap);
     placed = ranked.placed;
-    for (const pair of ranked.unresolvedTies) {
+    for (const group of ranked.unresolvedTieGroups) {
       warnings.push({
         code: "unresolved_points_tie",
         message:
-          "Points tie cannot be resolved: final-lap order is incomplete. Flag for the commissaires.",
-        entryIds: [...pair].sort(),
+          "Points tie cannot be resolved: final-lap order is incomplete. Flag for the commissaires. Provisional places among these riders are not final.",
+        entryIds: group,
       });
     }
 
@@ -283,7 +324,9 @@ export function scoreRace(input: ScoreRaceInput): ScoreRaceOutput {
     }
   }
 
-  placed = applyRelegations(placed, input.startList);
+  const relegated = applyRelegations(placed, input.startList);
+  placed = relegated.placed;
+  warnings.push(...relegated.warnings);
   placed = appendWbcPlaces(placed, input.startList);
   applyPlacesToResults(results, placed);
 

@@ -32,6 +32,11 @@ export type ScoringStartListEntry = {
    * (V1 default from #18).
    */
   wbcSequence: number | null;
+  /**
+   * Rider's province for provincial record checks at national meetings
+   * (SPEC.md 4.4). Null/omitted ⇒ no provincial record match.
+   */
+  province?: string | null;
 };
 
 export type ScoringSprintResult = {
@@ -128,7 +133,9 @@ export type ScoringIssueCode =
   | "missing_top_3"
   | "missing_winner_time"
   | "records_not_checked_distance"
-  | "records_not_checked_combined";
+  | "records_not_checked_combined"
+  | "rel_missing_place"
+  | "rel_place_clamped";
 
 export type ScoringIssue = {
   code: ScoringIssueCode;

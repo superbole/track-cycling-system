@@ -37,13 +37,17 @@ function entry(
   status: ScoringStartListEntry["status"] = null,
   extras: Partial<ScoringStartListEntry> = {},
 ): ScoringStartListEntry {
-  return {
+  const row: ScoringStartListEntry = {
     entryId,
     categoryId,
     status,
     relToPlace: extras.relToPlace ?? null,
     wbcSequence: extras.wbcSequence ?? null,
   };
+  if (extras.province !== undefined) {
+    row.province = extras.province;
+  }
+  return row;
 }
 
 function baseInput(
@@ -203,9 +207,9 @@ describe("SPEC.md 8.6 example 1 — Points Race", () => {
     );
     const { warnings } = scoreRace(input);
     const unresolved = warnings.filter((w) => w.code === "unresolved_points_tie");
-    expect(unresolved.length).toBeGreaterThan(0);
-    expect(unresolved.some((w) => w.entryIds.includes("17"))).toBe(true);
-    expect(unresolved.some((w) => w.entryIds.includes("18"))).toBe(true);
+    // One warning per tie group (not pairwise).
+    expect(unresolved).toHaveLength(1);
+    expect(unresolved[0]?.entryIds).toEqual(["17", "18"]);
   });
 });
 
@@ -381,6 +385,11 @@ describe("SPEC.md 8.6 example 3 — 1500m record check", () => {
   it("prefers the national flag when both national and provincial are beaten", () => {
     const { results } = scoreRace(
       singleCategory1500(109_800, {
+        startList: [
+          entry("a", "elite-men", null, { province: "GP" }),
+          entry("b", "elite-men"),
+          entry("c", "elite-men"),
+        ],
         records: [
           {
             scope: "national",
@@ -655,5 +664,253 @@ describe("WBC in a Points Race keeps points but places after on-track riders", (
     expect(byId["1"]?.overallPlace).toBe(1);
     expect(byId["2"]?.overallPlace).toBe(2);
     expect(byId["w"]?.overallPlace).toBe(3);
+  });
+});
+
+describe("review fixes — provincial records by rider province", () => {
+  const recordMs = 110_000;
+
+  it("matches only the winner's own provincial record at a national meeting", () => {
+    const input = baseInput({
+      race: {
+        discipline: "1500m",
+        categoryIds: ["elite-men"],
+        laps: 6,
+        trackLengthM: 250,
+        riddenDistanceM: 1500,
+        sprintIntervalLaps: null,
+        meetingLevel: "national",
+      },
+      startList: [
+        entry("a", "elite-men", null, { province: "GP" }),
+        entry("b", "elite-men", null, { province: "WC" }),
+        entry("c", "elite-men"),
+      ],
+      finishOrder: [
+        { entryId: "a", position: 1, isDraw: false },
+        { entryId: "b", position: 2, isDraw: false },
+        { entryId: "c", position: 3, isDraw: false },
+      ],
+      winnerTimeMs: 109_000,
+      records: [
+        {
+          scope: "provincial",
+          province: "WC",
+          gender: "M",
+          recordCategory: "Elite",
+          discipline: "1500m",
+          timeMs: recordMs,
+        },
+        {
+          scope: "provincial",
+          province: "GP",
+          gender: "M",
+          recordCategory: "Elite",
+          discipline: "1500m",
+          timeMs: recordMs,
+        },
+      ],
+    });
+    const { results } = scoreRace(input);
+    expect(results.find((r) => r.entryId === "a")?.recordFlag).toBe("provincial_broken");
+  });
+
+  it("does not match another province's record", () => {
+    const input = baseInput({
+      race: {
+        discipline: "1500m",
+        categoryIds: ["elite-men"],
+        laps: 6,
+        trackLengthM: 250,
+        riddenDistanceM: 1500,
+        sprintIntervalLaps: null,
+        meetingLevel: "national",
+      },
+      startList: [
+        entry("a", "elite-men", null, { province: "GP" }),
+        entry("b", "elite-men"),
+        entry("c", "elite-men"),
+      ],
+      finishOrder: [
+        { entryId: "a", position: 1, isDraw: false },
+        { entryId: "b", position: 2, isDraw: false },
+        { entryId: "c", position: 3, isDraw: false },
+      ],
+      winnerTimeMs: 109_000,
+      records: [
+        {
+          scope: "provincial",
+          province: "WC",
+          gender: "M",
+          recordCategory: "Elite",
+          discipline: "1500m",
+          timeMs: recordMs,
+        },
+      ],
+    });
+    const { results } = scoreRace(input);
+    expect(results.find((r) => r.entryId === "a")?.recordFlag).toBe("none");
+  });
+
+  it("does not match provincial records when the rider has no province", () => {
+    const input = baseInput({
+      race: {
+        discipline: "1500m",
+        categoryIds: ["elite-men"],
+        laps: 6,
+        trackLengthM: 250,
+        riddenDistanceM: 1500,
+        sprintIntervalLaps: null,
+        meetingLevel: "national",
+      },
+      startList: [entry("a", "elite-men"), entry("b", "elite-men"), entry("c", "elite-men")],
+      finishOrder: [
+        { entryId: "a", position: 1, isDraw: false },
+        { entryId: "b", position: 2, isDraw: false },
+        { entryId: "c", position: 3, isDraw: false },
+      ],
+      winnerTimeMs: 109_000,
+      records: [
+        {
+          scope: "provincial",
+          province: "GP",
+          gender: "M",
+          recordCategory: "Elite",
+          discipline: "1500m",
+          timeMs: recordMs,
+        },
+      ],
+    });
+    const { results } = scoreRace(input);
+    expect(results.find((r) => r.entryId === "a")?.recordFlag).toBe("none");
+  });
+});
+
+describe("review fixes — lapped places after shared lead-lap draw", () => {
+  it("starts the first lapped rider at maxLeadPlace + count sharing that place", () => {
+    const input = baseInput({
+      race: { discipline: "scratch", sprintIntervalLaps: null },
+      startList: [
+        entry("1", "elite-men"),
+        entry("2", "elite-men"),
+        entry("3a", "elite-men"),
+        entry("3b", "elite-men"),
+        entry("l1", "elite-men"),
+      ],
+      finishOrder: [
+        { entryId: "1", position: 1, isDraw: false },
+        { entryId: "2", position: 2, isDraw: false },
+        { entryId: "3a", position: 3, isDraw: true },
+        { entryId: "3b", position: 3, isDraw: true },
+      ],
+      lappedOrder: [{ entryId: "l1", sequence: 1 }],
+    });
+    const { results } = scoreRace(input);
+    const byId = Object.fromEntries(results.map((r) => [r.entryId, r]));
+    expect(byId["1"]?.overallPlace).toBe(1);
+    expect(byId["2"]?.overallPlace).toBe(2);
+    expect(byId["3a"]?.overallPlace).toBe(3);
+    expect(byId["3b"]?.overallPlace).toBe(3);
+    expect(byId["l1"]?.overallPlace).toBe(5);
+  });
+});
+
+describe("review fixes — REL edge cases", () => {
+  it("warns when REL has no rel_to_place and leaves the rider in place", () => {
+    const input = baseInput({
+      race: { discipline: "scratch", sprintIntervalLaps: null },
+      startList: [
+        entry("1", "elite-men"),
+        entry("2", "elite-men", "REL", { relToPlace: null }),
+        entry("3", "elite-men"),
+      ],
+      finishOrder: [
+        { entryId: "1", position: 1, isDraw: false },
+        { entryId: "2", position: 2, isDraw: false },
+        { entryId: "3", position: 3, isDraw: false },
+      ],
+    });
+    const { results, warnings } = scoreRace(input);
+    expect(warnings.some((w) => w.code === "rel_missing_place")).toBe(true);
+    expect(results.find((r) => r.entryId === "2")?.overallPlace).toBe(2);
+  });
+
+  it("clamps rel_to_place past the field and warns", () => {
+    const input = baseInput({
+      race: { discipline: "scratch", sprintIntervalLaps: null },
+      startList: [
+        entry("1", "elite-men"),
+        entry("2", "elite-men", "REL", { relToPlace: 99 }),
+        entry("3", "elite-men"),
+      ],
+      finishOrder: [
+        { entryId: "1", position: 1, isDraw: false },
+        { entryId: "2", position: 2, isDraw: false },
+        { entryId: "3", position: 3, isDraw: false },
+      ],
+    });
+    const { results, warnings } = scoreRace(input);
+    expect(warnings.some((w) => w.code === "rel_place_clamped")).toBe(true);
+    const byId = Object.fromEntries(results.map((r) => [r.entryId, r]));
+    expect(byId["1"]?.overallPlace).toBe(1);
+    expect(byId["3"]?.overallPlace).toBe(2);
+    expect(byId["2"]?.overallPlace).toBe(3);
+  });
+
+  it("applies multiple RELs in place order, not start-list order", () => {
+    // Start list lists rider 3 before rider 2, but places are 1,2,3,4,5.
+    // Both REL down: 2→4 and 3→5. Applied by place order (2 then 3).
+    const input = baseInput({
+      race: { discipline: "scratch", sprintIntervalLaps: null },
+      startList: [
+        entry("1", "elite-men"),
+        entry("3", "elite-men", "REL", { relToPlace: 5 }),
+        entry("2", "elite-men", "REL", { relToPlace: 4 }),
+        entry("4", "elite-men"),
+        entry("5", "elite-men"),
+      ],
+      finishOrder: [
+        { entryId: "1", position: 1, isDraw: false },
+        { entryId: "2", position: 2, isDraw: false },
+        { entryId: "3", position: 3, isDraw: false },
+        { entryId: "4", position: 4, isDraw: false },
+        { entryId: "5", position: 5, isDraw: false },
+      ],
+    });
+    const { results } = scoreRace(input);
+    const byId = Object.fromEntries(results.map((r) => [r.entryId, r]));
+    expect(byId["1"]?.overallPlace).toBe(1);
+    // After moving 2→4: 1,3,4,2,5 then moving 3→5: 1,4,2,5,3
+    expect(byId["4"]?.overallPlace).toBe(2);
+    expect(byId["2"]?.overallPlace).toBe(3);
+    expect(byId["5"]?.overallPlace).toBe(4);
+    expect(byId["3"]?.overallPlace).toBe(5);
+  });
+});
+
+describe("review fixes — Scratch ignores non-finishing statuses in finishOrder", () => {
+  it("excludes a DSQ rider left in finishOrder", () => {
+    const input = baseInput({
+      race: { discipline: "scratch", sprintIntervalLaps: null },
+      startList: [
+        entry("1", "elite-men"),
+        entry("2", "elite-men", "DSQ"),
+        entry("3", "elite-men"),
+        entry("4", "elite-men"),
+      ],
+      finishOrder: [
+        { entryId: "1", position: 1, isDraw: false },
+        { entryId: "2", position: 2, isDraw: false },
+        { entryId: "3", position: 3, isDraw: false },
+        { entryId: "4", position: 4, isDraw: false },
+      ],
+    });
+    const { results } = scoreRace(input);
+    const byId = Object.fromEntries(results.map((r) => [r.entryId, r]));
+    expect(byId["1"]?.overallPlace).toBe(1);
+    expect(byId["2"]?.overallPlace).toBeNull();
+    expect(byId["2"]?.status).toBe("DSQ");
+    expect(byId["3"]?.overallPlace).toBe(3);
+    expect(byId["4"]?.overallPlace).toBe(4);
   });
 });
