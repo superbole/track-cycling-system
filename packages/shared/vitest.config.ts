@@ -1,7 +1,7 @@
 import { defineConfig } from "vitest/config";
 
 /**
- * Core coverage floor (issue #68 / SPEC.md 8.5, 9.3).
+ * Core coverage floor (issue #68 / SPEC.md 5.6, 8.5).
  * Includes scoring when that module lands (#66); the glob is a no-op until then.
  */
 const CORE_COVERAGE_INCLUDE = ["src/permissions.ts", "src/scoring/**/*.ts"];

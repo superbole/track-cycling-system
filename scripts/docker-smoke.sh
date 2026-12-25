@@ -88,14 +88,14 @@ printf '%s' "$index_body" | grep -Eqi 'script|manifest|root' || {
 
 # Vite emits hashed assets under /assets; confirm at least one JS chunk is served.
 asset_path="$(printf '%s' "$index_body" | sed -n 's/.*src="\(\/assets\/[^"]\+\.js\)".*/\1/p' | head -n 1)"
-if [[ -n "$asset_path" ]]; then
-  curl -fsSI "http://127.0.0.1:${HOST_PORT}${asset_path}" | head -n 1 | grep -q '200' || {
-    echo "Failed to fetch bundled asset ${asset_path}" >&2
-    exit 1
-  }
-  echo "Served asset ${asset_path}"
-else
-  echo "Warning: could not parse /assets/*.js from index.html; HTML root still OK"
+if [[ -z "$asset_path" ]]; then
+  echo "index.html did not reference a /assets/*.js bundle" >&2
+  exit 1
 fi
+curl -fsSI "http://127.0.0.1:${HOST_PORT}${asset_path}" | head -n 1 | grep -q '200' || {
+  echo "Failed to fetch bundled asset ${asset_path}" >&2
+  exit 1
+}
+echo "Served asset ${asset_path}"
 
 echo "Docker smoke test passed."

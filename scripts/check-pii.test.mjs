@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   formatFindings,
   isAllowedEmail,
+  listTrackedFiles,
   scanFiles,
   scanText,
   shouldScanPath,
@@ -104,5 +105,10 @@ describe("scanFiles / formatFindings", () => {
     expect(findings).toHaveLength(1);
     expect(findings[0]?.match).toBe(leakedEmail);
     expect(formatFindings(findings)).toContain("personal email");
+  });
+
+  it("passes a scan of the tracked repository files", () => {
+    const findings = scanFiles(listTrackedFiles());
+    expect(findings, findings.map((finding) => finding.match).join(", ")).toEqual([]);
   });
 });
