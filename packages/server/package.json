@@ -11,7 +11,8 @@
     "backup": "TCS_DATA_DIR=${TCS_DATA_DIR:-./data} node dist/cli/backup.js",
     "restore": "TCS_DATA_DIR=${TCS_DATA_DIR:-./data} node dist/cli/restore.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
     "@fastify/rate-limit": "^10.3.0",
@@ -23,6 +24,7 @@
   "devDependencies": {
     "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^22.10.2",
+    "@vitest/coverage-v8": "3.2.7",
     "tsx": "^4.19.2",
     "vitest": "^3.0.5"
   }
