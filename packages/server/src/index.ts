@@ -26,18 +26,32 @@ function startConfig(): AppConfig {
 
 const config = startConfig();
 const bootPaths = resolveDataPaths(process.env);
+const serverLock: HeldServerLock = acquireServerLock(bootPaths);
 
-const pending = await applyPendingRestore(bootPaths);
-if (pending?.status === "ok") {
-  console.log(`Applied pending restore from ${pending.result.bundlePath}`);
-} else if (pending?.status === "error") {
-  console.error(`Pending restore failed: ${pending.message}`);
+let db: SqliteDatabase;
+let paths = bootPaths;
+let migrateResult: Awaited<ReturnType<typeof initDatabase>>["migrateResult"];
+let secondaryBackupWarning: string | undefined;
+try {
+  const pending = await applyPendingRestore(bootPaths);
+  if (pending?.status === "ok") {
+    console.log(`Applied pending restore from ${pending.result.bundlePath}`);
+  } else if (pending?.status === "error") {
+    console.error(`Pending restore failed: ${pending.message}`);
+  }
+
+  const opened = await initDatabase({
+    paths: bootPaths,
+    env: process.env,
+  });
+  db = opened.db;
+  paths = opened.paths;
+  migrateResult = opened.migrateResult;
+  secondaryBackupWarning = opened.secondaryBackupWarning;
+} catch (error) {
+  serverLock.release();
+  throw error;
 }
-
-const { db, paths, migrateResult, secondaryBackupWarning } = await initDatabase({
-  paths: bootPaths,
-  env: process.env,
-});
 
 if (migrateResult.applied.length > 0) {
   console.log(
@@ -52,8 +66,6 @@ if (migrateResult.backedUp) {
 if (secondaryBackupWarning) {
   console.warn(secondaryBackupWarning);
 }
-
-const serverLock: HeldServerLock = acquireServerLock(paths);
 
 const app = await buildApp(
   config.webDistPath === undefined ? {} : { webDistPath: config.webDistPath },

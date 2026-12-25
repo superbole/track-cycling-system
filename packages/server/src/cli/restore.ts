@@ -16,18 +16,16 @@ function printResult(result: RestoreResult, handledBy: string): void {
   }
   console.log(`Carried revocations: ${result.carriedRevocations}`);
 
-  if (result.needsTokenReview) {
+  console.warn("Review active tokens before officials log in:");
+  for (const token of result.activeTokens) {
+    const name = token.person_name ?? "(unnamed)";
+    const roles = token.roles.length > 0 ? token.roles.join(",") : "(no roles)";
     console.warn(
-      "Previous database did not hold this meeting's tokens. Review active tokens before officials log in:",
+      `- ${token.id} name=${name} roles=${roles} meeting=${token.meeting_id} official=${token.official_id} issued=${token.issued_at} expires=${token.expires_at}`,
     );
-    for (const token of result.activeTokens) {
-      console.warn(
-        `- ${token.id} meeting=${token.meeting_id} official=${token.official_id} issued=${token.issued_at} expires=${token.expires_at}`,
-      );
-    }
-    if (result.activeTokens.length === 0) {
-      console.warn("- (none)");
-    }
+  }
+  if (result.activeTokens.length === 0) {
+    console.warn("- (none)");
   }
 
   if (handledBy !== "server") {

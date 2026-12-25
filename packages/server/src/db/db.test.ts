@@ -28,6 +28,7 @@ import {
   resolveDataPaths,
   restoreFromBackup,
   requestOrRestore,
+  restoreRequestPath,
   writeRestoreRequest,
   writeSecretFile,
   type DataPaths,
@@ -372,9 +373,16 @@ describe("backup and restore", () => {
       now: new Date("2026-12-25T04:00:00.000Z"),
     });
 
-    expect(restoreResult.needsTokenReview).toBe(false);
+    expect(restoreResult.needsTokenReview).toBe(true);
     expect(restoreResult.carriedRevocations).toBe(1);
     expect(restoreResult.preRestoreBackupPath).toBeDefined();
+    expect(restoreResult.activeTokens).toEqual([
+      expect.objectContaining({
+        id: ids.activeTokenId,
+        person_name: "Synthetic Official",
+        roles: ["judge"],
+      }),
+    ]);
 
     const restored = openDatabase(paths.dbPath);
     try {
@@ -479,6 +487,224 @@ describe("backup and restore", () => {
 
     expect(result.needsTokenReview).toBe(true);
     expect(result.activeTokens.map((t) => t.id)).toEqual([ids.activeTokenId]);
+  });
+
+  it("refuses a damaged backup bundle and leaves the current database unchanged", async () => {
+    const root = makeTempDir();
+    const paths = makePaths(root);
+    const { db } = await initDatabase({ paths });
+    seedMeetingGraph(db);
+    db.prepare(`UPDATE Meeting SET name = ?`).run("Current meeting");
+    const bundle = await createBackup({ paths, db });
+    db.close();
+
+    const bundleDb = path.join(bundle.bundlePath, "tcs.sqlite");
+    const original = readFileSync(bundleDb);
+    writeFileSync(bundleDb, original.subarray(0, 128));
+
+    await expect(
+      restoreFromBackup({
+        paths,
+        bundlePath: bundle.bundlePath,
+      }),
+    ).rejects.toThrow(/integrity_check/);
+
+    const current = openDatabase(paths.dbPath);
+    try {
+      const row = current.prepare(`SELECT name FROM Meeting LIMIT 1`).get() as { name: string };
+      expect(row.name).toBe("Current meeting");
+    } finally {
+      current.close();
+    }
+  });
+
+  it("rolls back the replaced database when a later restore step fails", async () => {
+    const root = makeTempDir();
+    const paths = makePaths(root);
+    const { db } = await initDatabase({ paths });
+    seedMeetingGraph(db);
+    db.prepare(`UPDATE Meeting SET name = ?`).run("Keep this meeting");
+    writeSecretFile(paths.qrSigningKeyPath, "live-qr-key");
+    writeSecretFile(paths.sessionSecretPath, "live-session");
+    const bundle = await createBackup({ paths, db });
+    db.prepare(`UPDATE Meeting SET name = ?`).run("After backup");
+    db.close();
+
+    rmSync(paths.sessionSecretPath, { force: true });
+    mkdirSync(paths.sessionSecretPath);
+
+    await expect(
+      restoreFromBackup({
+        paths,
+        bundlePath: bundle.bundlePath,
+      }),
+    ).rejects.toThrow();
+
+    const current = openDatabase(paths.dbPath);
+    try {
+      const row = current.prepare(`SELECT name FROM Meeting LIMIT 1`).get() as { name: string };
+      expect(row.name).toBe("After backup");
+    } finally {
+      current.close();
+    }
+    expect(readFileSync(paths.qrSigningKeyPath, "utf8")).toBe("live-qr-key");
+  });
+
+  it("lists active tokens after restoring an older backup onto a spare that already holds the meeting", async () => {
+    const raceRoot = makeTempDir();
+    const racePaths = makePaths(raceRoot);
+    const race = await initDatabase({ paths: racePaths });
+    const ids = seedMeetingGraph(race.db);
+    const practice = await createBackup({ paths: racePaths, db: race.db });
+    race.db
+      .prepare(`UPDATE QrToken SET revoked_at = ?, revoked_by = ? WHERE id = ?`)
+      .run("2026-12-25T05:00:00.000Z", "system_admin", ids.activeTokenId);
+    race.db.close();
+
+    const spareRoot = makeTempDir();
+    const sparePaths = makePaths(spareRoot);
+    const spare = await initDatabase({ paths: sparePaths });
+    spare.db.close();
+    await restoreFromBackup({ paths: sparePaths, bundlePath: practice.bundlePath });
+
+    const result = await restoreFromBackup({
+      paths: sparePaths,
+      bundlePath: practice.bundlePath,
+    });
+
+    expect(result.needsTokenReview).toBe(true);
+    expect(result.activeTokens).toEqual([
+      expect.objectContaining({
+        id: ids.activeTokenId,
+        person_name: "Synthetic Official",
+        roles: ["judge"],
+      }),
+    ]);
+
+    const restored = openDatabase(sparePaths.dbPath);
+    try {
+      const token = restored
+        .prepare(`SELECT revoked_at FROM QrToken WHERE id = ?`)
+        .get(ids.activeTokenId) as { revoked_at: string | null };
+      expect(token.revoked_at).toBeNull();
+    } finally {
+      restored.close();
+    }
+  });
+
+  it("lists active tokens after restoring the wrong backup first, then the right one", async () => {
+    const root = makeTempDir();
+    const paths = makePaths(root);
+    const { db } = await initDatabase({ paths });
+    const now = "2026-12-25T00:00:00.000Z";
+    db.prepare(
+      `INSERT INTO Meeting (
+        id, name, start_date, end_date, venue, track_length_m, level, province,
+        published_at, closed_at, version, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, 0, ?, ?)`,
+    ).run(
+      "11111111-1111-4111-8111-111111111111",
+      "Pilot Meeting",
+      "2026-12-25",
+      "2026-12-26",
+      "Test Velodrome",
+      250,
+      "national",
+      now,
+      now,
+    );
+    const wrong = await createBackup({
+      paths,
+      db,
+      now: new Date("2026-12-25T01:00:00.000Z"),
+    });
+    db.prepare(`DELETE FROM Meeting`).run();
+    const ids = seedMeetingGraph(db);
+    db.prepare(`UPDATE QrToken SET revoked_at = NULL, revoked_by = NULL WHERE id = ?`).run(
+      ids.revokedTokenId,
+    );
+    const right = await createBackup({
+      paths,
+      db,
+      now: new Date("2026-12-25T02:00:00.000Z"),
+    });
+    db.prepare(`UPDATE QrToken SET revoked_at = ?, revoked_by = ? WHERE id = ?`).run(
+      "2026-12-25T03:00:00.000Z",
+      "system_admin",
+      ids.activeTokenId,
+    );
+    db.close();
+
+    const first = await restoreFromBackup({ paths, bundlePath: wrong.bundlePath });
+    expect(first.needsTokenReview).toBe(true);
+    expect(first.activeTokens).toEqual([]);
+
+    const second = await restoreFromBackup({ paths, bundlePath: right.bundlePath });
+    expect(second.needsTokenReview).toBe(true);
+    expect(second.carriedRevocations).toBe(0);
+    expect(second.activeTokens.map((token) => token.id).sort()).toEqual(
+      [ids.activeTokenId, ids.revokedTokenId].sort(),
+    );
+    expect(second.activeTokens.every((token) => token.person_name === "Synthetic Official")).toBe(
+      true,
+    );
+    expect(second.activeTokens.every((token) => token.roles.includes("judge"))).toBe(true);
+  });
+
+  it("sets aside an unreadable restore request and continues", async () => {
+    const root = makeTempDir();
+    const paths = makePaths(root);
+    const { db } = await initDatabase({ paths });
+    seedMeetingGraph(db);
+    db.close();
+
+    writeFileSync(restoreRequestPath(paths), "");
+    const pending = await applyPendingRestore(paths);
+    expect(pending).toBeUndefined();
+    expect(existsSync(restoreRequestPath(paths))).toBe(false);
+    expect(readdirSync(root).some((name) => name.startsWith("restore.request.json.bad-"))).toBe(
+      true,
+    );
+
+    const reopened = await initDatabase({ paths });
+    try {
+      const count = reopened.db.prepare(`SELECT COUNT(*) AS count FROM Meeting`).get() as {
+        count: number;
+      };
+      expect(count.count).toBe(1);
+    } finally {
+      reopened.db.close();
+    }
+  });
+
+  it("removes a timed-out restore request so a later resume cannot apply it", async () => {
+    const root = makeTempDir();
+    const paths = makePaths(root);
+    const { db } = await initDatabase({ paths });
+    seedMeetingGraph(db);
+    db.prepare(`UPDATE Meeting SET name = ?`).run("Snapshot");
+    const bundle = await createBackup({ paths, db });
+    db.prepare(`UPDATE Meeting SET name = ?`).run("Newer data");
+    db.close();
+
+    const lock = acquireServerLock(paths);
+    try {
+      const outcome = await requestOrRestore(paths, bundle.bundlePath, 200);
+      expect(outcome.status).toBe("error");
+      expect(existsSync(restoreRequestPath(paths))).toBe(false);
+    } finally {
+      lock.release();
+    }
+
+    const pending = await applyPendingRestore(paths);
+    expect(pending).toBeUndefined();
+    const current = openDatabase(paths.dbPath);
+    try {
+      const row = current.prepare(`SELECT name FROM Meeting LIMIT 1`).get() as { name: string };
+      expect(row.name).toBe("Newer data");
+    } finally {
+      current.close();
+    }
   });
 
   it("restores the oldest backup even when the pre-restore snapshot would prune it", async () => {

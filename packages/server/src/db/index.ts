@@ -23,6 +23,7 @@ export {
   readRestoreRequest,
   requestOrRestore,
   RESTORE_REQUEST_FILENAME,
+  restoreRequestPath,
   writeRestoreRequest,
   type RestoreOutcome,
 } from "./restore-request.js";

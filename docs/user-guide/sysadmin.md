@@ -17,6 +17,8 @@ Laptop and cloud ops outside race-day roles: first setup, admin login, demo mode
 
 ### First setup
 
+- [ ] Copy `.env.example` to `.env` and set only the values you need (never commit secrets).
+- [ ] Start with `docker compose up --build -d`. Data is stored on the `tcs-data` volume at `/data`.
 - [ ] Create the meeting on the device that will run it (or import a setup bundle prepared in the cloud).
 - [ ] Add the Race Secretary as an official and print their QR code. They do the rest.
 
@@ -34,7 +36,7 @@ Laptop and cloud ops outside race-day roles: first setup, admin login, demo mode
   3. In `.env` set `TCS_BACKUP_HOST_DIR` to that host path and `TCS_BACKUP_DIR=/backup`.
   4. Recreate the container (`docker compose up -d`) and confirm copies arrive under the USB path.
 - [ ] Each backup bundle includes the SQLite file, QR signing key and session secret (mode 600).
-- [ ] After restoring onto a spare laptop, check the list of active tokens before officials log in (printed when the previous database is missing, empty, or does not hold that meeting).
+- [ ] After every restore, check the printed list of active tokens (name and roles) before officials log in.
 - [ ] If the laptop was lost or stolen, restore with a new signing key and re-issue every QR code.
 - [ ] Restore with `docker compose exec tcs npm run restore -- <backup-bundle>` (or `TCS_DATA_DIR=… npm run restore -- <backup-bundle>`). If the server is running it applies the restore itself. Revocations from the database being replaced are carried over so revoked tokens stay revoked.
 - [ ] Test restore before the dry run.

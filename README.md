@@ -75,7 +75,7 @@ npm run backup
 npm run restore -- ./data/backups/<timestamp>
 ```
 
-If the server is running, restore leaves a request in the data directory and the server applies it, so `docker compose exec` does not stop the container. If the server is stopped, restore runs immediately.
+If the server is running, restore leaves a request in the data directory and the server applies it, so `docker compose exec` does not stop the container. If the server is stopped, restore runs immediately. Every restore prints the active tokens with official name and roles for the System Admin to check.
 
 
 ### Checks

@@ -5,6 +5,7 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
@@ -28,6 +29,8 @@ export type ActiveTokenSummary = {
   meeting_id: string;
   issued_at: string;
   expires_at: string;
+  person_name: string | null;
+  roles: string[];
 };
 
 export type RestoreResult = {
@@ -35,7 +38,7 @@ export type RestoreResult = {
   preRestoreBackupPath: string | undefined;
   carriedRevocations: number;
   activeTokens: ActiveTokenSummary[];
-  /** True when the previous database was unavailable; admin must review active tokens. */
+  /** Always true: the admin must check the active-token list after every restore. */
   needsTokenReview: boolean;
   damagedDatabasePath: string | undefined;
 };
@@ -75,14 +78,6 @@ function tableExists(db: SqliteDatabase, name: string): boolean {
   return Boolean(row);
 }
 
-function listMeetingIds(db: SqliteDatabase): string[] {
-  if (!tableExists(db, "Meeting")) {
-    return [];
-  }
-  const rows = db.prepare(`SELECT id FROM Meeting`).all() as Array<{ id: string }>;
-  return rows.map((row) => row.id);
-}
-
 function collectRevocations(db: SqliteDatabase): RevokedTokenRow[] {
   if (!tableExists(db, "QrToken")) {
     return [];
@@ -100,14 +95,34 @@ function listActiveTokens(db: SqliteDatabase): ActiveTokenSummary[] {
   if (!tableExists(db, "QrToken")) {
     return [];
   }
-  return db
+
+  const rows = db
     .prepare(
-      `SELECT id, official_id, meeting_id, issued_at, expires_at
-       FROM QrToken
-       WHERE revoked_at IS NULL
-       ORDER BY issued_at ASC`,
+      `SELECT t.id, t.official_id, t.meeting_id, t.issued_at, t.expires_at, o.person_name
+       FROM QrToken t
+       LEFT JOIN Official o ON o.id = t.official_id
+       WHERE t.revoked_at IS NULL
+       ORDER BY t.issued_at ASC`,
     )
-    .all() as ActiveTokenSummary[];
+    .all() as Array<{
+    id: string;
+    official_id: string;
+    meeting_id: string;
+    issued_at: string;
+    expires_at: string;
+    person_name: string | null;
+  }>;
+
+  const roleStmt = tableExists(db, "OfficialAssignment")
+    ? db.prepare(`SELECT role FROM OfficialAssignment WHERE official_id = ? ORDER BY role ASC`)
+    : undefined;
+
+  return rows.map((row) => ({
+    ...row,
+    roles: roleStmt
+      ? (roleStmt.all(row.official_id) as Array<{ role: string }>).map((entry) => entry.role)
+      : [],
+  }));
 }
 
 function applyRevocations(db: SqliteDatabase, revocations: RevokedTokenRow[]): number {
@@ -196,20 +211,60 @@ function keepDamagedDatabase(paths: DataPaths, stamp: string): string | undefine
   return dest;
 }
 
-function previousHoldsRestoredMeetings(
-  previousMeetingIds: string[],
-  restoredMeetingIds: string[],
-): boolean {
-  if (restoredMeetingIds.length === 0) {
-    return previousMeetingIds.length > 0;
+function assertStagedDatabase(stagedDb: string): void {
+  const staged = tryOpenExistingDatabase(stagedDb);
+  if (!staged) {
+    throw new Error("Backup database failed integrity_check; current database left unchanged");
   }
-  return restoredMeetingIds.every((id) => previousMeetingIds.includes(id));
+  try {
+    staged.pragma("wal_checkpoint(TRUNCATE)");
+  } finally {
+    staged.close();
+  }
+}
+
+function snapshotKeyFile(sourcePath: string, snapshotPath: string): boolean {
+  if (!existsSync(sourcePath) || !statSync(sourcePath).isFile()) {
+    return false;
+  }
+  writeFileSync(snapshotPath, readFileSync(sourcePath), { mode: 0o600 });
+  return true;
+}
+
+function restoreKeySnapshot(snapshotPath: string, destinationPath: string, hadFile: boolean): void {
+  if (!hadFile) {
+    rmSync(destinationPath, { force: true });
+    return;
+  }
+  writeFileSync(destinationPath, readFileSync(snapshotPath), { mode: 0o600 });
+}
+
+function restorePreviousDatabase(
+  paths: DataPaths,
+  replacedDb: string,
+  damagedDatabasePath: string | undefined,
+): void {
+  for (const sidecar of [`${paths.dbPath}-wal`, `${paths.dbPath}-shm`]) {
+    if (existsSync(sidecar)) {
+      rmSync(sidecar, { force: true });
+    }
+  }
+  if (existsSync(paths.dbPath)) {
+    rmSync(paths.dbPath, { force: true });
+  }
+  if (existsSync(replacedDb)) {
+    renameSync(replacedDb, paths.dbPath);
+    return;
+  }
+  if (damagedDatabasePath && existsSync(damagedDatabasePath)) {
+    renameSync(damagedDatabasePath, paths.dbPath);
+  }
 }
 
 /**
  * Restore a backup bundle (SPEC.md 2.4):
- * stop writes, copy the bundle aside, pre-restore backup, swap database and keys,
- * carry revocations, end sessions, audit.
+ * copy the bundle aside, check the staged database, pre-restore backup, swap,
+ * carry known revocations, end sessions, audit. Roll back if a later step fails.
  */
 export async function restoreFromBackup(options: RestoreOptions): Promise<RestoreResult> {
   const { paths, bundlePath } = options;
@@ -223,32 +278,37 @@ export async function restoreFromBackup(options: RestoreOptions): Promise<Restor
   const stagedBundle = path.join(stagingDir, "bundle");
   cpSync(bundlePath, stagedBundle, { recursive: true });
 
+  const stagedDb = path.join(stagingDir, DB_FILENAME);
+  const bundleDb = path.join(stagedBundle, manifest.dbFilename || DB_FILENAME);
+  cpSync(bundleDb, stagedDb);
+  try {
+    assertStagedDatabase(stagedDb);
+  } catch (error) {
+    rmSync(stagingDir, { recursive: true, force: true });
+    throw error;
+  }
+
   let liveDb = options.db;
   let previousReadable = false;
-  let previousMeetingIds: string[] = [];
   let revocations: RevokedTokenRow[] = [];
   let damagedDatabasePath: string | undefined;
 
   if (liveDb) {
     try {
-      previousMeetingIds = listMeetingIds(liveDb);
       revocations = collectRevocations(liveDb);
       previousReadable = true;
     } catch {
       previousReadable = false;
-      previousMeetingIds = [];
       revocations = [];
     }
   } else if (existsSync(paths.dbPath)) {
     liveDb = tryOpenExistingDatabase(paths.dbPath);
     if (liveDb) {
       try {
-        previousMeetingIds = listMeetingIds(liveDb);
         revocations = collectRevocations(liveDb);
         previousReadable = true;
       } catch {
         previousReadable = false;
-        previousMeetingIds = [];
         revocations = [];
         liveDb.close();
         liveDb = undefined;
@@ -278,10 +338,6 @@ export async function restoreFromBackup(options: RestoreOptions): Promise<Restor
     liveDb.close();
   }
 
-  const stagedDb = path.join(stagingDir, DB_FILENAME);
-  const bundleDb = path.join(stagedBundle, manifest.dbFilename || DB_FILENAME);
-  cpSync(bundleDb, stagedDb);
-
   const walPath = `${paths.dbPath}-wal`;
   const shmPath = `${paths.dbPath}-shm`;
   for (const sidecar of [walPath, shmPath]) {
@@ -290,57 +346,67 @@ export async function restoreFromBackup(options: RestoreOptions): Promise<Restor
     }
   }
 
-  const replacedDb = path.join(stagingDir, "replaced.sqlite");
+  const replacedDb = `${paths.dbPath}.replaced-${stamp}`;
+  const qrSnapshot = path.join(stagingDir, QR_SIGNING_KEY_FILENAME);
+  const sessionSnapshot = path.join(stagingDir, SESSION_SECRET_FILENAME);
+  const hadQrKey = snapshotKeyFile(paths.qrSigningKeyPath, qrSnapshot);
+  const hadSessionSecret = snapshotKeyFile(paths.sessionSecretPath, sessionSnapshot);
+
   if (existsSync(paths.dbPath)) {
     renameSync(paths.dbPath, replacedDb);
   }
   renameSync(stagedDb, paths.dbPath);
 
-  restoreKeyFile(
-    stagedBundle,
-    QR_SIGNING_KEY_FILENAME,
-    paths.qrSigningKeyPath,
-    manifest.includesQrSigningKey,
-  );
-  restoreKeyFile(
-    stagedBundle,
-    SESSION_SECRET_FILENAME,
-    paths.sessionSecretPath,
-    manifest.includesSessionSecret,
-  );
-
-  const restored = openDatabase(paths.dbPath);
   try {
-    const restoredMeetingIds = listMeetingIds(restored);
-    const holdsMeetings =
-      previousReadable && previousHoldsRestoredMeetings(previousMeetingIds, restoredMeetingIds);
-    const needsTokenReview = !holdsMeetings;
-
-    const carriedRevocations = holdsMeetings ? applyRevocations(restored, revocations) : 0;
-    endAllSessions(restored, at);
-
-    const activeTokens = listActiveTokens(restored);
-
-    writeAuditRestore(
-      restored,
-      {
-        bundlePath,
-        carriedRevocations,
-        needsTokenReview,
-      },
-      at,
+    restoreKeyFile(
+      stagedBundle,
+      QR_SIGNING_KEY_FILENAME,
+      paths.qrSigningKeyPath,
+      manifest.includesQrSigningKey,
+    );
+    restoreKeyFile(
+      stagedBundle,
+      SESSION_SECRET_FILENAME,
+      paths.sessionSecretPath,
+      manifest.includesSessionSecret,
     );
 
-    return {
-      bundlePath,
-      preRestoreBackupPath,
-      carriedRevocations,
-      activeTokens,
-      needsTokenReview,
-      damagedDatabasePath,
-    };
+    const restored = openDatabase(paths.dbPath);
+    try {
+      const needsTokenReview = true;
+      const carriedRevocations = previousReadable ? applyRevocations(restored, revocations) : 0;
+      endAllSessions(restored, at);
+
+      const activeTokens = listActiveTokens(restored);
+
+      writeAuditRestore(
+        restored,
+        {
+          bundlePath,
+          carriedRevocations,
+          needsTokenReview,
+        },
+        at,
+      );
+
+      rmSync(replacedDb, { force: true });
+      return {
+        bundlePath,
+        preRestoreBackupPath,
+        carriedRevocations,
+        activeTokens,
+        needsTokenReview,
+        damagedDatabasePath,
+      };
+    } finally {
+      restored.close();
+    }
+  } catch (error) {
+    restorePreviousDatabase(paths, replacedDb, damagedDatabasePath);
+    restoreKeySnapshot(qrSnapshot, paths.qrSigningKeyPath, hadQrKey);
+    restoreKeySnapshot(sessionSnapshot, paths.sessionSecretPath, hadSessionSecret);
+    throw error;
   } finally {
-    restored.close();
     rmSync(stagingDir, { recursive: true, force: true });
   }
 }
