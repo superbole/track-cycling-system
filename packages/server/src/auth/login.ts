@@ -3,6 +3,7 @@ import type { OfficialRole } from "@tcs/shared";
 import { writeAuditEntry } from "../audit/write.js";
 import type { SqliteDatabase } from "../db/open.js";
 import { utcNowIso } from "../db/time.js";
+import { loadOfficialRoles } from "../rbac/load-roles.js";
 import { createOfficialSession, type SessionRow } from "./sessions.js";
 import { verifyQrTokenJws } from "./token-crypto.js";
 
@@ -183,6 +184,10 @@ export async function loginWithQrToken(
       ? row.meeting_closed_at
       : row.expires_at;
 
+  // DB roles are authoritative; token roles are display-only (SPEC.md 5.2).
+  const dbRoles = loadOfficialRoles(db, row.official_id);
+  const actorRole = dbRoles[0] ?? "official";
+
   const run = db.transaction(() => {
     const session = createOfficialSession(db, {
       tokenId: row.id,
@@ -194,7 +199,7 @@ export async function loginWithQrToken(
       meetingId: row.meeting_id,
       actor: {
         tokenId: row.id,
-        role: claims.roles[0] ?? "official",
+        role: actorRole,
         name: row.person_name,
       },
       action: "auth.login",
@@ -204,6 +209,7 @@ export async function loginWithQrToken(
         tokenId: row.id,
         officialId: row.official_id,
         deviceLabel: input.deviceLabel ?? null,
+        roles: dbRoles,
       },
     });
 

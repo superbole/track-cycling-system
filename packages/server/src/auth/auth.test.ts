@@ -371,7 +371,9 @@ describe("POST /api/v1/auth/qr and session lifecycle", () => {
       });
       const sessionId = readSetCookieSessionId(login.headers["set-cookie"], sessionSecret);
 
-      setOfficialRoles(db, official.id, ["pc", "judge_referee"]);
+      setOfficialRoles(db, official.id, ["pc", "judge_referee"], {
+        actor: { role: "system_admin" },
+      });
       const me = await app.inject({
         method: "GET",
         url: "/api/v1/auth/me",
@@ -382,6 +384,59 @@ describe("POST /api/v1/auth/qr and session lifecycle", () => {
       // /me does not re-parse the QR token; tokenRoles are display-only at login.
       expect(me.json().tokenRoles).toEqual([]);
       expect(token.roles).toEqual(["judge"]);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("audits setOfficialRoles with before/after roles", async () => {
+    const { db, paths } = await openTestDb();
+    try {
+      const { official } = await seedOfficialToken(db, paths, {
+        roles: ["judge"],
+      });
+
+      setOfficialRoles(db, official.id, ["pc", "race_secretary"], {
+        actor: { role: "system_admin", name: "Admin One" },
+      });
+
+      const listed = listAuditEntries(db, { action: "official.roles_change" });
+      expect(listed.total).toBe(1);
+      expect(listed.entries[0]?.entity).toBe("official");
+      expect(listed.entries[0]?.entityId).toBe(official.id);
+      expect(listed.entries[0]?.before).toEqual({ roles: ["judge"] });
+      expect(listed.entries[0]?.after).toEqual({ roles: ["pc", "race_secretary"] });
+      expect(listed.entries[0]?.actorRole).toBe("system_admin");
+    } finally {
+      db.close();
+    }
+  });
+
+  it("records DB roles on successful login audit, not token display roles", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildAuthApp(db, paths, sessionSecret);
+    try {
+      const { official, token } = await seedOfficialToken(db, paths, {
+        roles: ["judge"],
+      });
+      setOfficialRoles(db, official.id, ["pc"], { actor: { role: "system_admin" } });
+
+      const login = await app.inject({
+        method: "POST",
+        url: "/api/v1/auth/qr",
+        payload: { token: token.compact },
+      });
+      expect(login.statusCode).toBe(200);
+      expect(login.json().roles).toEqual(["pc"]);
+      expect(login.json().tokenRoles).toEqual(["judge"]);
+
+      const loginAudit = listAuditEntries(db, { action: "auth.login" });
+      expect(loginAudit.total).toBe(1);
+      expect(loginAudit.entries[0]?.actorRole).toBe("pc");
+      expect(loginAudit.entries[0]?.after).toMatchObject({
+        roles: ["pc"],
+      });
     } finally {
       await app.close();
       db.close();
@@ -451,7 +506,7 @@ describe("POST /api/v1/auth/qr and session lifecycle", () => {
     const { db, paths } = await openTestDb();
     try {
       const { keys, official, token } = await seedOfficialToken(db, paths);
-      setOfficialRoles(db, official.id, []);
+      setOfficialRoles(db, official.id, [], { actor: { role: "system_admin" } });
 
       await expect(
         reissueQrToken(db, keys.privateKey, {

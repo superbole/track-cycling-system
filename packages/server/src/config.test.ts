@@ -62,6 +62,10 @@ describe("loadConfig", () => {
 
   it("defaults cookieSecure from mode and public URL", () => {
     expect(loadConfig({ TCS_MODE: "cloud" }).cookieSecure).toBe(true);
+    // Cloud mode stays Secure even when the public URL is plain HTTP.
+    expect(
+      loadConfig({ TCS_MODE: "cloud", TCS_PUBLIC_URL: "http://tcs.example.local" }).cookieSecure,
+    ).toBe(true);
     expect(
       loadConfig({ TCS_MODE: "local", TCS_PUBLIC_URL: "http://192.168.1.10:8080" }).cookieSecure,
     ).toBe(false);
@@ -72,6 +76,29 @@ describe("loadConfig", () => {
         TCS_COOKIE_SECURE: "true",
       }).cookieSecure,
     ).toBe(true);
+    expect(
+      loadConfig({
+        TCS_MODE: "local",
+        TCS_PUBLIC_URL: "https://tcs.example.local",
+        TCS_COOKIE_SECURE: "FALSE",
+      }).cookieSecure,
+    ).toBe(false);
+  });
+
+  it("rejects unknown TCS_COOKIE_SECURE values", () => {
+    expect(() => loadConfig({ TCS_COOKIE_SECURE: "yes" })).toThrow(/Invalid TCS_COOKIE_SECURE/);
+    expect(() => loadConfig({ TCS_COOKIE_SECURE: "TRUE " })).not.toThrow();
+    expect(loadConfig({ TCS_MODE: "local", TCS_COOKIE_SECURE: "TRUE" }).cookieSecure).toBe(true);
+    expect(loadConfig({ TCS_MODE: "local", TCS_COOKIE_SECURE: "0" }).cookieSecure).toBe(false);
+  });
+
+  it("refuses cookieSecure=false in cloud mode", () => {
+    expect(() => loadConfig({ TCS_MODE: "cloud", TCS_COOKIE_SECURE: "false" })).toThrow(
+      /TCS_COOKIE_SECURE=false is not allowed when TCS_MODE=cloud/,
+    );
+    expect(() => loadConfig({ TCS_MODE: "cloud", TCS_COOKIE_SECURE: "0" })).toThrow(
+      /TCS_COOKIE_SECURE=false is not allowed when TCS_MODE=cloud/,
+    );
   });
 
   it("rejects unknown TCS_MODE values", () => {

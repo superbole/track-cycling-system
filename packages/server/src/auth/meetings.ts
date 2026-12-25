@@ -10,6 +10,7 @@ import type { AuditActor } from "../audit/write.js";
 import { writeAuditEntry } from "../audit/write.js";
 import type { SqliteDatabase } from "../db/open.js";
 import { utcNowIso } from "../db/time.js";
+import { loadOfficialRoles } from "../rbac/load-roles.js";
 
 export type MeetingRow = {
   id: string;
@@ -179,14 +180,25 @@ export function createOfficialWithRoles(
   };
 }
 
+export type SetOfficialRolesOptions = {
+  actor: AuditActor;
+};
+
 /** Replace an official's role assignments (DB authority for permissions). */
 export function setOfficialRoles(
   db: SqliteDatabase,
   officialId: string,
   roles: readonly OfficialRole[],
+  options: SetOfficialRolesOptions,
 ): OfficialRole[] {
   const uniqueRoles = [...new Set(roles)];
   const now = utcNowIso();
+  const beforeRoles = loadOfficialRoles(db, officialId);
+  const official = db.prepare(`SELECT meeting_id FROM Official WHERE id = ?`).get(officialId) as
+    { meeting_id: string } | undefined;
+  if (!official) {
+    throw new Error("Official not found");
+  }
 
   const run = db.transaction(() => {
     db.prepare(`DELETE FROM OfficialAssignment WHERE official_id = ?`).run(officialId);
@@ -198,6 +210,16 @@ export function setOfficialRoles(
       insertAssignment.run(randomUUID(), officialId, role, now, now);
     }
     db.prepare(`UPDATE Official SET updated_at = ? WHERE id = ?`).run(now, officialId);
+
+    writeAuditEntry(db, {
+      meetingId: official.meeting_id,
+      actor: options.actor,
+      action: "official.roles_change",
+      entity: "official",
+      entityId: officialId,
+      before: { roles: beforeRoles },
+      after: { roles: uniqueRoles },
+    });
   });
   run();
 

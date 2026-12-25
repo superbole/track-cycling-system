@@ -15,6 +15,7 @@ export {
   setOfficialRoles,
   type MeetingRow,
   type OfficialRow,
+  type SetOfficialRolesOptions,
 } from "./meetings.js";
 export { buildQrLoginUrl, extractTokenFromLoginUrl, isTokenOnlyInFragment } from "./qr-url.js";
 export { isSystemAdmin, requireSystemAdmin } from "./require-system-admin.js";
