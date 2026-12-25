@@ -28,7 +28,12 @@ Laptop and cloud ops outside race-day roles: first setup, admin login, demo mode
 ### Backup and restore
 
 - [ ] Confirm automatic snapshots under `/data/backups` (every 15 minutes while a meeting is open, before migrations, and via `npm run backup`).
-- [ ] Set `TCS_BACKUP_DIR` to an encrypted USB drive and confirm copies arrive there. Each bundle includes the SQLite file, QR signing key and session secret (mode 600).
+- [ ] For a USB or second disk with Docker:
+  1. Mount the drive on the host (encrypt it; see SPEC.md 2.4).
+  2. Give the container user write access: `sudo chown 10001:10001 /mnt/usb-backup` (replace with your mount path). The image runs as uid `10001`.
+  3. In `.env` set `TCS_BACKUP_HOST_DIR` to that host path and `TCS_BACKUP_DIR=/backup`.
+  4. Recreate the container (`docker compose up -d`) and confirm copies arrive under the USB path.
+- [ ] Each backup bundle includes the SQLite file, QR signing key and session secret (mode 600).
 - [ ] After restoring onto a spare laptop, check the list of active tokens before officials log in (printed when the previous database is missing, empty, or does not hold that meeting).
 - [ ] If the laptop was lost or stolen, restore with a new signing key and re-issue every QR code.
 - [ ] Restore with `docker compose exec tcs npm run restore -- <backup-bundle>` (or `TCS_DATA_DIR=… npm run restore -- <backup-bundle>`). If the server is running it applies the restore itself. Revocations from the database being replaced are carried over so revoked tokens stay revoked.

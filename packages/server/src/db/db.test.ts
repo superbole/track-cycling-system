@@ -670,9 +670,23 @@ describe("backup and restore", () => {
     });
     try {
       expect(readFileSync(paths.sessionSecretPath, "utf8")).toBe("from-env-secret");
+      expect(paths.dataDir).toBe(path.resolve(root));
     } finally {
       db.close();
     }
+  });
+
+  it("resolves data paths through loadConfig", () => {
+    const root = makeTempDir();
+    const paths = resolveDataPaths({
+      TCS_DATA_DIR: root,
+      TCS_MODE: "cloud",
+      TCS_BACKUP_DIR: "/mnt/usb",
+    });
+    expect(paths.dataDir).toBe(path.resolve(root));
+    expect(paths.mode).toBe("cloud");
+    expect(paths.secondaryBackupDir).toBe("/mnt/usb");
+    expect(paths.dbPath).toBe(path.join(path.resolve(root), "tcs.sqlite"));
   });
 
   it("prunes the second backup location to the same retention", async () => {

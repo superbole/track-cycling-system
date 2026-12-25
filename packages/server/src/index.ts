@@ -1,4 +1,5 @@
 import { buildApp, defaultWebDistPath } from "./app.js";
+import { ensureDataDir, loadConfig, type AppConfig } from "./config.js";
 import {
   acquireServerLock,
   applyPendingRestore,
@@ -12,11 +13,20 @@ import {
   type SqliteDatabase,
 } from "./db/index.js";
 
-const port = Number(process.env.PORT ?? 8080);
-const host = process.env.HOST ?? "0.0.0.0";
-const webDistPath = process.env.TCS_WEB_DIST ?? defaultWebDistPath();
+function startConfig(): AppConfig {
+  try {
+    const loaded = loadConfig(process.env, { webDistPath: defaultWebDistPath() });
+    ensureDataDir(loaded.dataDir);
+    return loaded;
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : error);
+    process.exit(1);
+  }
+}
 
-const bootPaths = resolveDataPaths();
+const config = startConfig();
+const bootPaths = resolveDataPaths(process.env);
+
 const pending = await applyPendingRestore(bootPaths);
 if (pending?.status === "ok") {
   console.log(`Applied pending restore from ${pending.result.bundlePath}`);
@@ -24,7 +34,10 @@ if (pending?.status === "ok") {
   console.error(`Pending restore failed: ${pending.message}`);
 }
 
-const { db, paths, migrateResult, secondaryBackupWarning } = await initDatabase();
+const { db, paths, migrateResult, secondaryBackupWarning } = await initDatabase({
+  paths: bootPaths,
+  env: process.env,
+});
 
 if (migrateResult.applied.length > 0) {
   console.log(
@@ -42,7 +55,9 @@ if (secondaryBackupWarning) {
 
 const serverLock: HeldServerLock = acquireServerLock(paths);
 
-const app = await buildApp({ webDistPath });
+const app = await buildApp(
+  config.webDistPath === undefined ? {} : { webDistPath: config.webDistPath },
+);
 
 let backupScheduler: ActiveMeetingBackupScheduler | undefined;
 let database: SqliteDatabase | undefined = db;
@@ -82,7 +97,7 @@ async function applyLiveRestoreRequest(): Promise<void> {
     database = undefined;
 
     const outcome = await applyRestoreRequestIfPresent(paths);
-    const reopened = await initDatabase({ paths });
+    const reopened = await initDatabase({ paths, env: process.env });
     database = reopened.db;
     startBackupScheduler();
 
@@ -97,9 +112,10 @@ async function applyLiveRestoreRequest(): Promise<void> {
 }
 
 try {
-  await app.listen({ port, host });
-  console.log(`Listening on http://${host}:${port}`);
-  console.log(`Data directory: ${paths.dataDir}`);
+  await app.listen({ port: config.port, host: config.host });
+  console.log(
+    `Listening on http://${config.host}:${config.port} (mode=${config.mode}, dataDir=${config.dataDir})`,
+  );
   startBackupScheduler();
   restoreWatch = setInterval(() => {
     void applyLiveRestoreRequest();
