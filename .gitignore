@@ -9,3 +9,7 @@ coverage/
 *.tsbuildinfo
 .vite/
 dev-dist/
+/data/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm

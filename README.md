@@ -32,7 +32,7 @@ Other documents:
 
 ## Status
 
-Milestone **V0.1 - Scaffolding & Auth** is in progress. The TypeScript monorepo skeleton (shared schemas, Fastify API, React PWA) is in place.
+Milestone **V0.1 - Scaffolding & Auth** is in progress. The TypeScript monorepo skeleton (shared schemas, Fastify API, React PWA) is in place, with SQLite (WAL), numbered migrations and backup/restore for the V0.1 tables.
 
 ## Workspace layout
 
@@ -59,14 +59,21 @@ npm run dev
 - Fastify API on `http://127.0.0.1:8080` (`GET /api/v1/health`)
 - Vite PWA on `http://127.0.0.1:5173` (proxies `/api` to the server)
 
+For local API data, set `TCS_DATA_DIR` (for example `TCS_DATA_DIR=./data npm run dev`).
+
 ### Production-style local build
 
 ```bash
 npm run build
-npm start -w @tcs/server
+TCS_DATA_DIR=./data npm start -w @tcs/server
 ```
 
-The server listens on `PORT` (default `8080`), serves `GET /api/v1/health`, and hosts the built PWA from `packages/web/dist` with SPA fallback.
+The server listens on `PORT` (default `8080`), serves `GET /api/v1/health`, and hosts the built PWA from `packages/web/dist` with SPA fallback. Set `TCS_DATA_DIR` to a writable directory (default `/data` matches the container). On start the server opens SQLite in WAL mode, runs numbered migrations (with a pre-migration backup when upgrading), and can snapshot to `TCS_BACKUP_DIR` when that is set.
+
+```bash
+TCS_DATA_DIR=./data npm run backup
+TCS_DATA_DIR=./data npm run restore -- ./data/backups/<timestamp>
+```
 
 ### Checks
 
