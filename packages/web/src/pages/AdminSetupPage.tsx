@@ -382,7 +382,11 @@ export function AdminSetupPage() {
             </button>
           ) : (
             <div className="qr-print" data-testid="qr-print">
-              <div className="qr-print__svg" dangerouslySetInnerHTML={{ __html: token.qrSvg }} />
+              <img
+                className="qr-print__svg"
+                alt="Official login QR code"
+                src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(token.qrSvg)}`}
+              />
               <p className="status__body">
                 {token.name ?? "Official"} ·{" "}
                 {token.roles.map((role) => ROLE_LABELS[role]).join(", ")}

@@ -15,6 +15,7 @@ import {
   loadQrSigningKey,
   loginWithAdminPassword,
   signSessionCookieValue,
+  switchDemoRole,
 } from "./index.js";
 import { createMeeting, createOfficialWithRoles } from "./meetings.js";
 
@@ -66,10 +67,47 @@ afterEach(() => {
 });
 
 describe("adminPasswordsEqual", () => {
-  it("compares fixed-length digests in constant time", () => {
+  it("compares scrypt-derived keys in constant time", () => {
     expect(adminPasswordsEqual("same", "same")).toBe(true);
     expect(adminPasswordsEqual("short", "longer-password")).toBe(false);
     expect(adminPasswordsEqual("", "x")).toBe(false);
+  });
+});
+
+describe("switchDemoRole guards", () => {
+  it("rejects disabled demo mode, non-admin callers, and invalid targets", async () => {
+    const { db } = await openTestDb();
+    try {
+      const session = createSystemAdminSession(db);
+      expect(
+        switchDemoRole(db, {
+          sessionId: session.id,
+          target: "judge",
+          demoModeEnabled: false,
+          isSystemAdmin: true,
+        }),
+      ).toMatchObject({ ok: false, status: 404, code: "demo_disabled" });
+
+      expect(
+        switchDemoRole(db, {
+          sessionId: session.id,
+          target: "judge",
+          demoModeEnabled: true,
+          isSystemAdmin: false,
+        }),
+      ).toMatchObject({ ok: false, status: 403, code: "forbidden" });
+
+      expect(
+        switchDemoRole(db, {
+          sessionId: session.id,
+          target: "not-a-role" as "judge",
+          demoModeEnabled: true,
+          isSystemAdmin: true,
+        }),
+      ).toMatchObject({ ok: false, status: 404, code: "not_found" });
+    } finally {
+      db.close();
+    }
   });
 });
 
@@ -610,6 +648,243 @@ describe("GET /api/v1/admin/audit via real admin login", () => {
       });
       expect(admin.statusCode).toBe(200);
       expect(admin.json().total).toBeGreaterThanOrEqual(1);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+});
+
+describe("admin route edge cases", () => {
+  it("covers login validation, demo auth, and bootstrap error paths", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const keys = loadQrSigningKey(paths);
+    const resolveAuth = createResolveAuth({ getDb: () => db, sessionSecret });
+    const disabledApp = await buildApp({
+      db,
+      resolveAuth,
+      sessionSecret,
+      qrPublicKey: keys.publicKey,
+      qrPrivateKey: keys.privateKey,
+      cookieSecure: false,
+    });
+    try {
+      const malformedDisabled = await disabledApp.inject({
+        method: "POST",
+        url: "/api/v1/admin/login",
+        payload: {},
+      });
+      expect(malformedDisabled.statusCode).toBe(503);
+    } finally {
+      await disabledApp.close();
+    }
+
+    const app = await buildApp({
+      db,
+      resolveAuth,
+      sessionSecret,
+      qrPublicKey: keys.publicKey,
+      qrPrivateKey: keys.privateKey,
+      cookieSecure: false,
+      adminPassword: ADMIN_PASSWORD,
+      demoMode: true,
+      publicUrl: PUBLIC_URL,
+    });
+    const noPublicUrlApp = await buildApp({
+      db,
+      resolveAuth,
+      sessionSecret,
+      qrPublicKey: keys.publicKey,
+      qrPrivateKey: keys.privateKey,
+      cookieSecure: false,
+      adminPassword: ADMIN_PASSWORD,
+      demoMode: true,
+    });
+    try {
+      const malformed = await app.inject({
+        method: "POST",
+        url: "/api/v1/admin/login",
+        payload: { password: "" },
+      });
+      expect(malformed.statusCode).toBe(400);
+
+      const login = await app.inject({
+        method: "POST",
+        url: "/api/v1/admin/login",
+        payload: { password: ADMIN_PASSWORD, deviceLabel: "Laptop" },
+      });
+      expect(login.statusCode).toBe(200);
+      const sessionId = readSetCookieSessionId(login.headers["set-cookie"], sessionSecret);
+      const cookie = cookieHeader(sessionId, sessionSecret);
+
+      const unauthSwitch = await app.inject({
+        method: "POST",
+        url: "/api/v1/admin/demo/switch-role",
+        payload: { role: "judge" },
+      });
+      expect(unauthSwitch.statusCode).toBe(401);
+
+      const badSwitch = await app.inject({
+        method: "POST",
+        url: "/api/v1/admin/demo/switch-role",
+        headers: { cookie },
+        payload: { role: "starter" },
+      });
+      expect(badSwitch.statusCode).toBe(400);
+
+      const unauthSetup = await app.inject({
+        method: "GET",
+        url: "/api/v1/admin/setup/status",
+      });
+      expect(unauthSetup.statusCode).toBe(401);
+
+      const list = await app.inject({
+        method: "GET",
+        url: "/api/v1/meetings",
+        headers: { cookie },
+      });
+      expect(list.statusCode).toBe(200);
+      expect(list.json().meetings).toEqual([]);
+
+      const badMeeting = await app.inject({
+        method: "POST",
+        url: "/api/v1/meetings",
+        headers: { cookie },
+        payload: { name: "x" },
+      });
+      expect(badMeeting.statusCode).toBe(400);
+
+      const provincialMissing = await app.inject({
+        method: "POST",
+        url: "/api/v1/meetings",
+        headers: { cookie },
+        payload: {
+          name: "Provincial",
+          startDate: "2026-12-25",
+          endDate: "2026-12-26",
+          venue: "Synthetic Velodrome",
+          trackLengthM: 250,
+          level: "provincial",
+        },
+      });
+      expect(provincialMissing.statusCode).toBe(400);
+
+      const meeting = await app.inject({
+        method: "POST",
+        url: "/api/v1/meetings",
+        headers: { cookie },
+        payload: {
+          name: "Pilot Meeting",
+          startDate: "2026-12-25",
+          endDate: "2026-12-26",
+          venue: "Synthetic Velodrome",
+          trackLengthM: 250,
+          level: "national",
+        },
+      });
+      expect(meeting.statusCode).toBe(201);
+      const meetingId = meeting.json().id as string;
+
+      const listAfter = await app.inject({
+        method: "GET",
+        url: "/api/v1/meetings",
+        headers: { cookie },
+      });
+      expect(listAfter.json().meetings).toHaveLength(1);
+
+      const badOfficial = await app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meetingId}/officials`,
+        headers: { cookie },
+        payload: { roles: [] },
+      });
+      expect(badOfficial.statusCode).toBe(400);
+
+      const missingMeeting = await app.inject({
+        method: "POST",
+        url: "/api/v1/meetings/11111111-1111-4111-8111-111111111111/officials",
+        headers: { cookie },
+        payload: { personName: "Official One", roles: ["judge"] },
+      });
+      expect(missingMeeting.statusCode).toBe(404);
+
+      const official = await app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meetingId}/officials`,
+        headers: { cookie },
+        payload: { roles: ["live_screen"] },
+      });
+      expect(official.statusCode).toBe(201);
+      const officialId = official.json().id as string;
+
+      const noUrl = await noPublicUrlApp.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meetingId}/tokens/generate`,
+        headers: { cookie },
+        payload: { officialId },
+      });
+      expect(noUrl.statusCode).toBe(503);
+
+      const badTokenBody = await app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meetingId}/tokens/generate`,
+        headers: { cookie },
+        payload: {},
+      });
+      expect(badTokenBody.statusCode).toBe(400);
+
+      const wrongOfficial = await app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meetingId}/tokens/generate`,
+        headers: { cookie },
+        payload: { officialId: "22222222-2222-4222-8222-222222222222" },
+      });
+      expect(wrongOfficial.statusCode).toBe(404);
+
+      const logout = await app.inject({
+        method: "POST",
+        url: "/api/v1/auth/logout",
+        headers: { cookie },
+      });
+      expect(logout.statusCode).toBe(204);
+      expect(listAuditEntries(db, { action: "auth.logout" }).total).toBe(1);
+    } finally {
+      await app.close();
+      await noPublicUrlApp.close();
+      db.close();
+    }
+  });
+
+  it("rate-limits malformed login bodies after the failure budget", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const keys = loadQrSigningKey(paths);
+    const resolveAuth = createResolveAuth({ getDb: () => db, sessionSecret });
+    const app = await buildApp({
+      db,
+      resolveAuth,
+      sessionSecret,
+      qrPublicKey: keys.publicKey,
+      qrPrivateKey: keys.privateKey,
+      cookieSecure: false,
+      adminPassword: ADMIN_PASSWORD,
+    });
+    try {
+      for (let i = 0; i < 10; i += 1) {
+        const response = await app.inject({
+          method: "POST",
+          url: "/api/v1/admin/login",
+          remoteAddress: "10.9.8.7",
+          payload: { password: "wrong" },
+        });
+        expect(response.statusCode).toBe(401);
+      }
+      const limitedMalformed = await app.inject({
+        method: "POST",
+        url: "/api/v1/admin/login",
+        remoteAddress: "10.9.8.7",
+        payload: {},
+      });
+      expect(limitedMalformed.statusCode).toBe(429);
     } finally {
       await app.close();
       db.close();

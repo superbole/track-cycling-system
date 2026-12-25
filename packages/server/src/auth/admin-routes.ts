@@ -157,9 +157,6 @@ export async function registerAdminRoutes(
     });
 
     if (!result.ok) {
-      if (result.status === 503) {
-        return sendError(reply, result.status, result.code, result.message);
-      }
       if (limited) {
         return sendError(
           reply,

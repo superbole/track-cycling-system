@@ -291,16 +291,12 @@ body {
 }
 
 .qr-print__svg {
+  display: block;
   width: min(16rem, 100%);
+  height: auto;
   padding: 0.75rem;
   background: #fff;
   border-radius: 0.75rem;
-}
-
-.qr-print__svg svg {
-  display: block;
-  width: 100%;
-  height: auto;
 }
 
 .qr-print__url {
@@ -335,5 +331,6 @@ body {
 
   .qr-print__svg {
     border: 0;
+    padding: 0;
   }
 }
