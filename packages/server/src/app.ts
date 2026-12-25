@@ -1,11 +1,13 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
+import type { KeyObject } from "node:crypto";
+import cookie from "@fastify/cookie";
 import rateLimit from "@fastify/rate-limit";
 import fastifyStatic from "@fastify/static";
 import { APP_VERSION, HealthResponseSchema } from "@tcs/shared";
 import Fastify, { type FastifyInstance } from "fastify";
 import { registerAuditRoutes } from "./audit/index.js";
-import type { ResolveAuth } from "./auth/index.js";
+import { registerAuthRoutes, sessionOrIpKey, type ResolveAuth } from "./auth/index.js";
 import type { SqliteDatabase } from "./db/open.js";
 import { registerSecurityHeaders } from "./security-headers.js";
 
@@ -14,13 +16,24 @@ export type BuildAppOptions = {
   webDistPath?: string;
   /** Process start time used for uptime (ms since epoch). */
   startedAtMs?: number;
-  /** Open SQLite connection; required for admin audit routes. */
+  /** Open SQLite connection; required for admin audit and auth routes. */
   db?: SqliteDatabase;
   /**
    * Resolve the caller for permission checks.
-   * Defaults to unauthenticated until QR / admin login (#5, #6) wire sessions.
+   * Defaults to unauthenticated when omitted.
    */
   resolveAuth?: ResolveAuth;
+  /** HMAC secret for the signed session cookie. Required with `db` for auth. */
+  sessionSecret?: string;
+  /** Ed25519 public key for QR token verification. Required with `db` for auth. */
+  qrPublicKey?: KeyObject;
+  /** Secure flag for Set-Cookie (false for local HTTP / tests). */
+  cookieSecure?: boolean;
+  /**
+   * Reverse proxy whose forwarded client IP is trusted (SPEC.md 5.4).
+   * Unset means forwarded headers are ignored.
+   */
+  trustProxy?: string;
 };
 
 const NOT_FOUND_BODY = {
@@ -45,11 +58,14 @@ function looksLikeStaticAsset(pathname: string): boolean {
 export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyInstance> {
   const startedAtMs = options.startedAtMs ?? Date.now();
   const resolveAuth = options.resolveAuth ?? (() => null);
+  const cookieSecure = options.cookieSecure ?? false;
   const app = Fastify({
     logger: false,
+    ...(options.trustProxy ? { trustProxy: options.trustProxy } : {}),
   });
 
   registerSecurityHeaders(app);
+  await app.register(cookie);
 
   app.get("/api/v1/health", async () => {
     const payload = HealthResponseSchema.parse({
@@ -62,15 +78,33 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
 
   if (options.db) {
     const db = options.db;
-    // Per-route only: SPEC.md 5.4 / 8.1 rate-limit login, not shared-venue IP traffic.
-    // TODO(#5, #6): once authenticated sessions exist, key this limiter on session ID
-    // (falling back to IP) so shared venue Wi-Fi cannot 429 the System Admin.
+    const sessionSecret = options.sessionSecret;
+    const qrPublicKey = options.qrPublicKey;
+
+    // Per-route only: SPEC.md 5.4 / 8.1 — never a global IP lockout on venue Wi-Fi.
     await app.register(rateLimit, {
       global: false,
       max: 120,
       timeWindow: "1 minute",
+      keyGenerator: (request) =>
+        sessionSecret ? sessionOrIpKey(request, sessionSecret) : request.ip,
     });
-    await registerAuditRoutes(app, { db, resolveAuth });
+
+    if (sessionSecret && qrPublicKey) {
+      await registerAuthRoutes(app, {
+        getDb: () => db,
+        publicKey: qrPublicKey,
+        sessionSecret,
+        cookieSecure,
+        resolveAuth,
+      });
+    }
+
+    await registerAuditRoutes(app, {
+      db,
+      resolveAuth,
+      ...(sessionSecret !== undefined ? { sessionSecret } : {}),
+    });
   }
 
   const webDistPath = options.webDistPath;

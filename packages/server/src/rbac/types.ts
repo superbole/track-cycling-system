@@ -1,7 +1,7 @@
 import type { OfficialRole, Role } from "@tcs/shared";
 
 /**
- * Authenticated principal attached to a request by upcoming auth (#5 / #6).
+ * Authenticated principal attached to a request by session resolution.
  * Official roles are never taken from the token; load them from OfficialAssignment.
  */
 export type RequestAuth =
@@ -26,7 +26,7 @@ export type ResolvedRoles = {
 
 declare module "fastify" {
   interface FastifyRequest {
-    /** Set by auth middleware once #5 / #6 land. */
+    /** Set by auth resolution from the signed session cookie. */
     auth?: RequestAuth;
     /** Set by RBAC guards after loading roles from the database. */
     rbac?: ResolvedRoles;

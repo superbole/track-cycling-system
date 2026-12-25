@@ -67,7 +67,9 @@ _TODO: fill when start-list screens land._
 - [ ] Generate and print QR sheets on the device that will run the meeting; revoke and re-issue if a token leaks.
 - [ ] Check how many devices use each token; an extra device may mean a copied QR code.
 
-_TODO: fill when officials/QR screens land._
+QR login (API): scan opens `https://<host>/login#t=<token>` (token in the URL fragment only). The server verifies the Ed25519 signature, meeting binding, expiry and revocation, then sets an HttpOnly, SameSite=Strict session cookie. Roles on the token are for display; permissions come from the officials list in the database on every request. Revoking or re-issuing a token ends its sessions immediately.
+
+_TODO: fill screen steps when the officials/QR UI lands (#6 / #15)._
 
 ## Tips
 

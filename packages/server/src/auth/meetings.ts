@@ -1,0 +1,227 @@
+import { randomUUID } from "node:crypto";
+import {
+  CreateMeetingInputSchema,
+  CreateOfficialInputSchema,
+  type CreateMeetingInput,
+  type CreateOfficialInput,
+  type OfficialRole,
+} from "@tcs/shared";
+import type { AuditActor } from "../audit/write.js";
+import { writeAuditEntry } from "../audit/write.js";
+import type { SqliteDatabase } from "../db/open.js";
+import { utcNowIso } from "../db/time.js";
+import { loadOfficialRoles } from "../rbac/load-roles.js";
+
+export type MeetingRow = {
+  id: string;
+  name: string;
+  startDate: string;
+  endDate: string;
+  venue: string;
+  trackLengthM: number;
+  level: "national" | "provincial";
+  province: string | null;
+  publishedAt: string | null;
+  closedAt: string | null;
+  version: number;
+};
+
+export type OfficialRow = {
+  id: string;
+  meetingId: string;
+  personName: string | null;
+  roles: OfficialRole[];
+};
+
+export type CreateMeetingOptions = {
+  id?: string;
+  actor?: AuditActor;
+  audit?: boolean;
+};
+
+export type CreateOfficialOptions = {
+  id?: string;
+  actor?: AuditActor;
+  audit?: boolean;
+};
+
+/**
+ * Create a basic meeting (SPEC.md 3.2 / 5.1 first setup).
+ * HTTP admin UI arrives with #6 / #9; this is the server function.
+ */
+export function createMeeting(
+  db: SqliteDatabase,
+  input: CreateMeetingInput,
+  options: CreateMeetingOptions = {},
+): MeetingRow {
+  const parsed = CreateMeetingInputSchema.parse(input);
+  if (parsed.endDate < parsed.startDate) {
+    throw new Error("endDate must be on or after startDate");
+  }
+  if (parsed.level === "provincial" && !parsed.province) {
+    throw new Error("province is required for provincial meetings");
+  }
+
+  const id = options.id ?? randomUUID();
+  const now = utcNowIso();
+  const province = parsed.province ?? null;
+
+  const run = db.transaction(() => {
+    db.prepare(
+      `INSERT INTO Meeting (
+        id, name, start_date, end_date, venue, track_length_m, level, province,
+        published_at, closed_at, version, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, 0, ?, ?)`,
+    ).run(
+      id,
+      parsed.name,
+      parsed.startDate,
+      parsed.endDate,
+      parsed.venue,
+      parsed.trackLengthM,
+      parsed.level,
+      province,
+      now,
+      now,
+    );
+
+    if (options.audit !== false) {
+      writeAuditEntry(db, {
+        meetingId: id,
+        actor: options.actor ?? { role: "system_admin" },
+        action: "meeting.create",
+        entity: "meeting",
+        entityId: id,
+        after: {
+          name: parsed.name,
+          startDate: parsed.startDate,
+          endDate: parsed.endDate,
+          venue: parsed.venue,
+          trackLengthM: parsed.trackLengthM,
+          level: parsed.level,
+          province,
+        },
+      });
+    }
+  });
+  run();
+
+  return {
+    id,
+    name: parsed.name,
+    startDate: parsed.startDate,
+    endDate: parsed.endDate,
+    venue: parsed.venue,
+    trackLengthM: parsed.trackLengthM,
+    level: parsed.level,
+    province,
+    publishedAt: null,
+    closedAt: null,
+    version: 0,
+  };
+}
+
+/**
+ * Create an official with one or more role assignments (SPEC.md 3.2, 5.1).
+ */
+export function createOfficialWithRoles(
+  db: SqliteDatabase,
+  input: CreateOfficialInput,
+  options: CreateOfficialOptions = {},
+): OfficialRow {
+  const parsed = CreateOfficialInputSchema.parse(input);
+  const uniqueRoles = [...new Set(parsed.roles)];
+  if (uniqueRoles.length === 0) {
+    throw new Error("At least one role is required");
+  }
+
+  const meeting = db.prepare(`SELECT id FROM Meeting WHERE id = ?`).get(parsed.meetingId) as
+    { id: string } | undefined;
+  if (!meeting) {
+    throw new Error("Meeting not found");
+  }
+
+  const id = options.id ?? randomUUID();
+  const now = utcNowIso();
+  const personName = parsed.personName ?? null;
+
+  const run = db.transaction(() => {
+    db.prepare(
+      `INSERT INTO Official (id, meeting_id, person_name, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?)`,
+    ).run(id, parsed.meetingId, personName, now, now);
+
+    const insertAssignment = db.prepare(
+      `INSERT INTO OfficialAssignment (id, official_id, role, note, created_at, updated_at)
+       VALUES (?, ?, ?, NULL, ?, ?)`,
+    );
+    for (const role of uniqueRoles) {
+      insertAssignment.run(randomUUID(), id, role, now, now);
+    }
+
+    if (options.audit !== false) {
+      writeAuditEntry(db, {
+        meetingId: parsed.meetingId,
+        actor: options.actor ?? { role: "system_admin" },
+        action: "official.create",
+        entity: "official",
+        entityId: id,
+        after: { personName, roles: uniqueRoles },
+      });
+    }
+  });
+  run();
+
+  return {
+    id,
+    meetingId: parsed.meetingId,
+    personName,
+    roles: uniqueRoles,
+  };
+}
+
+export type SetOfficialRolesOptions = {
+  actor: AuditActor;
+};
+
+/** Replace an official's role assignments (DB authority for permissions). */
+export function setOfficialRoles(
+  db: SqliteDatabase,
+  officialId: string,
+  roles: readonly OfficialRole[],
+  options: SetOfficialRolesOptions,
+): OfficialRole[] {
+  const uniqueRoles = [...new Set(roles)];
+  const now = utcNowIso();
+  const beforeRoles = loadOfficialRoles(db, officialId);
+  const official = db.prepare(`SELECT meeting_id FROM Official WHERE id = ?`).get(officialId) as
+    { meeting_id: string } | undefined;
+  if (!official) {
+    throw new Error("Official not found");
+  }
+
+  const run = db.transaction(() => {
+    db.prepare(`DELETE FROM OfficialAssignment WHERE official_id = ?`).run(officialId);
+    const insertAssignment = db.prepare(
+      `INSERT INTO OfficialAssignment (id, official_id, role, note, created_at, updated_at)
+       VALUES (?, ?, ?, NULL, ?, ?)`,
+    );
+    for (const role of uniqueRoles) {
+      insertAssignment.run(randomUUID(), officialId, role, now, now);
+    }
+    db.prepare(`UPDATE Official SET updated_at = ? WHERE id = ?`).run(now, officialId);
+
+    writeAuditEntry(db, {
+      meetingId: official.meeting_id,
+      actor: options.actor,
+      action: "official.roles_change",
+      entity: "official",
+      entityId: officialId,
+      before: { roles: beforeRoles },
+      after: { roles: uniqueRoles },
+    });
+  });
+  run();
+
+  return uniqueRoles;
+}

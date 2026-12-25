@@ -1,9 +1,11 @@
 import { buildApp, defaultWebDistPath } from "./app.js";
+import { createResolveAuth, loadQrSigningKey } from "./auth/index.js";
 import { ensureDataDir, loadConfig, type AppConfig } from "./config.js";
 import {
   acquireServerLock,
   applyPendingRestore,
   applyRestoreRequestIfPresent,
+  ensureSessionSecret,
   initDatabase,
   readRestoreRequest,
   resolveDataPaths,
@@ -67,17 +69,32 @@ if (secondaryBackupWarning) {
   console.warn(secondaryBackupWarning);
 }
 
-const app = await buildApp({
-  ...(config.webDistPath === undefined ? {} : { webDistPath: config.webDistPath }),
-  db,
-  // Session resolution lands with QR login (#5) and admin login (#6).
-  resolveAuth: () => null,
-});
-
 let backupScheduler: ActiveMeetingBackupScheduler | undefined;
 let database: SqliteDatabase | undefined = db;
 let restoreWatch: NodeJS.Timeout | undefined;
 let restoring = false;
+
+const sessionSecret = ensureSessionSecret(paths, process.env);
+const qrKeys = loadQrSigningKey(paths);
+const resolveAuth = createResolveAuth({
+  getDb: () => {
+    if (!database) {
+      throw new Error("Database is closed");
+    }
+    return database;
+  },
+  sessionSecret,
+});
+
+const app = await buildApp({
+  ...(config.webDistPath === undefined ? {} : { webDistPath: config.webDistPath }),
+  db,
+  resolveAuth,
+  sessionSecret,
+  qrPublicKey: qrKeys.publicKey,
+  cookieSecure: config.cookieSecure,
+  ...(config.trustProxy !== undefined ? { trustProxy: config.trustProxy } : {}),
+});
 
 function startBackupScheduler(): void {
   backupScheduler = startMeetingBackupScheduler({

@@ -15,6 +15,12 @@ export type AppConfig = {
   backupDir: string | undefined;
   trustProxy: string | undefined;
   sessionSecret: string | undefined;
+  /**
+   * Secure flag for session cookies (SPEC.md 5.2 / 8.1).
+   * Cloud mode always requires Secure. Local mode may opt out with
+   * TCS_COOKIE_SECURE=false for isolated LAN HTTP (tracked in #85).
+   */
+  cookieSecure: boolean;
   webDistPath: string | undefined;
 };
 
@@ -35,11 +41,49 @@ function readBoolean(raw: string | undefined, fallback: boolean): boolean {
   return raw === "true" || raw === "1";
 }
 
+/**
+ * Strict boolean for security-sensitive flags.
+ * Accepts case-insensitive true/false/1/0; rejects anything else.
+ */
+export function readStrictBoolean(
+  raw: string | undefined,
+  fallback: boolean,
+  name: string,
+): boolean {
+  if (raw === undefined || raw === "") {
+    return fallback;
+  }
+  const normalized = raw.trim().toLowerCase();
+  if (normalized === "true" || normalized === "1") {
+    return true;
+  }
+  if (normalized === "false" || normalized === "0") {
+    return false;
+  }
+  throw new Error(`Invalid ${name} "${raw}"; expected true/false or 1/0`);
+}
+
 function readOptional(raw: string | undefined): string | undefined {
   if (raw === undefined || raw === "") {
     return undefined;
   }
   return raw;
+}
+
+/**
+ * Default Secure cookie policy:
+ * - cloud: always Secure
+ * - local + https public URL: Secure
+ * - local + http public URL (or no URL): not Secure (opt-in/out via TCS_COOKIE_SECURE; #85)
+ */
+function defaultCookieSecure(mode: "cloud" | "local", publicUrl: string | undefined): boolean {
+  if (mode === "cloud") {
+    return true;
+  }
+  if (publicUrl?.startsWith("https://")) {
+    return true;
+  }
+  return false;
 }
 
 /** Load runtime config from SPEC.md 2.3 environment variables. */
@@ -48,18 +92,30 @@ export function loadConfig(
   defaults: { webDistPath?: string; dataDir?: string } = {},
 ): AppConfig {
   const dataDir = path.resolve(env.TCS_DATA_DIR?.trim() || defaults.dataDir || DEFAULT_DATA_DIR);
+  const mode = readMode(env.TCS_MODE);
+  const publicUrl = readOptional(env.TCS_PUBLIC_URL);
+  const cookieSecure = readStrictBoolean(
+    env.TCS_COOKIE_SECURE,
+    defaultCookieSecure(mode, publicUrl),
+    "TCS_COOKIE_SECURE",
+  );
+
+  if (mode === "cloud" && !cookieSecure) {
+    throw new Error("TCS_COOKIE_SECURE=false is not allowed when TCS_MODE=cloud");
+  }
 
   return {
-    mode: readMode(env.TCS_MODE),
+    mode,
     port: Number(env.PORT ?? 8080),
     host: env.HOST ?? "0.0.0.0",
     dataDir,
     demoMode: readBoolean(env.TCS_DEMO_MODE, false),
     adminPassword: readOptional(env.TCS_ADMIN_PASSWORD),
-    publicUrl: readOptional(env.TCS_PUBLIC_URL),
+    publicUrl,
     backupDir: readOptional(env.TCS_BACKUP_DIR),
     trustProxy: readOptional(env.TCS_TRUST_PROXY),
     sessionSecret: readOptional(env.TCS_SESSION_SECRET),
+    cookieSecure,
     webDistPath: env.TCS_WEB_DIST ?? defaults.webDistPath,
   };
 }

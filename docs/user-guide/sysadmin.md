@@ -100,7 +100,7 @@ If the laptop was lost or stolen, SPEC.md 2.4 requires restore with a **new** si
 - [ ] Copy `.env.example` to `.env` and set only the values you need.
 - [ ] Start with one of the options below.
 - [ ] Create the meeting on the device that will run it (or import a setup bundle prepared in the cloud; see SPEC.md 2.6). _TODO: meeting create UI_
-- [ ] Add the Race Secretary as an official and print their QR code. They do the rest. _TODO: officials/QR UI_
+- [ ] Add the Race Secretary as an official and print their QR code. They do the rest. Server helpers for meeting + official + QR issue exist; admin UI screens land with #6 / #9 / #15.
 - [ ] Set `TCS_PUBLIC_URL` to the address officials will open (cloud HTTPS URL, or local HTTPS name/IP).
 
 ### Local HTTPS (multi-device at a venue)
@@ -194,7 +194,7 @@ curl -sS http://127.0.0.1:8080/api/v1/health
 1. Put TLS in front of port 8080 (see Local HTTPS above). Compose does not ship Caddy yet.
 2. Connect the laptop to venue Wi-Fi (or run an access point). Phones join the same LAN.
 3. Install the local CA on officials' phones before race day.
-4. Confirm health at the dry run. QR login is _TODO_ until that screen lands.
+4. Confirm health at the dry run. QR login API is available (`POST /api/v1/auth/qr`); the phone login screen still lands with later UI work.
 5. Keep a spare USB with recent backup bundles for the failure plan (SPEC.md 2.4).
 
 Race-day failure: restore the latest bundle from `TCS_BACKUP_DIR` onto a spare laptop. Officials re-scan existing QR codes if `TCS_PUBLIC_URL` is unchanged; otherwise print new ones.

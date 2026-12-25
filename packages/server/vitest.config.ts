@@ -4,7 +4,7 @@ import { defineConfig } from "vitest/config";
  * Core coverage floor (issue #68 / SPEC.md 5.6, 8.3).
  * Includes audit when that module lands (#65); the glob is a no-op until then.
  */
-const CORE_COVERAGE_INCLUDE = ["src/rbac/**/*.ts", "src/audit/**/*.ts"];
+const CORE_COVERAGE_INCLUDE = ["src/rbac/**/*.ts", "src/audit/**/*.ts", "src/auth/**/*.ts"];
 
 export default defineConfig({
   test: {

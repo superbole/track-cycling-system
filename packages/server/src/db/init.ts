@@ -9,6 +9,7 @@ import {
 import { assertWalAndForeignKeys, openDatabase, type SqliteDatabase } from "./open.js";
 import type { DataPaths } from "./paths.js";
 import { resolveDataPaths } from "./paths.js";
+import { ensureQrSigningKey } from "../auth/keys.js";
 import { ensureSessionSecret } from "./secrets.js";
 
 export type InitDatabaseResult = {
@@ -33,6 +34,7 @@ export async function initDatabase(options: InitDatabaseOptions = {}): Promise<I
   const migrationsDir = options.migrationsDir ?? defaultMigrationsDir();
 
   ensureSessionSecret(paths, options.env ?? process.env);
+  ensureQrSigningKey(paths);
 
   const db = openDatabase(paths.dbPath);
   assertWalAndForeignKeys(db);
