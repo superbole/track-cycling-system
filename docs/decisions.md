@@ -19,3 +19,7 @@ option that was rejected and what it cost. Open questions live in `NEXT.md`, not
 | D14 | In a draw for first in the 1500m, both riders get the winning time and the same record flag | Making the commissaire pick one: the race could not be signed off as a draw |
 | D15 | Licence: Apache-2.0 | MIT: shorter, but says nothing about patents. All rights reserved: nobody else could reuse the code |
 | D16 | The public repo starts from a clean first commit; the earlier repo stays private as an archive | Rewriting history: GitHub keeps copies of old pull requests that only its support team can remove, so personal names could have stayed visible |
+| D17 | The Judge, Judge Referee and PC can move a race to `racing` or `provisional` | Leaving it out of the permission table: nobody would know who may start or finish a race in the app |
+| D18 | A result can be signed off with places missing, if the official confirms the listed gaps | Refusing sign-off: one missing back-marker could hold up the official result |
+| D19 | When a time matches or beats both a national and a provincial record, the national flag is kept | Storing both: needs a second field and a second banner for a rare case |
+| D20 | Agents work through GitHub pull requests and issue comments, and Claude checks a few times a day in a small separate session | The maintainer passing files between agents. Checking from one long conversation: each check would use far more tokens |
