@@ -1,64 +1,304 @@
-# System Admin
+# System Admin & Deployment Guide
 
-**Status:** Skeleton — fill in as features land.  
-**Spec:** SPEC.md sections 2.3–2.5, 5.4–5.5, 8.3, 9.4.
+**Status:** V0.1 deployment and backup CLI documented. Audit log view is available at `/admin/audit`. Other admin UI workflows are marked `_TODO` until those features land.  
+**Spec:** SPEC.md sections 2.2–2.6, 5.4–5.5, 8.3, 9.4.
 
 ## What this role does
 
 Laptop and cloud ops outside race-day roles: first setup, admin login, demo mode, backup/restore, wipe, audit log. Not a trackside officiating role.
 
+SPEC.md 9.4 describes Docker Compose on a cloud host or race laptop. Options 3 (Raspberry Pi) and 4 (Termux) are **experimental** until the maintainer accepts them as supported deployment paths.
+
 ## Sign in
 
-1. Set `TCS_ADMIN_PASSWORD` in the environment (admin login disabled if unset).
+`TCS_ADMIN_PASSWORD` and `TCS_DEMO_MODE` are loaded from the environment today. The admin login screen and demo-mode switcher are not built yet.
+
+When they land (_TODO: fill when admin login lands_):
+
+1. Set `TCS_ADMIN_PASSWORD` in the environment (admin login is disabled if unset).
 2. Open the admin login screen and sign in with that password.
 3. Demo mode only works when `TCS_DEMO_MODE=true` **and** you are signed in as System Admin.
 
-## Common tasks
+Failed admin attempts are rate-limited (slowed, not locked out). Client IP from forwarded headers is trusted only when `TCS_TRUST_PROXY` names the reverse proxy (SPEC.md 5.4).
+
+## Environment variables
+
+Source of truth: SPEC.md 2.3 and `.env.example`. Secrets never go in the image, the repo, or logs.
+
+| Variable | Purpose | Default |
+|---|---|---|
+| `TCS_MODE` | `cloud` or `local` | `local` |
+| `PORT` | HTTP listen port (compose publishes host `${PORT:-8080}` → container `8080`) | `8080` |
+| `HOST` | Bind address (container/runtime) | `0.0.0.0` |
+| `TCS_DATA_DIR` | SQLite file, backups, signing key | `/data` in Docker; local npm scripts use `./data` when unset |
+| `TCS_ADMIN_PASSWORD` | System Admin password | unset → admin login disabled |
+| `TCS_DEMO_MODE` | `true` / `false` | `false` |
+| `TCS_PUBLIC_URL` | URL encoded into QR codes; must be the address of the device that runs the meeting | required at setup |
+| `TCS_BACKUP_DIR` | Second backup location on a different disk (e.g. USB at `/backup`) | unset → warning in `local` mode |
+| `TCS_BACKUP_HOST_DIR` | Compose-only: host path bind-mounted at `/backup` | `./.tcs-backup-unused` |
+| `TCS_TRUST_PROXY` | Reverse proxy whose forwarded client IP is trusted | unset → ignore forwarded headers |
+| `TCS_SESSION_SECRET` | Signs session cookies | generated and stored under `TCS_DATA_DIR` if unset |
+
+Copy `.env.example` to `.env` for compose. Never commit `.env`.
+
+## Health check
+
+```bash
+curl -sS http://127.0.0.1:8080/api/v1/health
+```
+
+Expected JSON shape: `{ "status": "ok", "version": "...", "uptime": <seconds> }`.
+
+The Docker image defines a `HEALTHCHECK` against the same path. Compose publishes host port `${PORT:-8080}` to container port `8080`.
+
+## SQLite WAL, backups and restore
+
+- The database uses SQLite **WAL** mode via `better-sqlite3` (SPEC.md 2.2). Foreign keys are on.
+- Data lives on the named volume `tcs-data` at `/data` in Docker, or under `TCS_DATA_DIR` for bare Node.
+- Numbered migrations run on start. Upgrades take an automatic pre-migration backup first.
+- Automatic snapshots: every 15 minutes while a meeting is open, and before upgrades; kept under `$TCS_DATA_DIR/backups` (last 48). Snapshots use SQLite's online backup API so they stay consistent in WAL mode. Sign-off snapshots are a spec design review and are not implemented yet (_TODO_).
+- Each backup bundle includes the SQLite snapshot, the QR signing key and the session secret (file mode 600). Prefer an encrypted USB for the second copy.
+
+### Manual backup / restore
+
+```bash
+# Host (local npm): default data dir ./data
+npm run backup
+npm run restore -- ./data/backups/<timestamp>
+
+# Docker
+docker compose exec tcs npm run backup
+docker compose exec tcs npm run restore -- /data/backups/<timestamp>
+```
+
+If the server is running, restore leaves a request in the data directory and the server applies it (so `docker compose exec` does not need to stop the container). If the server is stopped, restore runs immediately.
+
+The current restore CLI always prints the active tokens (id, official name and roles) after restore, so you can check them before officials log in. SPEC.md 2.4 requires that list when the replaced database is unavailable; printing it on every restore is the extra behaviour in the running code and in README.md.
+
+Revocations from the database being replaced are carried over so revoked tokens stay revoked.
+
+If the laptop was lost or stolen, SPEC.md 2.4 requires restore with a **new** signing key and re-issue of every QR code. There is no restore-with-new-key flag yet (_TODO: document the command when that feature lands_). Until then, treat a stolen laptop as a full re-setup: restore onto a clean device, replace `qr_signing_key` under `TCS_DATA_DIR`, and print new QR codes once QR issuance exists.
+
+### Second-disk (USB) backups with Docker
+
+1. Mount and encrypt the drive on the host.
+2. Give the container user write access: `sudo chown 10001:10001 /mnt/usb-backup` (image runs as uid `10001`).
+3. In `.env` set `TCS_BACKUP_HOST_DIR` to that host path and `TCS_BACKUP_DIR=/backup`.
+4. Recreate: `docker compose up -d`. Confirm copies appear under the USB path.
+
+## Demo mode
+
+- Enable only for demos: `TCS_DEMO_MODE=true`.
+- Intended behaviour when the UI lands: requires System Admin sign-in; opens each role screen without scanning; every switch is audited.
+- Turn it off (`false`) at real events. The pilot uses QR codes on officials' phones.
+- _TODO: fill the demo-mode UI steps when that feature lands._
+
+## Common admin tasks
 
 ### First setup
 
-- [ ] Copy `.env.example` to `.env` and set only the values you need (never commit secrets).
-- [ ] Start with `docker compose up --build -d`. Data is stored on the `tcs-data` volume at `/data`.
-- [ ] Create the meeting on the device that will run it (or import a setup bundle prepared in the cloud).
-- [ ] Add the Race Secretary as an official and print their QR code. They do the rest.
+- [ ] Copy `.env.example` to `.env` and set only the values you need.
+- [ ] Start with one of the options below.
+- [ ] Create the meeting on the device that will run it (or import a setup bundle prepared in the cloud; see SPEC.md 2.6). _TODO: meeting create UI_
+- [ ] Add the Race Secretary as an official and print their QR code. They do the rest. _TODO: officials/QR UI_
+- [ ] Set `TCS_PUBLIC_URL` to the address officials will open (cloud HTTPS URL, or local HTTPS name/IP).
 
-### Demo mode
+### Local HTTPS (multi-device at a venue)
 
-- [ ] Enable `TCS_DEMO_MODE=true` only for demos; turn it off at real events.
-- [ ] Switch into each role screen without scanning; every switch is audited.
+Phone cameras need a secure context to scan QR codes in-app (SPEC.md 2.5).
 
-### Backup and restore
+`compose.yaml` does **not** include Caddy yet. The app listens on HTTP port `8080`. Put TLS in front of that port on the host until compose ships a Caddy sidecar (SPEC.md 9.4 expects optional Caddy).
 
-- [ ] Confirm automatic snapshots under `/data/backups` (every 15 minutes while a meeting is open, before migrations, and via `npm run backup`).
-- [ ] For a USB or second disk with Docker:
-  1. Mount the drive on the host (encrypt it; see SPEC.md 2.4).
-  2. Give the container user write access: `sudo chown 10001:10001 /mnt/usb-backup` (replace with your mount path). The image runs as uid `10001`.
-  3. In `.env` set `TCS_BACKUP_HOST_DIR` to that host path and `TCS_BACKUP_DIR=/backup`.
-  4. Recreate the container (`docker compose up -d`) and confirm copies arrive under the USB path.
-- [ ] Each backup bundle includes the SQLite file, QR signing key and session secret (mode 600).
-- [ ] After every restore, check the printed list of active tokens (name and roles) before officials log in.
-- [ ] If the laptop was lost or stolen, restore with a new signing key and re-issue every QR code.
-- [ ] Restore with `docker compose exec tcs npm run restore -- <backup-bundle>` (or `TCS_DATA_DIR=… npm run restore -- <backup-bundle>`). If the server is running it applies the restore itself. Revocations from the database being replaced are carried over so revoked tokens stay revoked.
-- [ ] Test restore before the dry run.
+1. At home: create a local CA with **mkcert**, or run **Caddy** on the host with `tls internal`.
+2. Issue a certificate for the server's LAN name and IP (for example `tcs.local` and `192.168.10.1`). Reverse-proxy HTTPS to `127.0.0.1:8080`.
+3. Install the local CA on each official's phone once (Android: Settings → Security → Install certificate; iPhone: install profile, then enable full trust). Do this at home or briefing. Never rely on mid-race install.
+4. Cloud pilots use the provider's normal HTTPS certificate; no phone CA install needed.
+5. Fallback: the phone's built-in camera app opens the QR login link; the certificate must still be trusted for a clean login.
 
-### Local HTTPS (race laptop)
+Until TLS is in front of the app, phones can still reach `http://<lan-ip>:8080` for a dry-run of health and page load. In-app camera QR scan needs HTTPS.
 
-- [ ] At home: mkcert or Caddy `tls internal`.
-- [ ] Install the local CA on officials' phones before race day.
-- [ ] Never rely on mid-race certificate install.
+`localhost` is a secure context in browsers, so a solo phone opening `http://localhost:<port>` does **not** need a TLS certificate (see Option 4).
 
 ### Audit and wipe
 
-- [ ] Open `/admin/audit` while signed in as System Admin to read the append-only audit log (who, what, when, before/after, reason). Other roles get 403; signed-out callers get 401.
-- [ ] Filter via `GET /api/v1/admin/audit` query params when needed: `meeting_id`, `race_id`, `action`, `entity`, `entity_id`, `actor_role`, `from`, `to`, `limit`, `offset`.
-- [ ] Audit rows cannot be edited or deleted in the app; only a full laptop wipe removes them (with the database file).
-- [ ] Wipe laptop data only with confirmation; never mid-meeting without a restore plan.
-- [ ] Wipe the USB backups and any cloud copy separately.
+- [x] Open `/admin/audit` while signed in as System Admin to read the append-only audit log (who, what, when, before/after, reason). Other roles get 403; signed-out callers get 401.
+- [x] Filter via `GET /api/v1/admin/audit` query params when needed: `meeting_id`, `race_id`, `action`, `entity`, `entity_id`, `actor_role`, `from`, `to`, `limit`, `offset`.
+- [x] Audit rows cannot be edited or deleted in the app; only a full laptop wipe removes them (with the database file).
+
+Wipe UI is spec'd but not built yet (_TODO_):
+
+- [ ] Wipe laptop data only with confirmation; never mid-meeting without a restore plan. SPEC.md 8.3: a wipe covers the database, audit log, `/data/backups`, sessions and signing keys. The app should then list what it cannot reach (`TCS_BACKUP_DIR` and any cloud copy). Wipe those separately. Until the wipe UI exists, `docker compose down -v` removes the named volume only.
 
 ## Secrets
 
-Never put passwords, session secrets or signing keys in the image, the repo or logs. Keys live under `/data` with restrictive file mode.
+Never put passwords, session secrets or signing keys in the image, the repo or logs. Keys live under `TCS_DATA_DIR` with restrictive file mode.
+
+---
+
+## Deployment options
+
+Pick one. Options 1–3 use the same Docker image and `compose.yaml`. Option 4 runs the Node.js server directly (no Docker). Options 3 and 4 are experimental (see status note at the top).
+
+| Option | Best for | Multi-device? | Needs TLS cert? |
+|---|---|---|---|
+| 1. Cloud pilot | Remote demos, staging | Yes (provider HTTPS) | Provider cert |
+| 2. Local venue laptop | Race day with a laptop | Yes (venue Wi-Fi) | Local CA / Caddy on the host |
+| 3. Raspberry Pi + travel router (experimental) | Portable venue server | Intended for many phones; load not yet tested | Local CA / Caddy on the host |
+| 4. Solo Android (Termux, experimental) | One-phone offline demo | No (same phone only) | No (`localhost`) |
+
+### Option 1: Cloud pilot (Docker / Compose)
+
+Same image behind the provider's HTTPS. No phone CA setup.
+
+```bash
+cp .env.example .env
+# Set at least:
+#   TCS_MODE=cloud
+#   TCS_ADMIN_PASSWORD=...   # choose a strong password; do not commit it
+#   TCS_PUBLIC_URL=https://your.domain.example
+#   TCS_TRUST_PROXY=<proxy address>   # if behind a reverse proxy
+#   TCS_DEMO_MODE=false
+
+docker compose up --build -d
+curl -sS http://127.0.0.1:8080/api/v1/health
+```
+
+Point the provider (or Caddy/nginx) TLS termination at the published port. Officials open `TCS_PUBLIC_URL`. Data persists on volume `tcs-data`.
+
+Useful commands:
+
+```bash
+docker compose logs -f tcs
+docker compose down          # keep data
+docker compose down -v       # wipe volume (destructive)
+```
+
+### Option 2: Local venue laptop (Docker / Compose)
+
+Offline-capable race laptop. Same compose file; updates only at home while online (SPEC.md 9.4). Never update at the track.
+
+```bash
+cp .env.example .env
+# Set at least:
+#   TCS_MODE=local
+#   TCS_ADMIN_PASSWORD=...
+#   TCS_PUBLIC_URL=https://tcs.local   # or https://<laptop-lan-ip>, after TLS is in front of 8080
+#   TCS_BACKUP_HOST_DIR=/mnt/usb-backup
+#   TCS_BACKUP_DIR=/backup
+#   TCS_DEMO_MODE=false
+
+docker compose up --build -d
+curl -sS http://127.0.0.1:8080/api/v1/health
+```
+
+1. Put TLS in front of port 8080 (see Local HTTPS above). Compose does not ship Caddy yet.
+2. Connect the laptop to venue Wi-Fi (or run an access point). Phones join the same LAN.
+3. Install the local CA on officials' phones before race day.
+4. Confirm health at the dry run. QR login is _TODO_ until that screen lands.
+5. Keep a spare USB with recent backup bundles for the failure plan (SPEC.md 2.4).
+
+Race-day failure: restore the latest bundle from `TCS_BACKUP_DIR` onto a spare laptop. Officials re-scan existing QR codes if `TCS_PUBLIC_URL` is unchanged; otherwise print new ones.
+
+### Option 3: Portable Raspberry Pi + power bank + travel router (Docker / Compose)
+
+**Experimental.** Pocket-sized venue server without a laptop. Runs the same Docker image on a Pi, powered by a USB power bank, with a small travel router for the officials' Wi-Fi.
+
+The 50–100 phone target is SPEC.md item 23 (should, reliability goal) and the k6 load test in SPEC.md 8.5. That test is not in CI yet, so this guide does not claim a measured client count. Prefer a **Pi 4 or Pi 5**. Pi Zero 2 W (512 MB RAM) can run the image on 64-bit OS, but treat it as a trial board only until the load test covers it.
+
+**Why this shape:** the Pi holds state; the travel router provides a stable AP for many clients. Prefer this over an Android hotspot for multi-device meets (see the hotspot note under Option 4).
+
+Suggested kit:
+
+- Raspberry Pi 4 or 5 (Pi Zero 2 W only as an untested small-footprint trial) with 64-bit Raspberry Pi OS
+- High-endurance microSD (or USB SSD on Pi 4/5)
+- USB-C power bank that can sustain the Pi under load
+- Travel router in AP mode (dedicated SSID for the meeting)
+- Optional: encrypted USB stick for `TCS_BACKUP_HOST_DIR`
+
+Steps:
+
+1. Install Docker Engine and the Compose plugin on the Pi (`docker compose version` should work).
+2. Clone or copy this repository onto the Pi.
+3. Configure `.env` as in Option 2 (`TCS_MODE=local`, `TCS_PUBLIC_URL` = `https://` + Pi LAN name or IP on the travel-router network, after TLS is in front of 8080).
+4. Build and start:
+
+```bash
+docker compose up --build -d
+curl -sS http://127.0.0.1:8080/api/v1/health
+```
+
+5. Connect the travel router to the Pi (Ethernet into the router's LAN, or Wi-Fi client plus AP). Officials join the travel-router SSID only.
+6. Install the local CA on phones; print QR codes after `TCS_PUBLIC_URL` is final (_TODO_ when QR issuance lands).
+7. Disable unnecessary desktop services on the Pi; keep the box cool and powered for the whole meeting.
+8. Mount the encrypted USB and set `TCS_BACKUP_HOST_DIR` / `TCS_BACKUP_DIR` as above.
+
+Architecture note: use a 64-bit OS image so `node:22-bookworm` pulls `linux/arm64`. Prefer arm64 over 32-bit Pi installs.
+
+### Option 4: Solo Android phone via Termux (fully offline, no hotspot)
+
+**Experimental.** Run the **Node.js + SQLite server directly inside Termux** on one Android phone and open the PWA in Chrome on the **same** phone at `http://localhost:<port>`. No Docker, no Wi-Fi, no hotspot, no local TLS certificate.
+
+**Why no Docker or TLS on localhost**
+
+- Termux runs a normal Linux userland; the production path is `npm run build` then start `@tcs/server`, which already ships API + built PWA.
+- Browsers treat `http://localhost` as a [secure context](https://developer.mozilla.org/en-US/docs/Web/Security/Secure_Contexts), so camera / PWA features that need a secure context work without installing a local CA.
+- Docker is unnecessary overhead on a phone and is not required for this solo path.
+
+**Android only.** iOS does not allow running a local Node.js + SQLite server in the same way, so this option is not available on iPhone.
+
+Rough install (adjust as Termux packages change):
+
+```bash
+# In Termux
+pkg update
+pkg install nodejs-lts git clang make python
+
+# Clone or copy the repo, then:
+cd track-cycling-system
+npm ci
+npm run build
+
+export TCS_MODE=local
+export TCS_DATA_DIR="$HOME/tcs-data"
+export TCS_DEMO_MODE=true          # convenient for a solo demo; turn off for real data
+export TCS_ADMIN_PASSWORD='...'    # set a password; do not commit it
+# TCS_PUBLIC_URL can be http://localhost:8080 for same-phone use
+
+mkdir -p "$TCS_DATA_DIR"
+npm start -w @tcs/server
+```
+
+Open Chrome on the same phone: `http://localhost:8080` (or the `PORT` you set). Health check: `curl -sS http://127.0.0.1:8080/api/v1/health` from a second Termux session.
+
+#### Caveats (required reading)
+
+1. **Disable Android battery optimization** for Termux (and any Termux:API helper). Otherwise the OS may kill or throttle the Node process when the screen locks.
+2. **Enable a wake lock** so the CPU stays available: `termux-wake-lock` (from Termux:API). Release with `termux-wake-unlock` when finished.
+3. Keep Termux in the foreground or as a persistent notification session during the demo; test screen-off behaviour before relying on it.
+4. `better-sqlite3` is a native module. The `clang` / `make` / `python` packages above are for the compile during `npm ci`. Prefer a 64-bit Android device.
+5. Backups: point `TCS_BACKUP_DIR` at a second folder if you can (Termux home vs shared storage). Encrypted external storage is still recommended for anything beyond a throwaway demo.
+6. This path is for **solo** use (server and client on one phone). It is not a substitute for Options 2 or 3 at a multi-official meeting.
+
+#### Small club night via Android hotspot (not recommended)
+
+Sharing a Termux server over an Android phone hotspot typically works only for a **small** group. A common practical cap is about **8–10 devices**; that figure is untested with this app. You then leave `localhost` and need real LAN HTTPS (local CA / camera rules) for QR scanning on other phones. **Raspberry Pi + travel router (Option 3) is strongly preferred** for multi-device events: higher client capacity, clearer network boundary, and the same Docker image as the laptop/cloud paths.
+
+---
+
+## Development quick reference (not race day)
+
+Requires Node.js 22+ (see `.nvmrc`).
+
+```bash
+npm install
+npm run dev
+# API:  http://127.0.0.1:8080  (GET /api/v1/health)
+# Vite: http://127.0.0.1:5173  (proxies /api to the server)
+
+npm run build
+TCS_DATA_DIR=./data npm start -w @tcs/server
+```
 
 ## Screenshots
 
-_TODO_
+_TODO: admin login, demo role switch, backup/restore confirmation, wipe confirmation._
