@@ -411,4 +411,67 @@ describe("createRbacGuards behaviour", () => {
 
     db.close();
   });
+
+  it("exposes assertPermission as a pure helper over decidePermission", async () => {
+    const db = await openTestDb();
+    const guards = createRbacGuards(() => db);
+    expect(guards.assertPermission(["pc"], "manage_start_list")).toEqual({
+      allowed: true,
+      via: "pc",
+      allowance: "override",
+    });
+    expect(guards.assertPermission(["live_screen"], "manage_start_list")).toEqual({
+      allowed: false,
+    });
+    db.close();
+  });
+
+  it("attachRoles returns 401 without a session and attaches roles when present", async () => {
+    const db = await openTestDb();
+    const guards = createRbacGuards(() => db);
+
+    let statusCode = 200;
+    let body: unknown;
+    let sent = false;
+    const reply = {
+      status(code: number) {
+        statusCode = code;
+        return this;
+      },
+      send(payload: unknown) {
+        sent = true;
+        body = payload;
+        return this;
+      },
+    } as unknown as FastifyReply;
+
+    const unauthRequest = {
+      auth: undefined,
+      headers: {},
+      rbac: undefined,
+    } as unknown as FastifyRequest;
+    await guards.attachRoles(unauthRequest, reply);
+    expect(sent).toBe(true);
+    expect(statusCode).toBe(401);
+    expect(body).toEqual({
+      error: { code: "unauthorized", message: "Authentication required" },
+    });
+
+    sent = false;
+    statusCode = 200;
+    body = undefined;
+    const authRequest = {
+      auth: { kind: "system_admin", sessionId: "sess-attach" } satisfies RequestAuth,
+      headers: {},
+      rbac: undefined,
+    } as unknown as FastifyRequest;
+    await guards.attachRoles(authRequest, reply);
+    expect(sent).toBe(false);
+    expect(authRequest.rbac).toEqual({
+      roles: ["system_admin"],
+      officialRoles: [],
+    });
+
+    db.close();
+  });
 });
