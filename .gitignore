@@ -11,3 +11,4 @@ data/
 *.tsbuildinfo
 .vite/
 dev-dist/
+.claude/.last_wrap
