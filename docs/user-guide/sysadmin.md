@@ -17,6 +17,8 @@ Laptop and cloud ops outside race-day roles: first setup, admin login, demo mode
 
 ### First setup
 
+- [ ] Copy `.env.example` to `.env` and set only the values you need (never commit secrets).
+- [ ] Start with `docker compose up --build -d`. Data is stored on the `tcs-data` volume at `/data`.
 - [ ] Create the meeting on the device that will run it (or import a setup bundle prepared in the cloud).
 - [ ] Add the Race Secretary as an official and print their QR code. They do the rest.
 
@@ -28,7 +30,11 @@ Laptop and cloud ops outside race-day roles: first setup, admin login, demo mode
 ### Backup and restore
 
 - [ ] Confirm automatic snapshots under `/data/backups`.
-- [ ] Set `TCS_BACKUP_DIR` to an encrypted USB drive and confirm copies arrive there.
+- [ ] For a USB or second disk with Docker:
+  1. Mount the drive on the host (encrypt it; see SPEC.md 2.4).
+  2. Give the container user write access: `sudo chown 10001:10001 /mnt/usb-backup` (replace with your mount path). The image runs as uid `10001`.
+  3. In `.env` set `TCS_BACKUP_HOST_DIR` to that host path and `TCS_BACKUP_DIR=/backup`.
+  4. Recreate the container (`docker compose up -d`) and confirm copies arrive under the USB path.
 - [ ] After restoring onto a spare laptop, check the list of active tokens before officials log in.
 - [ ] If the laptop was lost or stolen, restore with a new signing key and re-issue every QR code.
 - [ ] Restore with `docker compose exec tcs npm run restore -- <backup-file>` when needed.

@@ -1,6 +1,8 @@
 node_modules/
 dist/
 coverage/
+data/
+.tcs-backup-unused/
 *.log
 .env
 .env.*

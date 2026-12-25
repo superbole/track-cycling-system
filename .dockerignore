@@ -1,0 +1,42 @@
+# Git and editor
+.git
+.gitignore
+.gitattributes
+.github
+.vscode
+.idea
+
+# Dependencies and build outputs (rebuilt in the image)
+node_modules
+**/node_modules
+**/dist
+**/coverage
+data
+.tcs-backup-unused
+**/*.tsbuildinfo
+.vite
+dev-dist
+
+# Local env and secrets (never bake into the image)
+.env
+.env.*
+!.env.example
+
+# Docs and planning (not needed to build the image)
+docs
+briefs
+*.md
+!package.json
+
+# Tests and tooling not needed at runtime
+**/*.test.ts
+**/*.test.tsx
+**/vitest.config.ts
+**/src/test
+coverage
+*.log
+.DS_Store
+.prettierignore
+.prettierrc
+eslint.config.js
+LICENSE
