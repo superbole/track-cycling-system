@@ -1,5 +1,6 @@
 import { HealthResponseSchema, type HealthResponse } from "@tcs/shared";
 import { useEffect, useState } from "react";
+import { AuditLogPage } from "./pages/AuditLogPage";
 
 type ConnectionState =
   { kind: "loading" } | { kind: "ok"; health: HealthResponse } | { kind: "error"; message: string };
@@ -12,7 +13,7 @@ async function fetchHealth(): Promise<HealthResponse> {
   return HealthResponseSchema.parse(await response.json());
 }
 
-export function App() {
+function HomePage() {
   const [connection, setConnection] = useState<ConnectionState>({ kind: "loading" });
 
   useEffect(() => {
@@ -51,6 +52,9 @@ export function App() {
         <p className="shell__eyebrow">Officials' App</p>
         <h1 className="shell__title">Track Cycling System</h1>
         <p className="shell__lede">Venue results entry and live display for track officials.</p>
+        <p className="shell__nav">
+          <a href="/admin/audit">System Admin audit log</a>
+        </p>
       </header>
 
       <section className="status" aria-live="polite">
@@ -82,4 +86,19 @@ export function App() {
       </section>
     </div>
   );
+}
+
+function currentPathname(): string {
+  if (typeof window === "undefined") {
+    return "/";
+  }
+  return window.location.pathname;
+}
+
+export function App() {
+  const pathname = currentPathname();
+  if (pathname === "/admin/audit" || pathname.startsWith("/admin/audit/")) {
+    return <AuditLogPage />;
+  }
+  return <HomePage />;
 }

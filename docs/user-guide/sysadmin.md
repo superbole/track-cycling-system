@@ -49,7 +49,9 @@ Laptop and cloud ops outside race-day roles: first setup, admin login, demo mode
 
 ### Audit and wipe
 
-- [ ] Read the audit log (System Admin only).
+- [ ] Open `/admin/audit` while signed in as System Admin to read the append-only audit log (who, what, when, before/after, reason). Other roles get 403; signed-out callers get 401.
+- [ ] Filter via `GET /api/v1/admin/audit` query params when needed: `meeting_id`, `race_id`, `action`, `entity`, `entity_id`, `actor_role`, `from`, `to`, `limit`, `offset`.
+- [ ] Audit rows cannot be edited or deleted in the app; only a full laptop wipe removes them (with the database file).
 - [ ] Wipe laptop data only with confirmation; never mid-meeting without a restore plan.
 - [ ] Wipe the USB backups and any cloud copy separately.
 

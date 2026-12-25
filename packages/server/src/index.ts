@@ -67,9 +67,12 @@ if (secondaryBackupWarning) {
   console.warn(secondaryBackupWarning);
 }
 
-const app = await buildApp(
-  config.webDistPath === undefined ? {} : { webDistPath: config.webDistPath },
-);
+const app = await buildApp({
+  ...(config.webDistPath === undefined ? {} : { webDistPath: config.webDistPath }),
+  db,
+  // Session resolution lands with QR login (#5) and admin login (#6).
+  resolveAuth: () => null,
+});
 
 let backupScheduler: ActiveMeetingBackupScheduler | undefined;
 let database: SqliteDatabase | undefined = db;

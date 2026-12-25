@@ -3,12 +3,22 @@ import path from "node:path";
 import fastifyStatic from "@fastify/static";
 import { APP_VERSION, HealthResponseSchema } from "@tcs/shared";
 import Fastify, { type FastifyInstance } from "fastify";
+import { registerAuditRoutes } from "./audit/index.js";
+import type { ResolveAuth } from "./auth/index.js";
+import type { SqliteDatabase } from "./db/open.js";
 
 export type BuildAppOptions = {
   /** Absolute path to the built PWA (`packages/web/dist`). */
   webDistPath?: string;
   /** Process start time used for uptime (ms since epoch). */
   startedAtMs?: number;
+  /** Open SQLite connection; required for admin audit routes. */
+  db?: SqliteDatabase;
+  /**
+   * Resolve the caller for permission checks.
+   * Defaults to unauthenticated until QR / admin login (#5, #6) wire sessions.
+   */
+  resolveAuth?: ResolveAuth;
 };
 
 const NOT_FOUND_BODY = {
@@ -32,8 +42,14 @@ function looksLikeStaticAsset(pathname: string): boolean {
 
 export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyInstance> {
   const startedAtMs = options.startedAtMs ?? Date.now();
+  const resolveAuth = options.resolveAuth ?? (() => null);
   const app = Fastify({
     logger: false,
+  });
+
+  app.decorateRequest("auth", null);
+  app.addHook("onRequest", async (request) => {
+    request.auth = await resolveAuth(request);
   });
 
   app.get("/api/v1/health", async () => {
@@ -44,6 +60,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     });
     return payload;
   });
+
+  if (options.db) {
+    await registerAuditRoutes(app, { db: options.db });
+  }
 
   const webDistPath = options.webDistPath;
   const servingWeb = Boolean(webDistPath && existsSync(webDistPath));
