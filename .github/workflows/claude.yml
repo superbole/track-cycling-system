@@ -93,6 +93,12 @@ jobs:
         with:
           # Subscription token only. Do not add anthropic_api_key here.
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # Cursor Cloud opens/pushes PRs as cursor[bot]. The action rejects
+          # non-human actors unless listed here (default allows none). Names are
+          # comma-separated; the action strips a trailing [bot], so "cursor"
+          # matches cursor[bot]. Do not use "*" — that would let any App trigger
+          # the review. Keep this only on the automatic review job.
+          allowed_bots: "cursor"
           claude_args: |
             --max-turns 30
             --allowedTools "Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr checks:*),Bash(gh pr review:*),Bash(gh issue view:*),mcp__github_inline_comment__create_inline_comment"
