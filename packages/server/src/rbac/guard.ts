@@ -1,0 +1,96 @@
+import {
+  canPerform,
+  decidePermission,
+  type PermissionAction,
+  type PermissionDecision,
+} from "@tcs/shared";
+import type { FastifyReply, FastifyRequest, preHandlerHookHandler } from "fastify";
+import type { SqliteDatabase } from "../db/open.js";
+import { resolveRolesForAuth } from "./load-roles.js";
+import type { RequestAuth, ResolvedRoles } from "./types.js";
+
+export type GetDatabase = () => SqliteDatabase;
+
+export type RbacGuards = {
+  /**
+   * Fastify preHandler: require a session and permission for `action`.
+   * Loads roles from SQLite on every request for official sessions.
+   */
+  requirePermission: (action: PermissionAction) => preHandlerHookHandler;
+  /**
+   * Load and attach `request.rbac` without checking a specific action.
+   * Useful for read routes that still need the caller's roles.
+   */
+  attachRoles: preHandlerHookHandler;
+  /** Pure check against already-resolved roles (for handlers / tests). */
+  assertPermission: (roles: ResolvedRoles["roles"], action: PermissionAction) => PermissionDecision;
+};
+
+const UNAUTHORIZED_BODY = {
+  error: {
+    code: "unauthorized",
+    message: "Authentication required",
+  },
+} as const;
+
+const FORBIDDEN_BODY = {
+  error: {
+    code: "forbidden",
+    message: "You do not have permission to perform this action",
+  },
+} as const;
+
+function readAuth(request: FastifyRequest): RequestAuth | undefined {
+  return request.auth;
+}
+
+function sendUnauthorized(reply: FastifyReply): void {
+  void reply.status(401).send(UNAUTHORIZED_BODY);
+}
+
+function sendForbidden(reply: FastifyReply): void {
+  void reply.status(403).send(FORBIDDEN_BODY);
+}
+
+/**
+ * Build reusable RBAC guards. Pass a `getDb` so restore/reopen can swap the handle.
+ * Wire `requirePermission(...)` on every write route (and on admin-only reads).
+ */
+export function createRbacGuards(getDb: GetDatabase): RbacGuards {
+  const resolveAndAttach = (request: FastifyRequest): ResolvedRoles | undefined => {
+    const auth = readAuth(request);
+    if (!auth) {
+      return undefined;
+    }
+    const resolved = resolveRolesForAuth(getDb(), auth);
+    request.rbac = resolved;
+    return resolved;
+  };
+
+  const attachRoles: preHandlerHookHandler = async (request, reply) => {
+    const resolved = resolveAndAttach(request);
+    if (!resolved) {
+      sendUnauthorized(reply);
+    }
+  };
+
+  const requirePermission = (action: PermissionAction): preHandlerHookHandler => {
+    return async (request, reply) => {
+      const resolved = resolveAndAttach(request);
+      if (!resolved) {
+        sendUnauthorized(reply);
+        return;
+      }
+
+      if (!canPerform(resolved.roles, action)) {
+        sendForbidden(reply);
+      }
+    };
+  };
+
+  return {
+    requirePermission,
+    attachRoles,
+    assertPermission: (roles, action) => decidePermission(roles, action),
+  };
+}
