@@ -134,9 +134,8 @@ export function createOfficialWithRoles(
     throw new Error("At least one role is required");
   }
 
-  const meeting = db
-    .prepare(`SELECT id FROM Meeting WHERE id = ?`)
-    .get(parsed.meetingId) as { id: string } | undefined;
+  const meeting = db.prepare(`SELECT id FROM Meeting WHERE id = ?`).get(parsed.meetingId) as
+    { id: string } | undefined;
   if (!meeting) {
     throw new Error("Meeting not found");
   }

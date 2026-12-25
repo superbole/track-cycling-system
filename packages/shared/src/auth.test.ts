@@ -11,9 +11,7 @@ describe("QrLoginRequestSchema", () => {
     expect(QrLoginRequestSchema.parse({ token: "abc.def.ghi" })).toEqual({
       token: "abc.def.ghi",
     });
-    expect(
-      QrLoginRequestSchema.parse({ token: "t", deviceLabel: "Android, Chrome" }),
-    ).toEqual({
+    expect(QrLoginRequestSchema.parse({ token: "t", deviceLabel: "Android, Chrome" })).toEqual({
       token: "t",
       deviceLabel: "Android, Chrome",
     });

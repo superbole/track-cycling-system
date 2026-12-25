@@ -24,8 +24,7 @@ export type SignQrTokenInput = {
 };
 
 export type VerifyQrTokenResult =
-  | { ok: true; claims: QrTokenClaims }
-  | { ok: false; reason: "malformed" | "tampered" | "expired" };
+  { ok: true; claims: QrTokenClaims } | { ok: false; reason: "malformed" | "tampered" | "expired" };
 
 function normalizeRoles(value: unknown): OfficialRole[] | null {
   if (!Array.isArray(value) || value.length === 0) {
@@ -44,10 +43,7 @@ function normalizeRoles(value: unknown): OfficialRole[] | null {
 }
 
 /** Create a compact Ed25519 JWS (SPEC.md 5.2). */
-export async function signQrToken(
-  privateKey: KeyObject,
-  input: SignQrTokenInput,
-): Promise<string> {
+export async function signQrToken(privateKey: KeyObject, input: SignQrTokenInput): Promise<string> {
   const jwt = new SignJWT({
     mid: input.meetingId,
     roles: [...input.roles],

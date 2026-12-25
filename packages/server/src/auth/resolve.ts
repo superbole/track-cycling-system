@@ -32,10 +32,7 @@ export function createResolveAuth(options: CreateResolveAuthOptions): ResolveAut
  * Rate-limit key: prefer the verified session id so shared venue Wi-Fi
  * cannot exhaust one official's budget for another (SPEC.md 5.4).
  */
-export function sessionOrIpKey(
-  request: FastifyRequest,
-  sessionSecret: string,
-): string {
+export function sessionOrIpKey(request: FastifyRequest, sessionSecret: string): string {
   const sessionId = readSignedSessionId(request, sessionSecret);
   if (sessionId) {
     return `session:${sessionId}`;

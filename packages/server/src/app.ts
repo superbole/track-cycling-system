@@ -7,11 +7,7 @@ import fastifyStatic from "@fastify/static";
 import { APP_VERSION, HealthResponseSchema } from "@tcs/shared";
 import Fastify, { type FastifyInstance } from "fastify";
 import { registerAuditRoutes } from "./audit/index.js";
-import {
-  registerAuthRoutes,
-  sessionOrIpKey,
-  type ResolveAuth,
-} from "./auth/index.js";
+import { registerAuthRoutes, sessionOrIpKey, type ResolveAuth } from "./auth/index.js";
 import type { SqliteDatabase } from "./db/open.js";
 import { registerSecurityHeaders } from "./security-headers.js";
 

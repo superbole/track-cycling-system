@@ -78,8 +78,7 @@ export function createSystemAdminSession(
 ): SessionRow {
   const id = input.sessionId ?? randomUUID();
   const now = utcNowIso();
-  const expiresAt =
-    input.expiresAt ?? utcNowIso(new Date(Date.now() + DEFAULT_ADMIN_SESSION_MS));
+  const expiresAt = input.expiresAt ?? utcNowIso(new Date(Date.now() + DEFAULT_ADMIN_SESSION_MS));
   db.prepare(
     `INSERT INTO Session (
       id, token_id, device_label, created_at, last_seen_at, expires_at, ended_at
@@ -90,9 +89,10 @@ export function createSystemAdminSession(
 
 /** End one session (logout). */
 export function endSession(db: SqliteDatabase, sessionId: string, at: string = utcNowIso()): void {
-  db.prepare(
-    `UPDATE Session SET ended_at = ? WHERE id = ? AND ended_at IS NULL`,
-  ).run(at, sessionId);
+  db.prepare(`UPDATE Session SET ended_at = ? WHERE id = ? AND ended_at IS NULL`).run(
+    at,
+    sessionId,
+  );
 }
 
 /** End every active session for a QR token (revoke / re-issue). */
@@ -102,9 +102,7 @@ export function endSessionsForToken(
   at: string = utcNowIso(),
 ): number {
   const result = db
-    .prepare(
-      `UPDATE Session SET ended_at = ? WHERE token_id = ? AND ended_at IS NULL`,
-    )
+    .prepare(`UPDATE Session SET ended_at = ? WHERE token_id = ? AND ended_at IS NULL`)
     .run(at, tokenId);
   return result.changes;
 }

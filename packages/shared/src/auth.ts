@@ -41,12 +41,8 @@ export type AuthMeResponse = z.infer<typeof AuthMeResponseSchema>;
 /** Meeting fields accepted by server createMeeting (SPEC.md 3.2). */
 export const CreateMeetingInputSchema = z.object({
   name: z.string().min(1).max(200),
-  startDate: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/, "Must be a YYYY-MM-DD date"),
-  endDate: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/, "Must be a YYYY-MM-DD date"),
+  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Must be a YYYY-MM-DD date"),
+  endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Must be a YYYY-MM-DD date"),
   venue: z.string().min(1).max(200),
   trackLengthM: z.number().positive().max(1000),
   level: z.enum(["national", "provincial"]),

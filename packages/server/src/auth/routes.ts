@@ -1,23 +1,12 @@
-import {
-  AuthMeResponseSchema,
-  QrLoginRequestSchema,
-} from "@tcs/shared";
+import { AuthMeResponseSchema, QrLoginRequestSchema } from "@tcs/shared";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { KeyObject } from "node:crypto";
 import { writeAuditEntry } from "../audit/write.js";
 import type { SqliteDatabase } from "../db/open.js";
-import {
-  clearSessionCookie,
-  readSignedSessionId,
-  setSessionCookie,
-} from "./cookie.js";
+import { clearSessionCookie, readSignedSessionId, setSessionCookie } from "./cookie.js";
 import { createFailOnlyRateLimiter } from "./fail-rate-limit.js";
 import { loginWithQrToken } from "./login.js";
-import {
-  buildAuthMeResponse,
-  endSession,
-  resolveAuthFromSessionId,
-} from "./sessions.js";
+import { buildAuthMeResponse, endSession, resolveAuthFromSessionId } from "./sessions.js";
 import type { ResolveAuth } from "./types.js";
 
 export type RegisterAuthRoutesOptions = {
@@ -83,9 +72,7 @@ export async function registerAuthRoutes(
     // failures from other devices (SPEC.md 5.4).
     const result = await loginWithQrToken(options.getDb(), options.publicKey, {
       token: parsed.data.token,
-      ...(parsed.data.deviceLabel !== undefined
-        ? { deviceLabel: parsed.data.deviceLabel }
-        : {}),
+      ...(parsed.data.deviceLabel !== undefined ? { deviceLabel: parsed.data.deviceLabel } : {}),
     });
 
     if (!result.ok) {

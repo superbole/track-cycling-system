@@ -269,5 +269,7 @@ export function displayRolesFromClaims(roles: unknown): OfficialRole[] {
   if (!Array.isArray(roles)) {
     return [];
   }
-  return roles.filter((role): role is OfficialRole => typeof role === "string" && isOfficialRole(role));
+  return roles.filter(
+    (role): role is OfficialRole => typeof role === "string" && isOfficialRole(role),
+  );
 }

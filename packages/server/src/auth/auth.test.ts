@@ -185,7 +185,10 @@ describe("POST /api/v1/auth/qr and session lifecycle", () => {
     });
   }
 
-  function readSetCookieSessionId(setCookie: string | string[] | undefined, secret: string): string {
+  function readSetCookieSessionId(
+    setCookie: string | string[] | undefined,
+    secret: string,
+  ): string {
     const header = Array.isArray(setCookie) ? setCookie.join(",") : (setCookie ?? "");
     const match = /tcs_session=([^;]+)/.exec(header);
     expect(match).toBeTruthy();

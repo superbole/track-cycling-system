@@ -48,10 +48,7 @@ function readOptional(raw: string | undefined): string | undefined {
   return raw;
 }
 
-function defaultCookieSecure(
-  mode: "cloud" | "local",
-  publicUrl: string | undefined,
-): boolean {
+function defaultCookieSecure(mode: "cloud" | "local", publicUrl: string | undefined): boolean {
   if (publicUrl?.startsWith("https://")) {
     return true;
   }

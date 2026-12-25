@@ -19,10 +19,7 @@ export function signSessionCookieValue(sessionId: string, secret: string): strin
  * Verify a signed session cookie value with a timing-safe compare.
  * Returns the session id or null when the value is missing/tampered.
  */
-export function verifySessionCookieValue(
-  value: string | undefined,
-  secret: string,
-): string | null {
+export function verifySessionCookieValue(value: string | undefined, secret: string): string | null {
   if (!value) {
     return null;
   }
@@ -48,10 +45,7 @@ export function verifySessionCookieValue(
   return sessionId;
 }
 
-export function readSignedSessionId(
-  request: FastifyRequest,
-  secret: string,
-): string | null {
+export function readSignedSessionId(request: FastifyRequest, secret: string): string | null {
   const raw = request.cookies?.[SESSION_COOKIE_NAME];
   return verifySessionCookieValue(raw, secret);
 }

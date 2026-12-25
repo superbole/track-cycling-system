@@ -1,10 +1,6 @@
 import { AuditListQuerySchema, AuditListResponseSchema } from "@tcs/shared";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import {
-  requireSystemAdmin,
-  sessionOrIpKey,
-  type ResolveAuth,
-} from "../auth/index.js";
+import { requireSystemAdmin, sessionOrIpKey, type ResolveAuth } from "../auth/index.js";
 import type { SqliteDatabase } from "../db/open.js";
 import { listAuditEntries } from "./list.js";
 
@@ -49,8 +45,7 @@ export async function registerAuditRoutes(
           timeWindow: "1 minute",
           ...(sessionSecret
             ? {
-                keyGenerator: (request: FastifyRequest) =>
-                  sessionOrIpKey(request, sessionSecret),
+                keyGenerator: (request: FastifyRequest) => sessionOrIpKey(request, sessionSecret),
               }
             : {}),
         },

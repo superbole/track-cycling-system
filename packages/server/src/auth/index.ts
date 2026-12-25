@@ -16,11 +16,7 @@ export {
   type MeetingRow,
   type OfficialRow,
 } from "./meetings.js";
-export {
-  buildQrLoginUrl,
-  extractTokenFromLoginUrl,
-  isTokenOnlyInFragment,
-} from "./qr-url.js";
+export { buildQrLoginUrl, extractTokenFromLoginUrl, isTokenOnlyInFragment } from "./qr-url.js";
 export { isSystemAdmin, requireSystemAdmin } from "./require-system-admin.js";
 export { createResolveAuth, sessionOrIpKey } from "./resolve.js";
 export { registerAuthRoutes, type RegisterAuthRoutesOptions } from "./routes.js";

@@ -63,8 +63,7 @@ describe("loadConfig", () => {
   it("defaults cookieSecure from mode and public URL", () => {
     expect(loadConfig({ TCS_MODE: "cloud" }).cookieSecure).toBe(true);
     expect(
-      loadConfig({ TCS_MODE: "local", TCS_PUBLIC_URL: "http://192.168.1.10:8080" })
-        .cookieSecure,
+      loadConfig({ TCS_MODE: "local", TCS_PUBLIC_URL: "http://192.168.1.10:8080" }).cookieSecure,
     ).toBe(false);
     expect(
       loadConfig({
