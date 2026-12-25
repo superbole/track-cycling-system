@@ -3,6 +3,7 @@ import path from "node:path";
 import fastifyStatic from "@fastify/static";
 import { APP_VERSION, HealthResponseSchema } from "@tcs/shared";
 import Fastify, { type FastifyInstance } from "fastify";
+import { registerSecurityHeaders } from "./security-headers.js";
 
 export type BuildAppOptions = {
   /** Absolute path to the built PWA (`packages/web/dist`). */
@@ -35,6 +36,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   const app = Fastify({
     logger: false,
   });
+
+  registerSecurityHeaders(app);
 
   app.get("/api/v1/health", async () => {
     const payload = HealthResponseSchema.parse({
