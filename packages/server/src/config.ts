@@ -15,6 +15,12 @@ export type AppConfig = {
   backupDir: string | undefined;
   trustProxy: string | undefined;
   sessionSecret: string | undefined;
+  /**
+   * Secure flag for session cookies (SPEC.md 5.2 / 8.1).
+   * Defaults on for HTTPS public URLs and cloud mode; off for local HTTP
+   * so inject/dev against plain HTTP still round-trips the cookie.
+   */
+  cookieSecure: boolean;
   webDistPath: string | undefined;
 };
 
@@ -42,24 +48,40 @@ function readOptional(raw: string | undefined): string | undefined {
   return raw;
 }
 
+function defaultCookieSecure(
+  mode: "cloud" | "local",
+  publicUrl: string | undefined,
+): boolean {
+  if (publicUrl?.startsWith("https://")) {
+    return true;
+  }
+  if (publicUrl?.startsWith("http://")) {
+    return false;
+  }
+  return mode === "cloud";
+}
+
 /** Load runtime config from SPEC.md 2.3 environment variables. */
 export function loadConfig(
   env: NodeJS.ProcessEnv = process.env,
   defaults: { webDistPath?: string; dataDir?: string } = {},
 ): AppConfig {
   const dataDir = path.resolve(env.TCS_DATA_DIR?.trim() || defaults.dataDir || DEFAULT_DATA_DIR);
+  const mode = readMode(env.TCS_MODE);
+  const publicUrl = readOptional(env.TCS_PUBLIC_URL);
 
   return {
-    mode: readMode(env.TCS_MODE),
+    mode,
     port: Number(env.PORT ?? 8080),
     host: env.HOST ?? "0.0.0.0",
     dataDir,
     demoMode: readBoolean(env.TCS_DEMO_MODE, false),
     adminPassword: readOptional(env.TCS_ADMIN_PASSWORD),
-    publicUrl: readOptional(env.TCS_PUBLIC_URL),
+    publicUrl,
     backupDir: readOptional(env.TCS_BACKUP_DIR),
     trustProxy: readOptional(env.TCS_TRUST_PROXY),
     sessionSecret: readOptional(env.TCS_SESSION_SECRET),
+    cookieSecure: readBoolean(env.TCS_COOKIE_SECURE, defaultCookieSecure(mode, publicUrl)),
     webDistPath: env.TCS_WEB_DIST ?? defaults.webDistPath,
   };
 }

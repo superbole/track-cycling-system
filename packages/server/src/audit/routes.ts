@@ -1,12 +1,18 @@
 import { AuditListQuerySchema, AuditListResponseSchema } from "@tcs/shared";
-import type { FastifyInstance, FastifyReply } from "fastify";
-import { requireSystemAdmin, type ResolveAuth } from "../auth/index.js";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import {
+  requireSystemAdmin,
+  sessionOrIpKey,
+  type ResolveAuth,
+} from "../auth/index.js";
 import type { SqliteDatabase } from "../db/open.js";
 import { listAuditEntries } from "./list.js";
 
 export type RegisterAuditRoutesOptions = {
   db: SqliteDatabase;
   resolveAuth: ResolveAuth;
+  /** When set, audit rate limits key on session id (fallback IP). */
+  sessionSecret?: string;
 };
 
 function sendBadRequest(reply: FastifyReply, message: string): FastifyReply {
@@ -32,18 +38,21 @@ export async function registerAuditRoutes(
   app: FastifyInstance,
   options: RegisterAuditRoutesOptions,
 ): Promise<void> {
-  const { db, resolveAuth } = options;
+  const { db, resolveAuth, sessionSecret } = options;
 
   app.get(
     "/api/v1/admin/audit",
     {
       config: {
-        // TODO(#5, #6): once authenticated sessions exist, key this limiter on
-        // session ID (falling back to IP) so shared venue Wi-Fi cannot 429 the
-        // System Admin out of the audit view.
         rateLimit: {
           max: 120,
           timeWindow: "1 minute",
+          ...(sessionSecret
+            ? {
+                keyGenerator: (request: FastifyRequest) =>
+                  sessionOrIpKey(request, sessionSecret),
+              }
+            : {}),
         },
       },
       preHandler: async (request, reply) => {

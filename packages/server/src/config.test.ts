@@ -26,6 +26,7 @@ describe("loadConfig", () => {
     expect(config.backupDir).toBeUndefined();
     expect(config.trustProxy).toBeUndefined();
     expect(config.sessionSecret).toBeUndefined();
+    expect(config.cookieSecure).toBe(false);
   });
 
   it("reads environment overrides", () => {
@@ -54,8 +55,24 @@ describe("loadConfig", () => {
       backupDir: "/mnt/usb",
       trustProxy: "10.0.0.1",
       sessionSecret: "session-placeholder",
+      cookieSecure: true,
       webDistPath: "/app/web",
     });
+  });
+
+  it("defaults cookieSecure from mode and public URL", () => {
+    expect(loadConfig({ TCS_MODE: "cloud" }).cookieSecure).toBe(true);
+    expect(
+      loadConfig({ TCS_MODE: "local", TCS_PUBLIC_URL: "http://192.168.1.10:8080" })
+        .cookieSecure,
+    ).toBe(false);
+    expect(
+      loadConfig({
+        TCS_MODE: "local",
+        TCS_PUBLIC_URL: "http://192.168.1.10:8080",
+        TCS_COOKIE_SECURE: "true",
+      }).cookieSecure,
+    ).toBe(true);
   });
 
   it("rejects unknown TCS_MODE values", () => {

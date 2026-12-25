@@ -4,8 +4,8 @@ import type { RequestAuth } from "../rbac/types.js";
 export type { RequestAuth } from "../rbac/types.js";
 
 /**
- * Resolve the caller for a request.
- * Returns null/undefined when unauthenticated until #5 / #6 wire sessions.
+ * Resolve the caller for a request from the signed session cookie.
+ * Returns null/undefined when unauthenticated, expired, or revoked.
  */
 export type ResolveAuth = (
   request: FastifyRequest,

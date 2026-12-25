@@ -10,6 +10,16 @@ export {
   type AuditListResponse,
 } from "./audit.js";
 export {
+  AuthMeResponseSchema,
+  CreateMeetingInputSchema,
+  CreateOfficialInputSchema,
+  QrLoginRequestSchema,
+  type AuthMeResponse,
+  type CreateMeetingInput,
+  type CreateOfficialInput,
+  type QrLoginRequest,
+} from "./auth.js";
+export {
   OFFICIAL_ROLES,
   SYSTEM_ADMIN_ROLE,
   ROLES,
