@@ -2,6 +2,15 @@
 
 Finished work, newest first: one dated entry per session that shipped something.
 
+## 2026-12-25 — Public repo, CI merged and `main` protected
+
+- **B22 closed (issue #23).** The repo is public. `main` needs a pull request and three passing checks (Lint, test and build; CodeQL; Dependency review), applies to admins, and blocks force-push and deletion (D21). Read back from GitHub; a direct push was not tried.
+- **B4 closed (issue #4).** The CI workflow is merged (#25). Both checks that failed on the private repo passed once it was public.
+- Before going public, searched every branch and pull request, the issues, comments, reviews and the CI log: no secrets or real rider data.
+- Secret scanning with push protection and private vulnerability reporting are on. Dependabot alerts and the approval rule for outside contributors could not be read from a cloud session (D22).
+- Reviewed #26 at d0e2df4: restore works in a real container, changes requested for two restore problems. Fixes were pushed later and are not reviewed.
+- Dependabot opened #51–#54; several jump a major version, so none is merged (B47).
+
 ## 2026-12-25 — Docker merged, and every V1 feature has an issue
 
 - **B2 closed (issue #2).** The Docker image and compose setup are merged (#27). Tested with the database branch as well: it builds, starts, applies the migration and backs up.

@@ -16,3 +16,4 @@ dev-dist/
 *.sqlite-shm
 session_secret
 qr_signing_key
+.claude/.last_wrap
