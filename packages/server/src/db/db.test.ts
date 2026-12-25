@@ -190,7 +190,10 @@ describe("migrations", () => {
     });
 
     try {
-      expect(migrateResult.applied.map((m) => m.filename)).toEqual(["001_v01_core.sql"]);
+      expect(migrateResult.applied.map((m) => m.filename)).toEqual([
+        "001_v01_core.sql",
+        "002_audit_append_only.sql",
+      ]);
       expect(migrateResult.backedUp).toBe(false);
 
       const names = tableNames(db);

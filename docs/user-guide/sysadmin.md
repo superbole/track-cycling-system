@@ -1,6 +1,6 @@
 # System Admin & Deployment Guide
 
-**Status:** V0.1 deployment and backup CLI documented. Admin UI workflows are marked `_TODO` until those features land.  
+**Status:** V0.1 deployment and backup CLI documented. Audit log view is available at `/admin/audit`. Other admin UI workflows are marked `_TODO` until those features land.  
 **Spec:** SPEC.md sections 2.2–2.6, 5.4–5.5, 8.3, 9.4.
 
 ## What this role does
@@ -121,9 +121,12 @@ Until TLS is in front of the app, phones can still reach `http://<lan-ip>:8080` 
 
 ### Audit and wipe
 
-These screens are spec'd but not built yet (_TODO_):
+- [x] Open `/admin/audit` while signed in as System Admin to read the append-only audit log (who, what, when, before/after, reason). Other roles get 403; signed-out callers get 401.
+- [x] Filter via `GET /api/v1/admin/audit` query params when needed: `meeting_id`, `race_id`, `action`, `entity`, `entity_id`, `actor_role`, `from`, `to`, `limit`, `offset`.
+- [x] Audit rows cannot be edited or deleted in the app; only a full laptop wipe removes them (with the database file).
 
-- [ ] Read the audit log (System Admin only).
+Wipe UI is spec'd but not built yet (_TODO_):
+
 - [ ] Wipe laptop data only with confirmation; never mid-meeting without a restore plan. SPEC.md 8.3: a wipe covers the database, audit log, `/data/backups`, sessions and signing keys. The app should then list what it cannot reach (`TCS_BACKUP_DIR` and any cloud copy). Wipe those separately. Until the wipe UI exists, `docker compose down -v` removes the named volume only.
 
 ## Secrets

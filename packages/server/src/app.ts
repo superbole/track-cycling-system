@@ -1,8 +1,12 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
+import rateLimit from "@fastify/rate-limit";
 import fastifyStatic from "@fastify/static";
 import { APP_VERSION, HealthResponseSchema } from "@tcs/shared";
 import Fastify, { type FastifyInstance } from "fastify";
+import { registerAuditRoutes } from "./audit/index.js";
+import type { ResolveAuth } from "./auth/index.js";
+import type { SqliteDatabase } from "./db/open.js";
 import { registerSecurityHeaders } from "./security-headers.js";
 
 export type BuildAppOptions = {
@@ -10,6 +14,13 @@ export type BuildAppOptions = {
   webDistPath?: string;
   /** Process start time used for uptime (ms since epoch). */
   startedAtMs?: number;
+  /** Open SQLite connection; required for admin audit routes. */
+  db?: SqliteDatabase;
+  /**
+   * Resolve the caller for permission checks.
+   * Defaults to unauthenticated until QR / admin login (#5, #6) wire sessions.
+   */
+  resolveAuth?: ResolveAuth;
 };
 
 const NOT_FOUND_BODY = {
@@ -33,6 +44,7 @@ function looksLikeStaticAsset(pathname: string): boolean {
 
 export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyInstance> {
   const startedAtMs = options.startedAtMs ?? Date.now();
+  const resolveAuth = options.resolveAuth ?? (() => null);
   const app = Fastify({
     logger: false,
   });
@@ -47,6 +59,19 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     });
     return payload;
   });
+
+  if (options.db) {
+    const db = options.db;
+    // Per-route only: SPEC.md 5.4 / 8.1 rate-limit login, not shared-venue IP traffic.
+    // TODO(#5, #6): once authenticated sessions exist, key this limiter on session ID
+    // (falling back to IP) so shared venue Wi-Fi cannot 429 the System Admin.
+    await app.register(rateLimit, {
+      global: false,
+      max: 120,
+      timeWindow: "1 minute",
+    });
+    await registerAuditRoutes(app, { db, resolveAuth });
+  }
 
   const webDistPath = options.webDistPath;
   const servingWeb = Boolean(webDistPath && existsSync(webDistPath));

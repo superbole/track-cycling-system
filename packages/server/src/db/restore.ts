@@ -9,6 +9,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
+import { writeAuditEntry } from "../audit/write.js";
 import { createBackup } from "./backup.js";
 import { MANIFEST_FILENAME, type BackupManifest } from "./backup.js";
 import type { DataPaths } from "./paths.js";
@@ -175,12 +176,14 @@ function writeAuditRestore(
   if (!tableExists(db, "AuditLog")) {
     return;
   }
-  db.prepare(
-    `INSERT INTO AuditLog (
-      at, meeting_id, race_id, actor_token_id, actor_role, actor_name,
-      action, entity, entity_id, before, after, reason
-    ) VALUES (?, NULL, NULL, NULL, 'system_admin', NULL, ?, ?, ?, NULL, ?, NULL)`,
-  ).run(at, "backup.restore", "database", "tcs.sqlite", JSON.stringify(details));
+  writeAuditEntry(db, {
+    at,
+    actor: { role: "system_admin" },
+    action: "backup.restore",
+    entity: "database",
+    entityId: "tcs.sqlite",
+    after: details,
+  });
 }
 
 function restoreKeyFile(
