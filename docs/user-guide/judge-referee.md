@@ -1,6 +1,6 @@
 # Judge Referee
 
-**Status:** Skeleton — fill in as features land.  
+**Status:** Skeleton. Fill in as features land.  
 **Spec:** SPEC.md sections 5.3, 5.6, 6.5 B–C, 4.5.
 
 ## What this role does

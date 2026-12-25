@@ -1,6 +1,6 @@
 # Race Secretary
 
-**Status:** Skeleton — fill in as features land.  
+**Status:** Skeleton. Fill in as features land.  
 **Spec:** SPEC.md sections 5.3, 5.6, 6.5 A, 7.1.
 
 ## What this role does

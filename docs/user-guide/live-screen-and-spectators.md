@@ -1,6 +1,6 @@
 # Combined live screen (commentator & spectators)
 
-**Status:** Skeleton — fill in as features land.  
+**Status:** Skeleton. Fill in as features land.  
 **Spec:** SPEC.md sections 5.3, 5.6, 6.5 D.
 
 ## What this view does
@@ -30,7 +30,7 @@ Not allowed:
 ## What you see
 
 - State banner: **PROVISIONAL** (amber), **OFFICIAL** (green), **CORRECTED**, or **CANCELLED** with reason.
-- Race number, full name, category and province/club — including youth. **Never CSA ID.**
+- Race number, full name, category and province/club, including youth. **Never CSA ID.**
 - Points Race: running table (position, race number, name, category, province/club, points, last sprint).
 - Scratch / 1500m: order with winner's time.
 - 1500m record banner when a time matches or beats a record, marked awaiting sign-off until confirmed.

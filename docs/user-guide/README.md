@@ -1,4 +1,4 @@
-# Track Cycling System — User Guide
+# Track Cycling System: User Guide
 
 End-user documentation for each role that uses the officials' app, plus the System Admin & Deployment Guide. Keep these pages in the repository so every feature PR can update the matching role guide next to the code.
 

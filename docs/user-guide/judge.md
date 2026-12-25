@@ -1,6 +1,6 @@
 # Judge
 
-**Status:** Skeleton — fill in as features land.  
+**Status:** Skeleton. Fill in as features land.  
 **Spec:** SPEC.md sections 5.3, 5.6, 6.5 B, 4.2–4.4.
 
 ## What this role does

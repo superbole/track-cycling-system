@@ -1,6 +1,6 @@
 # President of the Commissaires Panel (PC)
 
-**Status:** Skeleton — fill in as features land.  
+**Status:** Skeleton. Fill in as features land.  
 **Spec:** SPEC.md sections 5.3, 5.6, 6.5 C.
 
 ## What this role does
