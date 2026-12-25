@@ -29,6 +29,11 @@ export type BuildAppOptions = {
   qrPublicKey?: KeyObject;
   /** Secure flag for Set-Cookie (false for local HTTP / tests). */
   cookieSecure?: boolean;
+  /**
+   * Reverse proxy whose forwarded client IP is trusted (SPEC.md 5.4).
+   * Unset means forwarded headers are ignored.
+   */
+  trustProxy?: string;
 };
 
 const NOT_FOUND_BODY = {
@@ -56,6 +61,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   const cookieSecure = options.cookieSecure ?? false;
   const app = Fastify({
     logger: false,
+    ...(options.trustProxy ? { trustProxy: options.trustProxy } : {}),
   });
 
   registerSecurityHeaders(app);

@@ -93,6 +93,7 @@ const app = await buildApp({
   sessionSecret,
   qrPublicKey: qrKeys.publicKey,
   cookieSecure: config.cookieSecure,
+  ...(config.trustProxy !== undefined ? { trustProxy: config.trustProxy } : {}),
 });
 
 function startBackupScheduler(): void {

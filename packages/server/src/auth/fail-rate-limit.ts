@@ -11,6 +11,8 @@ export type FailOnlyRateLimiter = {
   recordFailure: (key: string) => void;
   /** Clear failures for a key (optional; e.g. after success). */
   clear: (key: string) => void;
+  /** Number of keys currently retained (for tests). */
+  size: () => number;
 };
 
 export type FailOnlyRateLimiterOptions = {
@@ -32,7 +34,18 @@ export function createFailOnlyRateLimiter(
   const buckets = new Map<string, Bucket>();
   const now = options.now ?? Date.now;
 
+  const sweep = (at: number): void => {
+    for (const [key, bucket] of buckets) {
+      if (at - bucket.windowStart >= options.windowMs) {
+        buckets.delete(key);
+      }
+    }
+  };
+
   const getBucket = (key: string, at: number): Bucket => {
+    if (buckets.size > 0) {
+      sweep(at);
+    }
     const existing = buckets.get(key);
     if (!existing || at - existing.windowStart >= options.windowMs) {
       const fresh = { count: 0, windowStart: at };
@@ -55,6 +68,10 @@ export function createFailOnlyRateLimiter(
     },
     clear(key: string): void {
       buckets.delete(key);
+    },
+    size(): number {
+      sweep(now());
+      return buckets.size;
     },
   };
 }

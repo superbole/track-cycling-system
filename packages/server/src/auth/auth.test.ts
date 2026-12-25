@@ -447,6 +447,29 @@ describe("POST /api/v1/auth/qr and session lifecycle", () => {
     }
   });
 
+  it("keeps the old token when re-issue fails validation", async () => {
+    const { db, paths } = await openTestDb();
+    try {
+      const { keys, official, token } = await seedOfficialToken(db, paths);
+      setOfficialRoles(db, official.id, []);
+
+      await expect(
+        reissueQrToken(db, keys.privateKey, {
+          officialId: official.id,
+          publicUrl: PUBLIC_URL,
+          actor: { role: "system_admin" },
+        }),
+      ).rejects.toThrow(/no roles/);
+
+      const row = db.prepare(`SELECT revoked_at FROM QrToken WHERE id = ?`).get(token.id) as {
+        revoked_at: string | null;
+      };
+      expect(row.revoked_at).toBeNull();
+    } finally {
+      db.close();
+    }
+  });
+
   it("never rate-limits a valid token because of shared-IP failures", async () => {
     const { db, paths, sessionSecret } = await openTestDb();
     const app = await buildAuthApp(db, paths, sessionSecret);
@@ -484,6 +507,65 @@ describe("POST /api/v1/auth/qr and session lifecycle", () => {
       db.close();
     }
   });
+
+  it("does not grow the audit log for junk attempts after the IP is limited", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildAuthApp(db, paths, sessionSecret);
+    try {
+      for (let i = 0; i < 30; i += 1) {
+        const failed = await app.inject({
+          method: "POST",
+          url: "/api/v1/auth/qr",
+          remoteAddress: "10.0.0.77",
+          payload: { token: "not-a-valid-token" },
+        });
+        expect(failed.statusCode).toBe(401);
+      }
+
+      const afterLimit = listAuditEntries(db, { action: "auth.login_failed" }).total;
+      expect(afterLimit).toBe(30);
+
+      for (let i = 0; i < 5; i += 1) {
+        const limited = await app.inject({
+          method: "POST",
+          url: "/api/v1/auth/qr",
+          remoteAddress: "10.0.0.77",
+          payload: { token: "still-bad" },
+        });
+        expect(limited.statusCode).toBe(429);
+      }
+
+      expect(listAuditEntries(db, { action: "auth.login_failed" }).total).toBe(afterLimit);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("rejects a token whose DB expires_at is shorter than the JWS exp claim", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildAuthApp(db, paths, sessionSecret);
+    try {
+      const { token } = await seedOfficialToken(db, paths);
+      const past = new Date(Date.now() - 60_000).toISOString();
+      db.prepare(`UPDATE QrToken SET expires_at = ?, updated_at = ? WHERE id = ?`).run(
+        past,
+        past,
+        token.id,
+      );
+
+      const login = await app.inject({
+        method: "POST",
+        url: "/api/v1/auth/qr",
+        payload: { token: token.compact },
+      });
+      expect(login.statusCode).toBe(401);
+      expect(login.json().error.code).toBe("token_expired");
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
 });
 
 describe("fail-only rate limiter", () => {
@@ -505,6 +587,104 @@ describe("fail-only rate limiter", () => {
     now += 2_000;
     limiter.recordFailure("ip");
     expect(limiter.isLimited("ip")).toBe(false);
+  });
+
+  it("evicts expired IP buckets so the map stays bounded", () => {
+    let now = 1_000;
+    const limiter = createFailOnlyRateLimiter({
+      maxFailures: 3,
+      windowMs: 1_000,
+      now: () => now,
+    });
+    limiter.recordFailure("a");
+    limiter.recordFailure("b");
+    expect(limiter.size()).toBe(2);
+    now += 2_000;
+    expect(limiter.size()).toBe(0);
+  });
+});
+
+describe("TCS_TRUST_PROXY client IP resolution", () => {
+  async function exhaustFailures(
+    app: FastifyInstance,
+    headers: Record<string, string> | undefined,
+  ): Promise<void> {
+    for (let i = 0; i < 30; i += 1) {
+      const failed = await app.inject({
+        method: "POST",
+        url: "/api/v1/auth/qr",
+        remoteAddress: "10.0.0.1",
+        ...(headers ? { headers } : {}),
+        payload: { token: "not-a-valid-token" },
+      });
+      expect(failed.statusCode).toBe(401);
+    }
+  }
+
+  it("uses the forwarded client IP when trustProxy names the proxy", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const keys = loadQrSigningKey(paths);
+    const app = await buildApp({
+      db,
+      resolveAuth: createResolveAuth({ getDb: () => db, sessionSecret }),
+      sessionSecret,
+      qrPublicKey: keys.publicKey,
+      cookieSecure: false,
+      trustProxy: "10.0.0.1",
+    });
+    try {
+      await seedOfficialToken(db, paths);
+      await exhaustFailures(app, { "x-forwarded-for": "198.51.100.10" });
+
+      const otherClient = await app.inject({
+        method: "POST",
+        url: "/api/v1/auth/qr",
+        remoteAddress: "10.0.0.1",
+        headers: { "x-forwarded-for": "198.51.100.11" },
+        payload: { token: "still-bad" },
+      });
+      expect(otherClient.statusCode).toBe(401);
+
+      const sameClient = await app.inject({
+        method: "POST",
+        url: "/api/v1/auth/qr",
+        remoteAddress: "10.0.0.1",
+        headers: { "x-forwarded-for": "198.51.100.10" },
+        payload: { token: "still-bad" },
+      });
+      expect(sameClient.statusCode).toBe(429);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("ignores forwarded headers when trustProxy is unset", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const keys = loadQrSigningKey(paths);
+    const app = await buildApp({
+      db,
+      resolveAuth: createResolveAuth({ getDb: () => db, sessionSecret }),
+      sessionSecret,
+      qrPublicKey: keys.publicKey,
+      cookieSecure: false,
+    });
+    try {
+      await seedOfficialToken(db, paths);
+      await exhaustFailures(app, { "x-forwarded-for": "198.51.100.10" });
+
+      const spoofed = await app.inject({
+        method: "POST",
+        url: "/api/v1/auth/qr",
+        remoteAddress: "10.0.0.1",
+        headers: { "x-forwarded-for": "198.51.100.11" },
+        payload: { token: "still-bad" },
+      });
+      expect(spoofed.statusCode).toBe(429);
+    } finally {
+      await app.close();
+      db.close();
+    }
   });
 });
 

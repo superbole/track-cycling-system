@@ -31,6 +31,11 @@ export type QrLoginInput = {
   deviceLabel?: string | null;
   /** Optional meeting the client believes it is joining (when provided). */
   expectedMeetingId?: string;
+  /**
+   * Write `auth.login_failed` audit rows. Set false after the IP failure
+   * budget is exhausted so a flood cannot grow the audit table unbounded.
+   */
+  auditFailures?: boolean;
 };
 
 type TokenJoinRow = {
@@ -83,15 +88,13 @@ export async function loginWithQrToken(
   input: QrLoginInput,
   now: Date = new Date(),
 ): Promise<LoginResult> {
+  const auditFailures = input.auditFailures !== false;
   const verified = await verifyQrTokenJws(publicKey, input.token);
   if (!verified.ok) {
-    const code =
-      verified.reason === "expired"
-        ? "token_expired"
-        : verified.reason === "tampered"
-          ? "invalid_token"
-          : "invalid_token";
-    auditLoginFailure(db, { code });
+    const code = verified.reason === "expired" ? "token_expired" : "invalid_token";
+    if (auditFailures) {
+      auditLoginFailure(db, { code });
+    }
     return failure(
       401,
       code,
@@ -114,52 +117,64 @@ export async function loginWithQrToken(
     .get(claims.jti) as TokenJoinRow | undefined;
 
   if (!row) {
-    auditLoginFailure(db, { tokenId: claims.jti, meetingId: claims.mid, code: "invalid_token" });
+    if (auditFailures) {
+      auditLoginFailure(db, { tokenId: claims.jti, meetingId: claims.mid, code: "invalid_token" });
+    }
     return failure(401, "invalid_token", "Invalid or malformed token");
   }
 
   if (row.meeting_id !== claims.mid) {
-    auditLoginFailure(db, {
-      tokenId: claims.jti,
-      meetingId: row.meeting_id,
-      code: "wrong_meeting",
-    });
+    if (auditFailures) {
+      auditLoginFailure(db, {
+        tokenId: claims.jti,
+        meetingId: row.meeting_id,
+        code: "wrong_meeting",
+      });
+    }
     return failure(403, "wrong_meeting", "Token is not valid for this meeting");
   }
 
   if (input.expectedMeetingId && input.expectedMeetingId !== row.meeting_id) {
-    auditLoginFailure(db, {
-      tokenId: claims.jti,
-      meetingId: row.meeting_id,
-      code: "wrong_meeting",
-    });
+    if (auditFailures) {
+      auditLoginFailure(db, {
+        tokenId: claims.jti,
+        meetingId: row.meeting_id,
+        code: "wrong_meeting",
+      });
+    }
     return failure(403, "wrong_meeting", "Token is not valid for this meeting");
   }
 
   if (row.revoked_at) {
-    auditLoginFailure(db, {
-      tokenId: claims.jti,
-      meetingId: row.meeting_id,
-      code: "token_revoked",
-    });
+    if (auditFailures) {
+      auditLoginFailure(db, {
+        tokenId: claims.jti,
+        meetingId: row.meeting_id,
+        code: "token_revoked",
+      });
+    }
     return failure(401, "token_revoked", "Token has been revoked");
   }
 
   if (row.expires_at <= nowIso || claims.exp * 1000 <= now.getTime()) {
-    auditLoginFailure(db, {
-      tokenId: claims.jti,
-      meetingId: row.meeting_id,
-      code: "token_expired",
-    });
+    if (auditFailures) {
+      auditLoginFailure(db, {
+        tokenId: claims.jti,
+        meetingId: row.meeting_id,
+        code: "token_expired",
+      });
+    }
     return failure(401, "token_expired", "Token has expired");
   }
 
   if (row.meeting_closed_at && row.meeting_closed_at <= nowIso) {
-    auditLoginFailure(db, {
-      tokenId: claims.jti,
-      meetingId: row.meeting_id,
-      code: "token_expired",
-    });
+    if (auditFailures) {
+      auditLoginFailure(db, {
+        tokenId: claims.jti,
+        meetingId: row.meeting_id,
+        code: "token_expired",
+      });
+    }
     return failure(401, "token_expired", "Token has expired");
   }
 

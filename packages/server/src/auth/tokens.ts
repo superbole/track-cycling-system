@@ -87,15 +87,28 @@ function readTokenRow(db: SqliteDatabase, tokenId: string): TokenRow | undefined
     .get(tokenId) as TokenRow | undefined;
 }
 
+type PreparedQrIssue = {
+  tokenId: string;
+  officialId: string;
+  meetingId: string;
+  issuedAt: string;
+  expiresAt: string;
+  compact: string;
+  loginUrl: string;
+  roles: OfficialRole[];
+  name: string | null;
+  actor: AuditActor;
+};
+
 /**
- * Issue an Ed25519-signed QR token for an official (SPEC.md 5.1, 5.2).
- * Roles in the JWS are display-only; OfficialAssignment is authoritative.
+ * Load the official, sign the JWS, and build the login URL.
+ * Does not write to the database so re-issue can validate before revoke.
  */
-export async function issueQrToken(
+async function prepareQrIssue(
   db: SqliteDatabase,
   privateKey: KeyObject,
   input: IssueQrTokenInput,
-): Promise<QrTokenRecord> {
+): Promise<PreparedQrIssue> {
   const official = db
     .prepare(
       `SELECT o.id, o.meeting_id, o.person_name,
@@ -135,44 +148,110 @@ export async function issueQrToken(
   });
   const loginUrl = buildQrLoginUrl(input.publicUrl, compact);
 
-  const run = db.transaction(() => {
-    db.prepare(
-      `INSERT INTO QrToken (
-        id, official_id, meeting_id, issued_at, expires_at,
-        revoked_at, revoked_by, replaced_by, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, NULL, NULL, NULL, ?, ?)`,
-    ).run(tokenId, official.id, official.meeting_id, issuedAt, expiresAt, issuedAt, issuedAt);
-
-    writeAuditEntry(db, {
-      meetingId: official.meeting_id,
-      actor: input.actor,
-      action: "token.issue",
-      entity: "qr_token",
-      entityId: tokenId,
-      after: {
-        officialId: official.id,
-        roles,
-        expiresAt,
-        // Never store the compact token in the audit log.
-      },
-    });
-  });
-  run();
-
   return {
-    id: tokenId,
+    tokenId,
     officialId: official.id,
     meetingId: official.meeting_id,
     issuedAt,
     expiresAt,
-    revokedAt: null,
-    revokedBy: null,
-    replacedBy: null,
     compact,
     loginUrl,
     roles,
     name: official.person_name,
+    actor: input.actor,
   };
+}
+
+function persistIssuedToken(db: SqliteDatabase, prepared: PreparedQrIssue): QrTokenRecord {
+  db.prepare(
+    `INSERT INTO QrToken (
+      id, official_id, meeting_id, issued_at, expires_at,
+      revoked_at, revoked_by, replaced_by, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, NULL, NULL, NULL, ?, ?)`,
+  ).run(
+    prepared.tokenId,
+    prepared.officialId,
+    prepared.meetingId,
+    prepared.issuedAt,
+    prepared.expiresAt,
+    prepared.issuedAt,
+    prepared.issuedAt,
+  );
+
+  writeAuditEntry(db, {
+    meetingId: prepared.meetingId,
+    actor: prepared.actor,
+    action: "token.issue",
+    entity: "qr_token",
+    entityId: prepared.tokenId,
+    after: {
+      officialId: prepared.officialId,
+      roles: prepared.roles,
+      expiresAt: prepared.expiresAt,
+      // Never store the compact token in the audit log.
+    },
+  });
+
+  return {
+    id: prepared.tokenId,
+    officialId: prepared.officialId,
+    meetingId: prepared.meetingId,
+    issuedAt: prepared.issuedAt,
+    expiresAt: prepared.expiresAt,
+    revokedAt: null,
+    revokedBy: null,
+    replacedBy: null,
+    compact: prepared.compact,
+    loginUrl: prepared.loginUrl,
+    roles: prepared.roles,
+    name: prepared.name,
+  };
+}
+
+/** Apply revocation writes. Caller owns the surrounding transaction. */
+function applyRevoke(db: SqliteDatabase, input: RevokeQrTokenInput, row: TokenRow): void {
+  if (row.revoked_at) {
+    return;
+  }
+
+  const now = utcNowIso();
+  const revokedBy = input.actor.tokenId ?? input.actor.role;
+
+  db.prepare(
+    `UPDATE QrToken
+     SET revoked_at = ?, revoked_by = ?, replaced_by = COALESCE(?, replaced_by), updated_at = ?
+     WHERE id = ? AND revoked_at IS NULL`,
+  ).run(now, revokedBy, input.replacedBy ?? null, now, input.tokenId);
+
+  endSessionsForToken(db, input.tokenId, now);
+
+  writeAuditEntry(db, {
+    meetingId: row.meeting_id,
+    actor: input.actor,
+    action: "token.revoke",
+    entity: "qr_token",
+    entityId: input.tokenId,
+    before: { revokedAt: null },
+    after: {
+      revokedAt: now,
+      replacedBy: input.replacedBy ?? null,
+    },
+    reason: input.reason ?? null,
+  });
+}
+
+/**
+ * Issue an Ed25519-signed QR token for an official (SPEC.md 5.1, 5.2).
+ * Roles in the JWS are display-only; OfficialAssignment is authoritative.
+ */
+export async function issueQrToken(
+  db: SqliteDatabase,
+  privateKey: KeyObject,
+  input: IssueQrTokenInput,
+): Promise<QrTokenRecord> {
+  const prepared = await prepareQrIssue(db, privateKey, input);
+  const run = db.transaction(() => persistIssuedToken(db, prepared));
+  return run();
 }
 
 /**
@@ -187,31 +266,8 @@ export function revokeQrToken(db: SqliteDatabase, input: RevokeQrTokenInput): To
     return row;
   }
 
-  const now = utcNowIso();
-  const revokedBy = input.actor.tokenId ?? input.actor.role;
-
   const run = db.transaction(() => {
-    db.prepare(
-      `UPDATE QrToken
-       SET revoked_at = ?, revoked_by = ?, replaced_by = COALESCE(?, replaced_by), updated_at = ?
-       WHERE id = ? AND revoked_at IS NULL`,
-    ).run(now, revokedBy, input.replacedBy ?? null, now, input.tokenId);
-
-    endSessionsForToken(db, input.tokenId, now);
-
-    writeAuditEntry(db, {
-      meetingId: row.meeting_id,
-      actor: input.actor,
-      action: "token.revoke",
-      entity: "qr_token",
-      entityId: input.tokenId,
-      before: { revokedAt: null },
-      after: {
-        revokedAt: now,
-        replacedBy: input.replacedBy ?? null,
-      },
-      reason: input.reason ?? null,
-    });
+    applyRevoke(db, input, row);
   });
   run();
 
@@ -232,6 +288,17 @@ export async function reissueQrToken(
     expiresAt?: Date | string;
   },
 ): Promise<QrTokenRecord> {
+  const replacementId = randomUUID();
+  // Validate and sign before touching the current token, so a failed re-issue
+  // never leaves the official without a usable token.
+  const prepared = await prepareQrIssue(db, privateKey, {
+    officialId: input.officialId,
+    publicUrl: input.publicUrl,
+    actor: input.actor,
+    tokenId: replacementId,
+    ...(input.expiresAt !== undefined ? { expiresAt: input.expiresAt } : {}),
+  });
+
   const active = db
     .prepare(
       `SELECT id FROM QrToken
@@ -241,24 +308,26 @@ export async function reissueQrToken(
     )
     .get(input.officialId) as { id: string } | undefined;
 
-  const replacementId = randomUUID();
-  if (active) {
-    // End old sessions before the replacement can be used.
-    revokeQrToken(db, {
-      tokenId: active.id,
-      actor: input.actor,
-      reason: input.reason ?? "reissue",
-      replacedBy: replacementId,
-    });
-  }
-
-  return issueQrToken(db, privateKey, {
-    officialId: input.officialId,
-    publicUrl: input.publicUrl,
-    actor: input.actor,
-    tokenId: replacementId,
-    ...(input.expiresAt !== undefined ? { expiresAt: input.expiresAt } : {}),
+  const run = db.transaction(() => {
+    const issued = persistIssuedToken(db, prepared);
+    if (active) {
+      const row = readTokenRow(db, active.id);
+      if (row) {
+        applyRevoke(
+          db,
+          {
+            tokenId: active.id,
+            actor: input.actor,
+            reason: input.reason ?? "reissue",
+            replacedBy: issued.id,
+          },
+          row,
+        );
+      }
+    }
+    return issued;
   });
+  return run();
 }
 
 export function getQrToken(db: SqliteDatabase, tokenId: string): TokenRow | undefined {

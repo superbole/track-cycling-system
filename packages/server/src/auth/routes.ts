@@ -69,10 +69,12 @@ export async function registerAuthRoutes(
     }
 
     // Always verify first: a valid token must never be locked out by shared-IP
-    // failures from other devices (SPEC.md 5.4).
+    // failures from other devices (SPEC.md 5.4). After the IP is limited, still
+    // verify so a valid token succeeds, but skip failure audit writes.
     const result = await loginWithQrToken(options.getDb(), options.publicKey, {
       token: parsed.data.token,
       ...(parsed.data.deviceLabel !== undefined ? { deviceLabel: parsed.data.deviceLabel } : {}),
+      auditFailures: !limited,
     });
 
     if (!result.ok) {
