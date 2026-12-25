@@ -72,6 +72,68 @@ jobs:
           chmod +x scripts/docker-smoke.sh
           ./scripts/docker-smoke.sh
 
+  # Build the production image and scan with Trivy (pinned action SHA).
+  # Hard-fail threshold: fixable CRITICAL/HIGH OS packages (ignore-unfixed).
+  # Library findings are reported but non-blocking: the official node:* base
+  # image currently ships npm-CLI packages with upstream fixes that are not
+  # yet in the published image, which would permanently wedge CI. Application
+  # production dependencies stay gated by `npm audit --omit=dev` in the build
+  # job. Tighten library to exit-code 1 once the base image is clean.
+  docker-scan:
+    name: Container security scan
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build image for scan
+        run: docker build -t track-cycling-system:ci-scan .
+
+      - name: Scan image OS packages with Trivy
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: track-cycling-system:ci-scan
+          vuln-type: os
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+          scanners: vuln
+
+      - name: Report image library CVEs (non-blocking)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: track-cycling-system:ci-scan
+          vuln-type: library
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "0"
+          scanners: vuln
+
+  # Explicit secret scan of the checked-out tree (complements GitHub push
+  # protection). Trivy needs no extra license token on a public repo.
+  secret-scan:
+    name: Secret scan
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Scan filesystem for secrets with Trivy
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: secret
+          severity: CRITICAL,HIGH
+          exit-code: "1"
+          skip-dirs: node_modules,.git
+
   dependency-review:
     name: Dependency review
     if: github.event_name == 'pull_request'
