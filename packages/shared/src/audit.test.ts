@@ -40,8 +40,6 @@ describe("AuditListQuerySchema", () => {
     expect(AuditListQuerySchema.safeParse({ limit: "501" }).success).toBe(false);
     expect(AuditListQuerySchema.safeParse({ offset: "-1" }).success).toBe(false);
     expect(AuditListQuerySchema.safeParse({ from: "2026-12-25" }).success).toBe(false);
-    expect(AuditListQuerySchema.safeParse({ to: "2026-12-25T10:00:00+02:00" }).success).toBe(
-      false,
-    );
+    expect(AuditListQuerySchema.safeParse({ to: "2026-12-25T10:00:00+02:00" }).success).toBe(false);
   });
 });

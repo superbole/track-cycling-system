@@ -18,7 +18,9 @@ function sendBadRequest(reply: FastifyReply, message: string): FastifyReply {
   });
 }
 
-function formatQueryError(error: { issues: Array<{ path: PropertyKey[]; message: string }> }): string {
+function formatQueryError(error: {
+  issues: Array<{ path: PropertyKey[]; message: string }>;
+}): string {
   const first = error.issues[0];
   if (!first) {
     return "Invalid query parameters";
@@ -47,7 +49,12 @@ export async function registerAuditRoutes(
         },
       },
       preHandler: async (request, reply) => {
-        request.auth = (await resolveAuth(request)) ?? undefined;
+        const auth = await resolveAuth(request);
+        if (auth) {
+          request.auth = auth;
+        } else {
+          delete request.auth;
+        }
         await requireSystemAdmin(request, reply);
       },
     },
