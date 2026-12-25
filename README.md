@@ -75,7 +75,7 @@ TCS_DATA_DIR=./data npm run backup
 TCS_DATA_DIR=./data npm run restore -- ./data/backups/<timestamp>
 ```
 
-Restore stops a running server first, then swaps the database. Start the server again afterwards.
+If the server is running, restore leaves a request in the data directory and the server applies it, so `docker compose exec` does not stop the container. If the server is stopped, restore runs immediately.
 
 
 ### Checks

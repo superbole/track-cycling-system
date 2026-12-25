@@ -10,7 +10,6 @@ import {
 import path from "node:path";
 import { createBackup } from "./backup.js";
 import { MANIFEST_FILENAME, type BackupManifest } from "./backup.js";
-import { stopServerIfRunning } from "./lock.js";
 import type { DataPaths } from "./paths.js";
 import { DB_FILENAME, QR_SIGNING_KEY_FILENAME, SESSION_SECRET_FILENAME } from "./paths.js";
 import { openDatabase, tryOpenExistingDatabase, type SqliteDatabase } from "./open.js";
@@ -39,7 +38,6 @@ export type RestoreResult = {
   /** True when the previous database was unavailable; admin must review active tokens. */
   needsTokenReview: boolean;
   damagedDatabasePath: string | undefined;
-  serverStopped: boolean;
 };
 
 export type RestoreOptions = {
@@ -48,8 +46,6 @@ export type RestoreOptions = {
   /** Open handle to the live database. Closed by restore before the swap. */
   db?: SqliteDatabase;
   now?: Date;
-  /** Skip the lock/SIGTERM step (tests that already stopped the server). */
-  skipServerStop?: boolean;
 };
 
 function readManifest(bundlePath: string): BackupManifest {
@@ -222,9 +218,6 @@ export async function restoreFromBackup(options: RestoreOptions): Promise<Restor
   const stamp = utcTimestampForFilename(now);
   const manifest = assertBundle(bundlePath);
 
-  const serverStop = options.skipServerStop ? "not_running" : await stopServerIfRunning(paths);
-  const serverStopped = serverStop === "stopped";
-
   const stagingDir = path.join(paths.dataDir, `.restore-staging-${stamp}`);
   mkdirSync(stagingDir, { recursive: true, mode: 0o700 });
   const stagedBundle = path.join(stagingDir, "bundle");
@@ -268,11 +261,15 @@ export async function restoreFromBackup(options: RestoreOptions): Promise<Restor
 
   let preRestoreBackupPath: string | undefined;
   if (previousReadable && liveDb) {
+    const keepPaths = [bundlePath];
+    if (paths.secondaryBackupDir) {
+      keepPaths.push(path.join(paths.secondaryBackupDir, path.basename(bundlePath)));
+    }
     const pre = await createBackup({
       paths,
       db: liveDb,
       now,
-      keepPaths: [bundlePath],
+      keepPaths,
     });
     preRestoreBackupPath = pre.bundlePath;
   }
@@ -341,7 +338,6 @@ export async function restoreFromBackup(options: RestoreOptions): Promise<Restor
       activeTokens,
       needsTokenReview,
       damagedDatabasePath,
-      serverStopped,
     };
   } finally {
     restored.close();

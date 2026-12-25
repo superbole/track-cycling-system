@@ -31,7 +31,7 @@ Laptop and cloud ops outside race-day roles: first setup, admin login, demo mode
 - [ ] Set `TCS_BACKUP_DIR` to an encrypted USB drive and confirm copies arrive there. Each bundle includes the SQLite file, QR signing key and session secret (mode 600).
 - [ ] After restoring onto a spare laptop, check the list of active tokens before officials log in (printed when the previous database is missing, empty, or does not hold that meeting).
 - [ ] If the laptop was lost or stolen, restore with a new signing key and re-issue every QR code.
-- [ ] Restore with `docker compose exec tcs npm run restore -- <backup-bundle>` (or `TCS_DATA_DIR=… npm run restore -- <backup-bundle>`). Restore stops the running server, then swaps the database. Revocations from the database being replaced are carried over so revoked tokens stay revoked. Restart the server afterwards.
+- [ ] Restore with `docker compose exec tcs npm run restore -- <backup-bundle>` (or `TCS_DATA_DIR=… npm run restore -- <backup-bundle>`). If the server is running it applies the restore itself. Revocations from the database being replaced are carried over so revoked tokens stay revoked.
 - [ ] Test restore before the dry run.
 
 ### Local HTTPS (race laptop)

@@ -1,16 +1,28 @@
 import { buildApp, defaultWebDistPath } from "./app.js";
 import {
   acquireServerLock,
+  applyPendingRestore,
+  applyRestoreRequestIfPresent,
   initDatabase,
-  releaseServerLock,
+  readRestoreRequest,
+  resolveDataPaths,
   startMeetingBackupScheduler,
   type ActiveMeetingBackupScheduler,
+  type HeldServerLock,
   type SqliteDatabase,
 } from "./db/index.js";
 
 const port = Number(process.env.PORT ?? 8080);
 const host = process.env.HOST ?? "0.0.0.0";
 const webDistPath = process.env.TCS_WEB_DIST ?? defaultWebDistPath();
+
+const bootPaths = resolveDataPaths();
+const pending = await applyPendingRestore(bootPaths);
+if (pending?.status === "ok") {
+  console.log(`Applied pending restore from ${pending.result.bundlePath}`);
+} else if (pending?.status === "error") {
+  console.error(`Pending restore failed: ${pending.message}`);
+}
 
 const { db, paths, migrateResult, secondaryBackupWarning } = await initDatabase();
 
@@ -28,18 +40,16 @@ if (secondaryBackupWarning) {
   console.warn(secondaryBackupWarning);
 }
 
-acquireServerLock(paths);
+const serverLock: HeldServerLock = acquireServerLock(paths);
 
 const app = await buildApp({ webDistPath });
 
 let backupScheduler: ActiveMeetingBackupScheduler | undefined;
 let database: SqliteDatabase | undefined = db;
+let restoreWatch: NodeJS.Timeout | undefined;
+let restoring = false;
 
-try {
-  await app.listen({ port, host });
-  console.log(`Listening on http://${host}:${port}`);
-  console.log(`Data directory: ${paths.dataDir}`);
-
+function startBackupScheduler(): void {
   backupScheduler = startMeetingBackupScheduler({
     paths,
     getDb: () => {
@@ -58,19 +68,59 @@ try {
       console.error("Automatic backup failed", error);
     },
   });
+}
+
+async function applyLiveRestoreRequest(): Promise<void> {
+  if (restoring || !readRestoreRequest(paths)) {
+    return;
+  }
+  restoring = true;
+  try {
+    backupScheduler?.stop();
+    backupScheduler = undefined;
+    database?.close();
+    database = undefined;
+
+    const outcome = await applyRestoreRequestIfPresent(paths);
+    const reopened = await initDatabase({ paths });
+    database = reopened.db;
+    startBackupScheduler();
+
+    if (outcome?.status === "ok") {
+      console.log(`Restore applied from ${outcome.result.bundlePath}`);
+    } else if (outcome?.status === "error") {
+      console.error(`Restore failed: ${outcome.message}`);
+    }
+  } finally {
+    restoring = false;
+  }
+}
+
+try {
+  await app.listen({ port, host });
+  console.log(`Listening on http://${host}:${port}`);
+  console.log(`Data directory: ${paths.dataDir}`);
+  startBackupScheduler();
+  restoreWatch = setInterval(() => {
+    void applyLiveRestoreRequest();
+  }, 200);
+  restoreWatch.unref?.();
 } catch (error) {
   console.error(error);
-  releaseServerLock(paths);
+  serverLock.release();
   database?.close();
   process.exit(1);
 }
 
 async function shutdown(): Promise<void> {
+  if (restoreWatch) {
+    clearInterval(restoreWatch);
+  }
   backupScheduler?.stop();
   await app.close();
   database?.close();
   database = undefined;
-  releaseServerLock(paths);
+  serverLock.release();
 }
 
 process.on("SIGINT", () => {

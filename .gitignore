@@ -9,7 +9,9 @@ coverage/
 *.tsbuildinfo
 .vite/
 dev-dist/
-/data/
+data/
 *.sqlite
 *.sqlite-wal
 *.sqlite-shm
+session_secret
+qr_signing_key

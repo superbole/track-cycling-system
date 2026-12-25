@@ -128,6 +128,7 @@ function copyToSecondary(
   bundlePath: string,
   paths: DataPaths,
   retain: number,
+  keepPaths: string[],
 ): { secondaryPath?: string; warning?: string } {
   const secondaryBackupDir = paths.secondaryBackupDir;
   if (!secondaryBackupDir) {
@@ -148,7 +149,7 @@ function copyToSecondary(
     const destination = path.join(secondaryBackupDir, path.basename(bundlePath));
     cpSync(bundlePath, destination, { recursive: true });
     hardenBundlePermissions(destination);
-    pruneBackups(secondaryBackupDir, retain);
+    pruneBackups(secondaryBackupDir, retain, keepPaths);
 
     if (sameDisk) {
       return {
@@ -214,7 +215,7 @@ export async function createBackup(options: CreateBackupOptions): Promise<Backup
   let secondaryWarning: string | undefined;
 
   if (paths.secondaryBackupDir) {
-    const secondary = copyToSecondary(bundlePath, paths, retain);
+    const secondary = copyToSecondary(bundlePath, paths, retain, options.keepPaths ?? []);
     secondaryPath = secondary.secondaryPath;
     secondaryWarning = secondary.warning;
   } else if (paths.mode === "local") {

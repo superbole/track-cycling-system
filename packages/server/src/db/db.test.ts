@@ -22,9 +22,13 @@ import {
   openDatabase,
   readForeignKeys,
   readJournalMode,
+  acquireServerLock,
+  applyPendingRestore,
+  applyRestoreRequestIfPresent,
   resolveDataPaths,
   restoreFromBackup,
-  serverLockPath,
+  requestOrRestore,
+  writeRestoreRequest,
   writeSecretFile,
   type DataPaths,
   type SqliteDatabase,
@@ -534,7 +538,7 @@ describe("backup and restore", () => {
     }
   });
 
-  it("stops a running server lock holder before swapping the database", async () => {
+  it("does not signal an unrelated process from a leftover PID lock file", async () => {
     const root = makeTempDir();
     const paths = makePaths(root);
     const { db } = await initDatabase({ paths });
@@ -542,79 +546,117 @@ describe("backup and restore", () => {
     const bundle = await createBackup({ paths, db });
     db.close();
 
-    const lockPath = serverLockPath(paths);
-    const child = spawn(
-      process.execPath,
-      [
-        "--input-type=module",
-        "-e",
-        `
-        import { writeFileSync } from "node:fs";
-        import Database from "better-sqlite3";
-        writeFileSync(${JSON.stringify(lockPath)}, String(process.pid) + "\\n");
-        const db = new Database(${JSON.stringify(paths.dbPath)});
-        db.pragma("journal_mode = WAL");
-        process.stdout.write("ready\\n");
-        setInterval(() => {
-          try {
-            db.prepare("UPDATE Meeting SET name = name").run();
-          } catch {}
-        }, 20);
-        process.on("SIGTERM", () => {
-          db.close();
-          process.exit(0);
-        });
-        `,
-      ],
-      {
-        cwd: path.resolve(import.meta.dirname, "../.."),
-        stdio: ["ignore", "pipe", "pipe"],
-      },
-    );
-
-    await new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error("child did not become ready")), 5000);
-      child.stdout?.on("data", (chunk: Buffer) => {
-        if (chunk.toString().includes("ready")) {
-          clearTimeout(timer);
-          resolve();
-        }
-      });
-      child.on("error", reject);
-      child.on("exit", (code) => {
-        clearTimeout(timer);
-        reject(new Error(`child exited early: ${code}`));
-      });
+    const outsider = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], {
+      stdio: "ignore",
     });
+    writeFileSync(path.join(root, "tcs.server.lock"), `${outsider.pid}\n`);
 
-    const result = await restoreFromBackup({
-      paths,
-      bundlePath: bundle.bundlePath,
-    });
-
-    if (child.exitCode === null && child.signalCode === null) {
-      await new Promise<void>((resolve) => {
-        child.on("exit", () => resolve());
-      });
+    try {
+      const outcome = await requestOrRestore(paths, bundle.bundlePath);
+      expect(outcome.status).toBe("ok");
+      expect(outsider.exitCode).toBeNull();
+      expect(outsider.killed).toBe(false);
+    } finally {
+      outsider.kill("SIGTERM");
     }
+  });
 
-    expect(result.serverStopped).toBe(true);
-    expect(child.exitCode === 0 || child.signalCode === "SIGTERM").toBe(true);
+  it("asks the running server to apply restore instead of stopping it", async () => {
+    const root = makeTempDir();
+    const paths = makePaths(root);
+    const { db } = await initDatabase({ paths });
+    seedMeetingGraph(db);
+    db.prepare(`UPDATE Meeting SET name = ?`).run("Before backup");
+    const bundle = await createBackup({ paths, db });
+    db.prepare(`UPDATE Meeting SET name = ?`).run("After backup");
+    db.close();
+
+    const lock = acquireServerLock(paths);
+    try {
+      const restorePromise = requestOrRestore(paths, bundle.bundlePath, 5_000);
+      const started = Date.now();
+      while (Date.now() - started < 2_000) {
+        const outcome = await applyRestoreRequestIfPresent(paths);
+        if (outcome) {
+          break;
+        }
+        await new Promise((resolve) => {
+          setTimeout(resolve, 20);
+        });
+      }
+      const outcome = await restorePromise;
+      expect(outcome.status).toBe("ok");
+      if (outcome.status === "ok") {
+        expect(outcome.handledBy).toBe("server");
+      }
+
+      const restored = openDatabase(paths.dbPath);
+      try {
+        const row = restored.prepare(`SELECT name FROM Meeting LIMIT 1`).get() as { name: string };
+        expect(row.name).toBe("Before backup");
+      } finally {
+        restored.close();
+      }
+    } finally {
+      lock.release();
+    }
+  });
+
+  it("applies a leftover restore request on the next start", async () => {
+    const root = makeTempDir();
+    const paths = makePaths(root);
+    const { db } = await initDatabase({ paths });
+    seedMeetingGraph(db);
+    db.prepare(`UPDATE Meeting SET name = ?`).run("Snapshot");
+    const bundle = await createBackup({ paths, db });
+    db.prepare(`UPDATE Meeting SET name = ?`).run("Later");
+    db.close();
+
+    writeRestoreRequest(paths, bundle.bundlePath);
+    const pending = await applyPendingRestore(paths);
+    expect(pending?.status).toBe("ok");
 
     const restored = openDatabase(paths.dbPath);
     try {
-      restored.prepare(`UPDATE Meeting SET name = ? WHERE id IS NOT NULL`).run("After restore");
+      const row = restored.prepare(`SELECT name FROM Meeting LIMIT 1`).get() as { name: string };
+      expect(row.name).toBe("Snapshot");
     } finally {
       restored.close();
     }
+  });
 
-    const reopened = openDatabase(paths.dbPath);
-    try {
-      const row = reopened.prepare(`SELECT name FROM Meeting LIMIT 1`).get() as { name: string };
-      expect(row.name).toBe("After restore");
-    } finally {
-      reopened.close();
-    }
+  it("keeps a USB bundle when restoring the oldest copy from TCS_BACKUP_DIR", async () => {
+    const root = makeTempDir();
+    const secondary = makeTempDir();
+    const paths = makePaths(root, secondary);
+    const { db } = await initDatabase({ paths });
+    seedMeetingGraph(db);
+
+    const oldest = await createBackup({
+      paths,
+      db,
+      retain: 2,
+      now: new Date("2026-12-25T01:00:00.000Z"),
+    });
+    await createBackup({
+      paths,
+      db,
+      retain: 2,
+      now: new Date("2026-12-25T02:00:00.000Z"),
+    });
+    db.close();
+
+    expect(oldest.secondaryPath).toBeDefined();
+    const usbBundle = oldest.secondaryPath!;
+    expect(existsSync(usbBundle)).toBe(true);
+
+    await restoreFromBackup({
+      paths,
+      bundlePath: usbBundle,
+      now: new Date("2026-12-25T03:00:00.000Z"),
+    });
+
+    expect(existsSync(usbBundle)).toBe(true);
   });
 
   it("uses TCS_SESSION_SECRET when set", async () => {

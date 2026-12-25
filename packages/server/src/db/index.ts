@@ -11,12 +11,21 @@ export {
 export { initDatabase, migrateWithPreBackup, type InitDatabaseResult } from "./init.js";
 export {
   acquireServerLock,
-  readServerLockPid,
-  releaseServerLock,
+  isServerLockHeld,
   SERVER_LOCK_FILENAME,
   serverLockPath,
-  stopServerIfRunning,
+  type HeldServerLock,
 } from "./lock.js";
+export {
+  applyPendingRestore,
+  applyRestoreRequestIfPresent,
+  readRestoreOutcome,
+  readRestoreRequest,
+  requestOrRestore,
+  RESTORE_REQUEST_FILENAME,
+  writeRestoreRequest,
+  type RestoreOutcome,
+} from "./restore-request.js";
 export {
   defaultMigrationsDir,
   listPendingMigrations,
