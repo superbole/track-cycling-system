@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { OFFICIAL_ROLES, type ActorRole } from "@tcs/shared";
+import { OFFICIAL_ROLES, type OfficialRole } from "@tcs/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import type { FastifyInstance } from "fastify";
 import { buildApp } from "../app.js";
@@ -25,13 +25,20 @@ async function openTestDb(): Promise<SqliteDatabase> {
   return db;
 }
 
-function authFor(role: ActorRole): RequestAuth {
+function adminAuth(): RequestAuth {
   return {
+    kind: "system_admin",
     sessionId: "77777777-7777-4777-8777-777777777777",
-    roles: [role],
-    tokenId: role === "system_admin" ? null : "33333333-3333-4333-8333-333333333333",
-    name: role === "system_admin" ? null : "Synthetic Official",
-    meetingId: role === "system_admin" ? null : "11111111-1111-4111-8111-111111111111",
+  };
+}
+
+function officialAuth(role: OfficialRole): RequestAuth {
+  return {
+    kind: "official",
+    sessionId: `sess-${role}`,
+    officialId: "22222222-2222-4222-8222-222222222222",
+    meetingId: "11111111-1111-4111-8111-111111111111",
+    tokenId: "33333333-3333-4333-8333-333333333333",
   };
 }
 
@@ -173,7 +180,7 @@ describe("GET /api/v1/admin/audit", () => {
     const db = await openTestDb();
     try {
       for (const role of OFFICIAL_ROLES) {
-        const app = await buildWithAuth(db, () => authFor(role));
+        const app = await buildWithAuth(db, () => officialAuth(role));
         try {
           const response = await app.inject({ method: "GET", url: "/api/v1/admin/audit" });
           expect(response.statusCode).toBe(403);
@@ -214,7 +221,7 @@ describe("GET /api/v1/admin/audit", () => {
       reason: "Timing dispute",
     });
 
-    const app = await buildWithAuth(db, () => authFor("system_admin"));
+    const app = await buildWithAuth(db, () => adminAuth());
     try {
       const all = await app.inject({ method: "GET", url: "/api/v1/admin/audit" });
       expect(all.statusCode).toBe(200);
@@ -239,9 +246,68 @@ describe("GET /api/v1/admin/audit", () => {
     }
   });
 
+  it("returns 400 for malformed limit, offset, from and to", async () => {
+    const db = await openTestDb();
+    const app = await buildWithAuth(db, () => adminAuth());
+    try {
+      const cases = [
+        "/api/v1/admin/audit?limit=abc",
+        "/api/v1/admin/audit?limit=0",
+        "/api/v1/admin/audit?limit=501",
+        "/api/v1/admin/audit?offset=-1",
+        "/api/v1/admin/audit?offset=nope",
+        "/api/v1/admin/audit?from=2026-12-25",
+        "/api/v1/admin/audit?to=2026-12-25T10:00:00+02:00",
+        "/api/v1/admin/audit?from=not-a-date",
+      ];
+
+      for (const url of cases) {
+        const response = await app.inject({ method: "GET", url });
+        expect(response.statusCode, url).toBe(400);
+        expect(response.json().error.code, url).toBe("bad_request");
+      }
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("accepts UTC ISO from/to bounds", async () => {
+    const db = await openTestDb();
+    writeAuditEntry(db, {
+      at: "2026-12-25T09:00:00.000Z",
+      actor: { role: "system_admin" },
+      action: "meeting.create",
+      entity: "meeting",
+      entityId: "meeting-1",
+    });
+    writeAuditEntry(db, {
+      at: "2026-12-25T11:00:00.000Z",
+      actor: { role: "system_admin" },
+      action: "token.revoke",
+      entity: "qr_token",
+      entityId: "token-1",
+    });
+
+    const app = await buildWithAuth(db, () => adminAuth());
+    try {
+      const response = await app.inject({
+        method: "GET",
+        url: "/api/v1/admin/audit?from=2026-12-25T10:00:00.000Z&to=2026-12-25T12:00:00.000Z",
+      });
+      expect(response.statusCode).toBe(200);
+      const body = response.json();
+      expect(body.total).toBe(1);
+      expect(body.entries[0]?.action).toBe("token.revoke");
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
   it("rate-limits the System Admin audit endpoint", async () => {
     const db = await openTestDb();
-    const app = await buildWithAuth(db, () => authFor("system_admin"));
+    const app = await buildWithAuth(db, () => adminAuth());
     try {
       let limited = false;
       for (let i = 0; i < 121; i += 1) {

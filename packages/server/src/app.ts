@@ -7,6 +7,7 @@ import Fastify, { type FastifyInstance } from "fastify";
 import { registerAuditRoutes } from "./audit/index.js";
 import type { ResolveAuth } from "./auth/index.js";
 import type { SqliteDatabase } from "./db/open.js";
+import { registerSecurityHeaders } from "./security-headers.js";
 
 export type BuildAppOptions = {
   /** Absolute path to the built PWA (`packages/web/dist`). */
@@ -48,7 +49,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     logger: false,
   });
 
-  app.decorateRequest("auth", null);
+  registerSecurityHeaders(app);
 
   app.get("/api/v1/health", async () => {
     const payload = HealthResponseSchema.parse({
@@ -60,13 +61,16 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   });
 
   if (options.db) {
+    const db = options.db;
     // Per-route only: SPEC.md 5.4 / 8.1 rate-limit login, not shared-venue IP traffic.
+    // TODO(#5, #6): once authenticated sessions exist, key this limiter on session ID
+    // (falling back to IP) so shared venue Wi-Fi cannot 429 the System Admin.
     await app.register(rateLimit, {
       global: false,
       max: 120,
       timeWindow: "1 minute",
     });
-    await registerAuditRoutes(app, { db: options.db, resolveAuth });
+    await registerAuditRoutes(app, { db, resolveAuth });
   }
 
   const webDistPath = options.webDistPath;

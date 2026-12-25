@@ -1,5 +1,5 @@
-import { AuditListResponseSchema } from "@tcs/shared";
-import type { FastifyInstance } from "fastify";
+import { AuditListQuerySchema, AuditListResponseSchema } from "@tcs/shared";
+import type { FastifyInstance, FastifyReply } from "fastify";
 import { requireSystemAdmin, type ResolveAuth } from "../auth/index.js";
 import type { SqliteDatabase } from "../db/open.js";
 import { listAuditEntries } from "./list.js";
@@ -9,25 +9,22 @@ export type RegisterAuditRoutesOptions = {
   resolveAuth: ResolveAuth;
 };
 
-function readOptionalString(value: unknown): string | undefined {
-  if (typeof value !== "string") {
-    return undefined;
-  }
-  const trimmed = value.trim();
-  return trimmed === "" ? undefined : trimmed;
+function sendBadRequest(reply: FastifyReply, message: string): FastifyReply {
+  return reply.status(400).send({
+    error: {
+      code: "bad_request",
+      message,
+    },
+  });
 }
 
-function readOptionalInt(value: unknown): number | undefined {
-  if (typeof value === "number" && Number.isFinite(value)) {
-    return value;
+function formatQueryError(error: { issues: Array<{ path: PropertyKey[]; message: string }> }): string {
+  const first = error.issues[0];
+  if (!first) {
+    return "Invalid query parameters";
   }
-  if (typeof value === "string" && value.trim() !== "") {
-    const parsed = Number(value);
-    if (Number.isFinite(parsed)) {
-      return parsed;
-    }
-  }
-  return undefined;
+  const path = first.path.map(String).join(".") || "query";
+  return `${path}: ${first.message}`;
 }
 
 /** GET /api/v1/admin/audit — System Admin only (SPEC.md 6.2, 8.3). */
@@ -41,40 +38,39 @@ export async function registerAuditRoutes(
     "/api/v1/admin/audit",
     {
       config: {
+        // TODO(#5, #6): once authenticated sessions exist, key this limiter on
+        // session ID (falling back to IP) so shared venue Wi-Fi cannot 429 the
+        // System Admin out of the audit view.
         rateLimit: {
           max: 120,
           timeWindow: "1 minute",
         },
       },
       preHandler: async (request, reply) => {
-        request.auth = await resolveAuth(request);
+        request.auth = (await resolveAuth(request)) ?? undefined;
         await requireSystemAdmin(request, reply);
       },
     },
-    async (request) => {
-      const query = request.query as Record<string, unknown>;
+    async (request, reply) => {
+      const parsed = AuditListQuerySchema.safeParse(request.query);
+      if (!parsed.success) {
+        return sendBadRequest(reply, formatQueryError(parsed.error));
+      }
+
+      const query = parsed.data;
       const filter: Parameters<typeof listAuditEntries>[1] = {};
 
-      const meetingId = readOptionalString(query.meeting_id);
-      if (meetingId !== undefined) filter.meetingId = meetingId;
-      const raceId = readOptionalString(query.race_id);
-      if (raceId !== undefined) filter.raceId = raceId;
-      const action = readOptionalString(query.action);
-      if (action !== undefined) filter.action = action;
-      const entity = readOptionalString(query.entity);
-      if (entity !== undefined) filter.entity = entity;
-      const entityId = readOptionalString(query.entity_id);
-      if (entityId !== undefined) filter.entityId = entityId;
-      const actorRole = readOptionalString(query.actor_role);
-      if (actorRole !== undefined) filter.actorRole = actorRole;
-      const from = readOptionalString(query.from);
-      if (from !== undefined) filter.from = from;
-      const to = readOptionalString(query.to);
-      if (to !== undefined) filter.to = to;
-      const limit = readOptionalInt(query.limit);
-      if (limit !== undefined) filter.limit = limit;
-      const offset = readOptionalInt(query.offset);
-      if (offset !== undefined) filter.offset = offset;
+      if (query.meeting_id !== undefined) filter.meetingId = query.meeting_id;
+      if (query.race_id !== undefined) filter.raceId = query.race_id;
+      if (query.action !== undefined) filter.action = query.action;
+      if (query.entity !== undefined) filter.entity = query.entity;
+      if (query.entity_id !== undefined) filter.entityId = query.entity_id;
+      if (query.actor_role !== undefined) filter.actorRole = query.actor_role;
+      // from/to are UTC ISO-8601 and compared as strings against AuditLog.at (UTC).
+      if (query.from !== undefined) filter.from = query.from;
+      if (query.to !== undefined) filter.to = query.to;
+      if (query.limit !== undefined) filter.limit = query.limit;
+      if (query.offset !== undefined) filter.offset = query.offset;
 
       return AuditListResponseSchema.parse(listAuditEntries(db, filter));
     },

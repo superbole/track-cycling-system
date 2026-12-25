@@ -1,21 +1,12 @@
-import type { ActorRole } from "@tcs/shared";
 import type { FastifyRequest } from "fastify";
+import type { RequestAuth } from "../rbac/types.js";
 
-/** Authenticated caller resolved for a request (filled in by #5 / #6). */
-export type RequestAuth = {
-  sessionId: string;
-  roles: readonly ActorRole[];
-  tokenId?: string | null;
-  name?: string | null;
-  meetingId?: string | null;
-};
+export type { RequestAuth } from "../rbac/types.js";
 
+/**
+ * Resolve the caller for a request.
+ * Returns null/undefined when unauthenticated until #5 / #6 wire sessions.
+ */
 export type ResolveAuth = (
   request: FastifyRequest,
-) => RequestAuth | null | Promise<RequestAuth | null>;
-
-declare module "fastify" {
-  interface FastifyRequest {
-    auth: RequestAuth | null;
-  }
-}
+) => RequestAuth | null | undefined | Promise<RequestAuth | null | undefined>;

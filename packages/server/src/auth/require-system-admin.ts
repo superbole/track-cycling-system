@@ -1,5 +1,5 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
-import type { RequestAuth } from "./types.js";
+import type { RequestAuth } from "../rbac/types.js";
 
 const UNAUTHORIZED = {
   error: {
@@ -16,7 +16,7 @@ const FORBIDDEN = {
 } as const;
 
 export function isSystemAdmin(auth: RequestAuth | null | undefined): boolean {
-  return Boolean(auth?.roles.includes("system_admin"));
+  return auth?.kind === "system_admin";
 }
 
 /** Reject unauthenticated (401) and non–System Admin (403) callers. */
