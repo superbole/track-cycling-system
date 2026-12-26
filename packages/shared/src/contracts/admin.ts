@@ -2,6 +2,15 @@ import { z } from "zod";
 import { OFFICIAL_ROLES } from "../permissions.js";
 import { UuidSchema } from "./common.js";
 
+/** Track lengths allowed on Meeting.track_length_m (SPEC.md 3.2). */
+export const ALLOWED_TRACK_LENGTHS_M = [250, 333.33, 457] as const;
+
+export const TrackLengthMSchema = z
+  .number()
+  .refine((value) => ALLOWED_TRACK_LENGTHS_M.some((allowed) => Math.abs(value - allowed) < 0.001), {
+    message: "Must be 250, 333.33 or 457",
+  });
+
 const OfficialRoleSchema = z.enum(OFFICIAL_ROLES);
 
 /** Path params for `/api/v1/meetings/:meetingId/...` routes. */
@@ -17,7 +26,7 @@ export const CreateMeetingInputSchema = z.object({
   startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Must be a YYYY-MM-DD date"),
   endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Must be a YYYY-MM-DD date"),
   venue: z.string().min(1).max(200),
-  trackLengthM: z.number().positive().max(1000),
+  trackLengthM: TrackLengthMSchema,
   level: z.enum(["national", "provincial"]),
   province: z.string().min(1).max(100).nullable().optional(),
 });

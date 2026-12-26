@@ -34,6 +34,7 @@ Not allowed:
 ## V1 workflows
 
 - [ ] Review entries, statuses, sprints, lap events, final-lap order, results and category split.
+- PC may add or correct entries (override). CSA ID stays off public screens.
 - [ ] Confirm or clear pending record flags on 1500m.
 - [ ] Sign off provisional → official.
 - [ ] Reopen official → corrected when a fix is needed; sign off again after correction.

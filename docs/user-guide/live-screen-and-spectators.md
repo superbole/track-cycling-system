@@ -31,6 +31,7 @@ Not allowed:
 
 - State banner: **PROVISIONAL** (amber), **OFFICIAL** (green), **CORRECTED**, or **CANCELLED** with reason.
 - Race number, full name, category and province/club, including youth. **Never CSA ID.**
+- Entry and rider reads for a live-screen session omit CSA ID.
 - Points Race: running table (position, race number, name, category, province/club, points, last sprint).
 - Scratch / 1500m: order with winner's time.
 - 1500m record banner when a time matches or beats a record, marked awaiting sign-off until confirmed.

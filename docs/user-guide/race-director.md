@@ -32,6 +32,8 @@ Not allowed:
 
 ## V1 workflows
 
+- [ ] Help edit meeting details (name, dates, venue, track length, level) before publication.
+- [ ] View entries and categories. Day-entry writes stay with the Race Secretary and PC.
 - [ ] Help build programme, schedule and distances before publication.
 - [ ] Import entries or records when helping setup (with Race Secretary / PC as needed).
 - [ ] Manage officials list and QR generation during setup.

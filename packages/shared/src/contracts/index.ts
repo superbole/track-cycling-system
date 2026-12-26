@@ -38,6 +38,7 @@ export {
 
 export {
   AdminSetupStatusSchema,
+  ALLOWED_TRACK_LENGTHS_M,
   CreateMeetingInputSchema,
   CreateMeetingOfficialBodySchema,
   CreateOfficialInputSchema,
@@ -47,6 +48,7 @@ export {
   MeetingResponseSchema,
   MeetingsListResponseSchema,
   OfficialResponseSchema,
+  TrackLengthMSchema,
   type AdminSetupStatus,
   type CreateMeetingInput,
   type CreateMeetingOfficialBody,
@@ -58,6 +60,50 @@ export {
   type MeetingsListResponse,
   type OfficialResponse,
 } from "./admin.js";
+
+export {
+  CANONICAL_CATEGORIES,
+  CategoriesListResponseSchema,
+  CategoryGenderSchema,
+  CategoryIdSchema,
+  CategoryResponseSchema,
+  isU23CategoryId,
+  type CanonicalCategory,
+  type CategoriesListResponse,
+  type CategoryGender,
+  type CategoryId,
+  type CategoryResponse,
+} from "./categories.js";
+
+export {
+  CreateEntryInputSchema,
+  CsaIdSchema,
+  DisciplineSchema,
+  EntriesListResponseSchema,
+  EntryOfficialResponseSchema,
+  EntryPublicResponseSchema,
+  EventsSchema,
+  MeetingEntryParamsSchema,
+  MeetingRiderParamsSchema,
+  RaceNumberSchema,
+  RiderOfficialResponseSchema,
+  RiderPublicResponseSchema,
+  RidersListResponseSchema,
+  UpdateEntryInputSchema,
+  UpdateRiderInputSchema,
+  type CreateEntryInput,
+  type EntriesListResponse,
+  type EntryDiscipline,
+  type EntryOfficialResponse,
+  type EntryPublicResponse,
+  type MeetingEntryParams,
+  type MeetingRiderParams,
+  type RiderOfficialResponse,
+  type RiderPublicResponse,
+  type RidersListResponse,
+  type UpdateEntryInput,
+  type UpdateRiderInput,
+} from "./entries.js";
 
 export {
   AuditEntrySchema,
