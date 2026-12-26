@@ -9,7 +9,7 @@ Where the repo has GitHub Issues, `tools/sync_backlog.py` mirrors this file to t
 file is the writer and Issues is the copy that survives a lost machine.
 
 ## B1. Scaffold TypeScript monorepo (server + PWA)
-`Sonnet` · effort `medium` · `HITL/Auto` · added `2026-12-24` · issue `#1` · closed `2026-12-24`
+`Composer 2.5` · effort `medium` · `HITL/Auto` · added `2026-12-24` · issue `#1` · closed `2026-12-24`
 **Target milestone:** V0.1 - Scaffolding & Auth (milestones not yet created on GitHub; tracked with the `milestone:V0.1` label for now)
 
 #### Goal
@@ -23,7 +23,7 @@ Create the project skeleton: Node.js 22 + TypeScript, Fastify API, React + Vite 
 - [ ] README quickstart updated with the real commands
 
 ## B2. Add single Docker image and docker compose setup
-`Sonnet` · effort `medium` · `AFK/Auto` · added `2026-12-24` · issue `#2` · closed `2026-12-25`
+`Composer 2.5` · effort `medium` · `AFK/Auto` · added `2026-12-24` · issue `#2` · closed `2026-12-25`
 **Target milestone:** V0.1 - Scaffolding & Auth (milestones not yet created on GitHub; tracked with the `milestone:V0.1` label for now)
 
 #### Goal
@@ -37,7 +37,7 @@ Package the app as one container that runs the same on a cloud server and a loca
 - [ ] Data survives container restart and image upgrade
 
 ## B3. Set up SQLite with WAL mode, migrations and automatic backups
-`Opus` · effort `high` · `HITL/Auto` · added `2026-12-24` · issue `#3` · closed `2026-12-25`
+`Grok 4.7` · effort `high` · `HITL/Auto` · added `2026-12-24` · issue `#3` · closed `2026-12-25`
 **Target milestone:** V0.1 - Scaffolding & Auth
 
 #### Goal
@@ -53,7 +53,7 @@ Create the database layer and the tables that V0.1 needs. Later issues add their
 - [ ] Backup and restore commands work and are tested, following SPEC.md 2.4: second location, keys included, revoked tokens stay revoked
 
 ## B4. Implement CI workflow for pull requests
-`Sonnet` · effort `medium` · `HITL/Auto` · added `2026-12-24` · issue `#4` · closed `2026-12-25`
+`Composer 2.5` · effort `medium` · `HITL/Auto` · added `2026-12-24` · issue `#4` · closed `2026-12-25`
 **Target milestone:** V0.1 - Scaffolding & Auth (milestones not yet created on GitHub; tracked with the `milestone:V0.1` label for now)
 
 #### Goal
@@ -69,7 +69,7 @@ Run lint, type check, tests, build and security scans on every pull request, fol
 - [ ] No ESP32 firmware or timing simulator jobs
 
 ## B5. Implement signed QR token login for officials
-`Opus` · effort `high` · `AFK/Auto` · added `2026-12-24` · issue `#5` · closed `2026-12-25`
+`Grok 4.7` · effort `high` · `AFK/Auto` · added `2026-12-24` · issue `#5` · closed `2026-12-25`
 **Target milestone:** V0.1 - Scaffolding & Auth
 
 #### Goal
@@ -92,7 +92,7 @@ Officials log in by scanning a signed QR token bound to their role and meeting; 
 - [ ] QR encodes the token in the URL fragment
 
 ## B6. Add System Admin login and admin-only demo mode
-`Opus` · effort `high` · `AFK/Auto` · added `2026-12-24` · issue `#6` · closed `2026-12-25`
+`Grok 4.7` · effort `high` · `AFK/Auto` · added `2026-12-24` · issue `#6` · closed `2026-12-25`
 **Target milestone:** V0.1 - Scaffolding & Auth
 
 #### Goal
@@ -110,7 +110,7 @@ System Admin signs in with the env-var password; demo mode lets an admin open ea
 - [ ] Demo role switches are audited
 
 ## B7. Add server-side role permission checks (RBAC)
-`Opus` · effort `high` · `AFK/Auto` · added `2026-12-24` · issue `#7` · closed `2026-12-25`
+`Grok 4.7` · effort `high` · `AFK/Auto` · added `2026-12-24` · issue `#7` · closed `2026-12-25`
 **Target milestone:** V0.1 - Scaffolding & Auth
 
 #### Goal
@@ -128,7 +128,7 @@ Enforce the 24 Dec role permission matrix on every write, deny by default, with 
 - [ ] Checks use the official's current roles from the database, never the roles in the token
 
 ## B8. Add append-only audit log with System Admin view
-`Sonnet` · effort `medium` · `AFK/Auto` · added `2026-12-24` · issue `#8` · closed `2026-12-25`
+`Composer 2.5` · effort `medium` · `AFK/Auto` · added `2026-12-24` · issue `#8` · closed `2026-12-25`
 **Target milestone:** V0.1 - Scaffolding & Auth
 
 #### Goal
@@ -142,7 +142,7 @@ Record who changed what and when, viewable only by System Admin.
 - [ ] Audit API returns 403 for every role except System Admin
 
 ## B9. Add meeting, category and rider data model with seed categories
-`Sonnet` · effort `medium` · `AFK/Auto` · added `2026-12-24` · issue `#9`
+`Composer 2.5` · effort `medium` · `AFK/Auto` · added `2026-12-24` · issue `#9`
 **Target milestone:** V0.2 - Entries, Records & Start Lists (milestones not yet created on GitHub; tracked with the `milestone:V0.2` label for now)
 
 #### Goal
@@ -158,7 +158,7 @@ Implement meetings (track length, level), canonical categories including U23 as 
 - [ ] API to edit meetings, and to create and edit entries
 
 ## B10. Implement entries CSV import with downloadable sample
-`Sonnet` · effort `medium` · `AFK/Auto` · added `2026-12-24` · issue `#10`
+`Composer 2.5` · effort `medium` · `AFK/Auto` · added `2026-12-24` · issue `#10`
 **Target milestone:** V0.2 - Entries, Records & Start Lists (milestones not yet created on GitHub; tracked with the `milestone:V0.2` label for now)
 
 #### Goal
@@ -174,7 +174,7 @@ Race Secretary and Race Director (PC override) import entries from the standard 
 - [ ] Import is audited
 
 ## B11. Add add/edit rider form for day entries and corrections
-`Sonnet` · effort `medium` · `AFK/Auto` · added `2026-12-24` · issue `#11`
+`Composer 2.5` · effort `medium` · `AFK/Auto` · added `2026-12-24` · issue `#11`
 **Target milestone:** V0.2 - Entries, Records & Start Lists (milestones not yet created on GitHub; tracked with the `milestone:V0.2` label for now)
 
 #### Goal
@@ -188,7 +188,7 @@ Race Secretary can add or correct a rider on the day without re-importing.
 - [ ] Category changes follow the permission matrix (before race start vs after racing starts)
 
 ## B12. Implement national records import and category mapping
-`Opus` · effort `high` · `AFK/Auto` · added `2026-12-24` · issue `#12`
+`Grok 4.7` · effort `high` · `AFK/Auto` · added `2026-12-24` · issue `#12`
 **Target milestone:** V0.2 - Entries, Records & Start Lists (milestones not yet created on GitHub; tracked with the `milestone:V0.2` label for now)
 
 #### Goal
@@ -205,7 +205,7 @@ Import the 1500m record blocks from the national records workbook or CSV, normal
 - [ ] Tests use a synthetic records fixture, not the real workbook
 
 ## B13. Implement programme and race setup with distances lock and cancel-with-reason
-`Sonnet` · effort `medium` · `AFK/Auto` · added `2026-12-24` · issue `#13`
+`Composer 2.5` · effort `medium` · `AFK/Auto` · added `2026-12-24` · issue `#13`
 **Target milestone:** V0.2 - Entries, Records & Start Lists (milestones not yet created on GitHub; tracked with the `milestone:V0.2` label for now)
 
 #### Goal
@@ -222,7 +222,7 @@ Create races with event number, discipline, group, categories, distance and comp
 - [ ] Race state is a dropdown enum of the seven values
 
 ## B14. Implement start lists with start positions and open/close
-`Sonnet` · effort `medium` · `AFK/Auto` · added `2026-12-24` · issue `#14`
+`Composer 2.5` · effort `medium` · `AFK/Auto` · added `2026-12-24` · issue `#14`
 **Target milestone:** V0.2 - Entries, Records & Start Lists (milestones not yet created on GitHub; tracked with the `milestone:V0.2` label for now)
 
 #### Goal
@@ -237,7 +237,7 @@ Race Secretary builds, seeds and reorders the start list and assigns start posit
 - [ ] DNS and WD can be set per the permission matrix
 
 ## B15. Manage officials list, role assignments and printable QR sheet
-`Sonnet` · effort `medium` · `AFK/Auto` · added `2026-12-24` · issue `#15`
+`Composer 2.5` · effort `medium` · `AFK/Auto` · added `2026-12-24` · issue `#15`
 **Target milestone:** V0.2 - Entries, Records & Start Lists (milestones not yet created on GitHub; tracked with the `milestone:V0.2` label for now)
 
 #### Goal
@@ -253,7 +253,7 @@ Race Secretary and Race Director manage officials and roles and produce QR codes
 - [ ] Live screen gets an anonymous read-only token
 
 ## B16. Keep docs/user-guide role guides updated as features land
-`Sonnet` · effort `medium` · `AFK/Auto` · added `2026-12-24` · issue `#16`
+`Composer 2.5` · effort `medium` · `AFK/Auto` · added `2026-12-24` · issue `#16`
 **Target milestone:** V0.1 - Scaffolding & Auth (milestones not yet created on GitHub; tracked with the `milestone:V0.1` label for now)
 
 #### Goal
@@ -267,7 +267,7 @@ Build a comprehensive user guide alongside the system: one guide per role and us
 - [ ] Guides cover each V1 workflow end to end before the pilot dry run
 
 ## B17. Settle combined-race and final-sprint rules before building the scoring engine
-`Opus` · effort `high` · `HITL/Auto` · added `2026-12-24` · issue `#17` · closed `2026-12-24`
+`Grok 4.7` · effort `high` · `HITL/Auto` · added `2026-12-24` · issue `#17` · closed `2026-12-24`
 #### Goal
 Close four gaps in the scoring rules in `SPEC.md` before the scoring engine is built.
 
@@ -290,7 +290,7 @@ Found in the design review of 24 Dec 2026. The related fixes are in SPEC.md.
 _Generated by [Claude Code](https://claude.ai/code)_
 
 ## B18. Ask the TD: WBC ranking, DSQ sprint points, REL in a Points Race, first sprint on 457 m, Elite + U23 records
-`Sonnet` · effort `medium` · `HITL/Auto` · added `2026-12-24` · issue `#18`
+`Composer 2.5` · effort `medium` · `HITL/Auto` · added `2026-12-24` · issue `#18`
 #### Goal
 Get answers from the Technical Director on five scoring cases the spec leaves open. Until then the scoring engine uses the defaults below.
 
@@ -315,7 +315,7 @@ Found in the design review of 24 Dec 2026. The related fixes are in SPEC.md.
 _Generated by [Claude Code](https://claude.ai/code)_
 
 ## B19. Spike: prove phones can reach the laptop over HTTPS at a venue with no internet
-`Opus` · effort `high` · `HITL/Plan` · added `2026-12-24` · issue `#20` · queued
+`Grok 4.7` · effort `high` · `HITL/Plan` · added `2026-12-24` · issue `#20` · queued
 #### Goal
 Test the riskiest part of the race-day setup early, on real phones, before more is built on it.
 
@@ -345,7 +345,7 @@ Found in the design review of 24 Dec 2026. The related fixes are in SPEC.md.
 _Generated by [Claude Code](https://claude.ai/code)_
 
 ## B20. Specify live-update (SSE) reconnect, restart and revocation behaviour
-`Opus` · effort `high` · `AFK/Auto` · added `2026-12-24` · issue `#19`
+`Grok 4.7` · effort `high` · `AFK/Auto` · added `2026-12-24` · issue `#19`
 #### Goal
 Fill in the parts of the live-update design that would otherwise lose updates without anyone noticing.
 
@@ -370,7 +370,7 @@ Found in the design review of 24 Dec 2026. The related fixes are in SPEC.md.
 _Generated by [Claude Code](https://claude.ai/code)_
 
 ## B21. Confirm the POPIA basis for showing youth riders' names before a public cloud pilot
-`Sonnet` · effort `medium` · `HITL/Auto` · added `2026-12-24` · issue `#21`
+`Composer 2.5` · effort `medium` · `HITL/Auto` · added `2026-12-24` · issue `#21`
 #### Goal
 The decision to show full names for all riders, including youth, stands. Before real names appear on a public cloud address, confirm the legal basis with someone qualified in POPIA.
 
@@ -392,7 +392,7 @@ Found in the design review of 24 Dec 2026. The related fixes are in SPEC.md.
 _Generated by [Claude Code](https://claude.ai/code)_
 
 ## B22. Turn on branch protection for main (needs GitHub Pro or a public repo)
-`Sonnet` · effort `medium` · `HITL/Auto` · added `2026-12-24` · issue `#23` · closed `2026-12-25`
+`Composer 2.5` · effort `medium` · `HITL/Auto` · added `2026-12-24` · issue `#23` · closed `2026-12-25`
 #### Goal
 `main` is not protected today. Anyone with write access can push to it directly, and the reviews, checks and code owners described in `CONTRIBUTING.md` are not enforced.
 
@@ -420,7 +420,7 @@ Found in the design review of 24 Dec 2026. The related fixes are in SPEC.md.
 _Generated by [Claude Code](https://claude.ai/code)_
 
 ## B23. Re-order V0.1: move minimal meetings and officials forward, split the schema work
-`Sonnet` · effort `medium` · `HITL/Auto` · added `2026-12-24` · issue `#22` · closed `2026-12-24`
+`Composer 2.5` · effort `medium` · `HITL/Auto` · added `2026-12-24` · issue `#22` · closed `2026-12-24`
 #### Goal
 Fix the build order of the open issues. This issue proposes the changes; the other issues have not been edited.
 
@@ -444,7 +444,7 @@ Found in the design review of 24 Dec 2026. The related fixes are in SPEC.md.
 _Generated by [Claude Code](https://claude.ai/code)_
 
 ## B24. Plan V0.3 and V1.0: create the missing issues for scoring, live screen and release
-`Opus` · effort `high` · `HITL/Auto` · added `2026-12-24` · issue `#24` · closed `2026-12-25`
+`Grok 4.7` · effort `high` · `HITL/Auto` · added `2026-12-24` · issue `#24` · closed `2026-12-25`
 #### Goal
 Issues #1–#16 stop at V0.2. Several **must** features in SPEC.md 1.2 have no issue yet. Create them, agree which milestone each belongs to, and tick them off here.
 
@@ -482,103 +482,103 @@ Found in the design review of 24 Dec 2026. The related fixes are in SPEC.md.
 _Generated by [Claude Code](https://claude.ai/code)_
 
 ## B25. Log server errors, and finish the scaffold review leftovers
-`Sonnet` · effort `medium` · `AFK/Auto` · added `2026-12-24` · queued
+`Composer 2.5` · effort `medium` · `AFK/Auto` · added `2026-12-24` · queued
 Brief: [briefs/server-error-logging.md](briefs/server-error-logging.md)
 
 The server returns a clean 500 for unexpected errors but logs nothing, so the cause is lost. Found while re-checking the scaffold. Do it before issue #3. The brief also covers the review nits that were left: the error format for bad URLs, type-checking the test files, the iPhone icon, two undocumented settings and a service worker test.
 
 ## B26. Add the security headers required by SPEC.md 8.1
-`Sonnet` · effort `medium` · `AFK/Auto` · added `2026-12-25` · issue `#29` · closed `2026-12-25`
+`Composer 2.5` · effort `medium` · `AFK/Auto` · added `2026-12-25` · issue `#29` · closed `2026-12-25`
 Milestone: V0.1 - Scaffolding & Auth. Goal, dependencies and acceptance criteria are in the issue.
 
 ## B27. Implement the scoring engine as a pure module, with the SPEC.md 8.6 worked examples
-`Opus` · effort `high` · `AFK/Auto` · added `2026-12-25` · issue `#30` · closed `2026-12-25`
+`Grok 4.7` · effort `high` · `AFK/Auto` · added `2026-12-25` · issue `#30` · closed `2026-12-25`
 Milestone: V0.3 - Live Scoring & Sign-off (landed early on `main` during V0.1). Goal, dependencies and acceptance criteria are in the issue.
 
 ## B28. Safe saving: server-side optimistic locking and idempotency keys
-`Opus` · effort `high` · `AFK/Auto` · added `2026-12-25` · issue `#31`
+`Grok 4.7` · effort `high` · `AFK/Auto` · added `2026-12-25` · issue `#31`
 Milestone: V0.2 - Entries, Records & Start Lists. Goal, dependencies and acceptance criteria are in the issue.
 
 ## B29. Safe saving: phone drafts, retry states and race result versions
-`Opus` · effort `high` · `AFK/Auto` · added `2026-12-25` · issue `#32`
+`Grok 4.7` · effort `high` · `AFK/Auto` · added `2026-12-25` · issue `#32`
 Milestone: V0.3 - Live Scoring & Sign-off. Goal, dependencies and acceptance criteria are in the issue.
 
 ## B30. Add Points Race entry: sprints, lap gains and losses, final-lap order
-`Sonnet` · effort `medium` · `AFK/Auto` · added `2026-12-25` · issue `#33`
+`Composer 2.5` · effort `medium` · `AFK/Auto` · added `2026-12-25` · issue `#33`
 Milestone: V0.3 - Live Scoring & Sign-off. Goal, dependencies and acceptance criteria are in the issue.
 
 ## B31. Add Scratch and 1500m result entry, with draws and winner's time
-`Sonnet` · effort `medium` · `AFK/Auto` · added `2026-12-25` · issue `#34`
+`Composer 2.5` · effort `medium` · `AFK/Auto` · added `2026-12-25` · issue `#34`
 Milestone: V0.3 - Live Scoring & Sign-off. Goal, dependencies and acceptance criteria are in the issue.
 
 ## B32. Implement all seven rider status codes (DNS, DNF, DSQ, WBC, REL, WD, DNQ)
-`Sonnet` · effort `medium` · `AFK/Auto` · added `2026-12-25` · issue `#35`
+`Composer 2.5` · effort `medium` · `AFK/Auto` · added `2026-12-25` · issue `#35`
 Milestone: V0.3 - Live Scoring & Sign-off. Goal, dependencies and acceptance criteria are in the issue.
 
 ## B33. Split combined-race results into original categories and the U23 sub-classification
-`Sonnet` · effort `medium` · `AFK/Auto` · added `2026-12-25` · issue `#36`
+`Composer 2.5` · effort `medium` · `AFK/Auto` · added `2026-12-25` · issue `#36`
 Milestone: V0.3 - Live Scoring & Sign-off. Goal, dependencies and acceptance criteria are in the issue.
 
 ## B34. Add the 1500m record check and flag, pending commissaire sign-off
-`Sonnet` · effort `medium` · `AFK/Auto` · added `2026-12-25` · issue `#37`
+`Composer 2.5` · effort `medium` · `AFK/Auto` · added `2026-12-25` · issue `#37`
 Milestone: V0.3 - Live Scoring & Sign-off. Goal, dependencies and acceptance criteria are in the issue.
 
 ## B35. Add sign-off, reopen, the PC review screen and race state rules
-`Opus` · effort `high` · `AFK/Auto` · added `2026-12-25` · issue `#38`
+`Grok 4.7` · effort `high` · `AFK/Auto` · added `2026-12-25` · issue `#38`
 Milestone: V0.3 - Live Scoring & Sign-off. Goal, dependencies and acceptance criteria are in the issue.
 
 ## B36. Add live updates (SSE) and the connection indicator
-`Opus` · effort `high` · `AFK/Auto` · added `2026-12-25` · issue `#39`
+`Grok 4.7` · effort `high` · `AFK/Auto` · added `2026-12-25` · issue `#39`
 Milestone: V0.3 - Live Scoring & Sign-off. Goal, dependencies and acceptance criteria are in the issue.
 
 ## B37. Build the combined live screen with phone and big-screen layouts
-`Sonnet` · effort `medium` · `AFK/Auto` · added `2026-12-25` · issue `#40`
+`Composer 2.5` · effort `medium` · `AFK/Auto` · added `2026-12-25` · issue `#40`
 Milestone: V0.3 - Live Scoring & Sign-off. Goal, dependencies and acceptance criteria are in the issue.
 
 ## B38. Set up local HTTPS on the race laptop
-`Sonnet` · effort `medium` · `HITL/Auto` · added `2026-12-25` · issue `#41`
+`Composer 2.5` · effort `medium` · `HITL/Auto` · added `2026-12-25` · issue `#41`
 Milestone: V1.0 - Pilot Ready. Goal, dependencies and acceptance criteria are in the issue.
 
 ## B39. Move a setup bundle from the cloud to the race laptop
-`Opus` · effort `high` · `AFK/Auto` · added `2026-12-25` · issue `#42`
+`Grok 4.7` · effort `high` · `AFK/Auto` · added `2026-12-25` · issue `#42`
 Milestone: V1.0 - Pilot Ready. Goal, dependencies and acceptance criteria are in the issue.
 
 ## B40. Warn when second-disk backups fail, and test restore on a spare laptop
-`Sonnet` · effort `medium` · `HITL/Auto` · added `2026-12-25` · issue `#43`
+`Composer 2.5` · effort `medium` · `HITL/Auto` · added `2026-12-25` · issue `#43`
 Milestone: V1.0 - Pilot Ready. Goal, dependencies and acceptance criteria are in the issue.
 
 ## B41. Add the System Admin laptop wipe
-`Sonnet` · effort `medium` · `AFK/Auto` · added `2026-12-25` · issue `#44`
+`Composer 2.5` · effort `medium` · `AFK/Auto` · added `2026-12-25` · issue `#44`
 Milestone: V1.0 - Pilot Ready. Goal, dependencies and acceptance criteria are in the issue.
 
 ## B42. Add Playwright end-to-end tests for each role
-`Sonnet` · effort `medium` · `AFK/Auto` · added `2026-12-25` · issue `#45`
+`Composer 2.5` · effort `medium` · `AFK/Auto` · added `2026-12-25` · issue `#45`
 Milestone: V1.0 - Pilot Ready. Goal, dependencies and acceptance criteria are in the issue.
 
 ## B43. Load-test the app with 50–100 simulated phones
-`Sonnet` · effort `medium` · `AFK/Auto` · added `2026-12-25` · issue `#46`
+`Composer 2.5` · effort `medium` · `AFK/Auto` · added `2026-12-25` · issue `#46`
 Milestone: V1.0 - Pilot Ready. Goal, dependencies and acceptance criteria are in the issue.
 
 ## B44. Deploy to staging on merge to main and run scripted API and UI tests
-`Sonnet` · effort `medium` · `HITL/Auto` · added `2026-12-25` · issue `#47`
+`Composer 2.5` · effort `medium` · `HITL/Auto` · added `2026-12-25` · issue `#47`
 Milestone: V1.0 - Pilot Ready. Goal, dependencies and acceptance criteria are in the issue.
 
 ## B45. Release the Docker image to GHCR on tags, with one-command rollback
-`Sonnet` · effort `medium` · `HITL/Auto` · added `2026-12-25` · issue `#48`
+`Composer 2.5` · effort `medium` · `HITL/Auto` · added `2026-12-25` · issue `#48`
 Milestone: V1.0 - Pilot Ready. Goal, dependencies and acceptance criteria are in the issue.
 
 ## B46. Run a full dry run at a track, including sunlight readability
-`Opus` · effort `high` · `HITL/Auto` · added `2026-12-25` · issue `#49`
+`Grok 4.7` · effort `high` · `HITL/Auto` · added `2026-12-25` · issue `#49`
 Milestone: V1.0 - Pilot Ready. Goal, dependencies and acceptance criteria are in the issue.
 
 ## B47. Review Dependabot's first updates (#51–#54)
-`Sonnet` · effort `medium` · `HITL/Auto` · added `2026-12-25`
+`Composer 2.5` · effort `medium` · `HITL/Auto` · added `2026-12-25`
 Four development-tool updates opened when CI merged: TypeScript 5 to 7, ESLint 9 to 10, eslint-config-prettier 9 to 10 and eslint-plugin-react-refresh 0.4 to 0.5. Look at them together after the database work (#26). Check each against its CI result; a major jump may need code or config changes, or an ignore rule in `.github/dependabot.yml`. Do not merge on green alone.
 
 ## B48. Spec: document non-Secure session cookie exception for local HTTP mode
-`Sonnet` · effort `low` · `AFK/Auto` · added `2026-12-25` · issue `#85` · closed `2026-12-25`
+`Composer 2.5` · effort `low` · `AFK/Auto` · added `2026-12-25` · issue `#85` · closed `2026-12-25`
 **Target milestone:** V0.1 - Scaffolding & Auth. Documents `TCS_COOKIE_SECURE` in `SPEC.md` 5.2 and the sysadmin guide (D23). No code default change.
 
 ## B49. Spec: document GET /api/v1/admin/setup/status in SPEC.md 6.2
-`Sonnet` · effort `low` · `AFK/Auto` · added `2026-12-25` · issue `#89` · closed `2026-12-25`
+`Composer 2.5` · effort `low` · `AFK/Auto` · added `2026-12-25` · issue `#89` · closed `2026-12-25`
 **Target milestone:** V0.1 - Scaffolding & Auth. Lists the System Admin first-run status endpoint and response shape from PR `#88`.
