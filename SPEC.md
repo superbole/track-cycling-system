@@ -211,6 +211,8 @@ Types below are SQLite storage types. All tables have `created_at` and `updated_
 | is_sub_classification | BOOLEAN | true for U23 |
 | record_category | TEXT nullable | Mapping to the records workbook category (section 7.2) |
 
+U23-within-Elite is a South African national-level-only sub-classification (not an international UCI track category). The generic optional `parent_category_id` / `is_sub_classification` link supports it without hardcoding it as an international rule.
+
 **Rider**
 
 | Field | Type | Notes |
@@ -434,7 +436,7 @@ One person can hold several roles (several rows). These rows are the authority f
 
 1. Race number plus name is the working day identity for unlicensed riders; CSA ID can be attached later (21 Dec).
 2. Race number is unique within a meeting.
-3. **U23-within-Elite sub-classification** is generated from the one finishing order of the combined race, **never retyped**. U23 riders also keep their place among the Elites.
+3. **U23-within-Elite sub-classification** (a South African national-level-only sub-classification, not an international UCI track category; enabled by the generic optional `parent_category_id` link on `Category`) is generated from the one finishing order of the combined race, **never retyped**. U23 riders also keep their place among the Elites.
 4. **Distances are locked once the programme is published** (`Meeting.published_at` set). Nobody changes distances on race day.
 5. **Races are never deleted.** A race that will not run is marked `cancelled` with a `cancel_reason` (e.g. insufficient entries), and the record is kept.
 6. Corrections void or supersede earlier entries (e.g. `LapEvent.voided`); nothing that affects a result is hard-deleted.
