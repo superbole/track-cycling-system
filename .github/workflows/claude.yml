@@ -149,6 +149,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          if gh api \
+            -H "Accept: application/vnd.github+json" \
+            "/repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/files" \
+            --paginate \
+            --jq '.[].filename' \
+            | grep -qxF '.github/workflows/claude.yml'; then
+            echo "::warning::Skipping review verification because this PR changes .github/workflows/claude.yml. The Claude action runs only when that file matches the default branch."
+            exit 0
+          fi
           review_count="$(gh api \
             -H "Accept: application/vnd.github+json" \
             "/repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/reviews" \
