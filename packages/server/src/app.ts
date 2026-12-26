@@ -14,6 +14,7 @@ import {
   type ResolveAuth,
 } from "./auth/index.js";
 import type { SqliteDatabase } from "./db/open.js";
+import { registerMeetingRoutes } from "./meetings/index.js";
 import { registerSecurityHeaders } from "./security-headers.js";
 
 export type BuildAppOptions = {
@@ -128,6 +129,11 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       db,
       resolveAuth,
       ...(sessionSecret !== undefined ? { sessionSecret } : {}),
+    });
+
+    await registerMeetingRoutes(app, {
+      getDb: () => db,
+      resolveAuth,
     });
   }
 

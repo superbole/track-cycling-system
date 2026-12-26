@@ -48,6 +48,18 @@ export {
   type QrLoginRequest,
 } from "./contracts/index.js";
 export {
+  IDEMPOTENCY_KEY_HEADER,
+  IDEMPOTENCY_KEY_TTL_MS,
+  IF_MATCH_HEADER,
+  MeetingVersionConflictResponseSchema,
+  UpdateMeetingInputSchema,
+  VersionConflictResponseSchema,
+  versionConflictResponse,
+  type MeetingVersionConflictResponse,
+  type UpdateMeetingInput,
+  type VersionConflictResponse,
+} from "./safe-write.js";
+export {
   OFFICIAL_ROLES,
   SYSTEM_ADMIN_ROLE,
   ROLES,

@@ -194,12 +194,18 @@ describe("migrations", () => {
         "001_v01_core.sql",
         "002_audit_append_only.sql",
         "003_session_demo_role.sql",
+        "004_idempotency_created_at.sql",
       ]);
       expect(migrateResult.backedUp).toBe(false);
 
       const names = tableNames(db);
       expect(names).toHaveLength(V01_TABLES.length + 1);
       expect(names).toEqual(expect.arrayContaining([...V01_TABLES, "schema_migrations"]));
+
+      const idempotencyIndexes = db
+        .prepare(`SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'IdempotencyKey'`)
+        .all() as Array<{ name: string }>;
+      expect(idempotencyIndexes.map((row) => row.name)).toContain("idx_idempotency_key_created_at");
     } finally {
       db.close();
     }

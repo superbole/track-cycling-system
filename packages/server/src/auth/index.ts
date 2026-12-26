@@ -13,8 +13,10 @@ export { createFailOnlyRateLimiter } from "./fail-rate-limit.js";
 export { ensureQrSigningKey, loadQrSigningKey, type QrSigningKeyPair } from "./keys.js";
 export { loginWithQrToken } from "./login.js";
 export {
+  applyMeetingUpdate,
   createMeeting,
   createOfficialWithRoles,
+  getMeetingById,
   setOfficialRoles,
   type MeetingRow,
   type OfficialRow,
