@@ -26,6 +26,11 @@ Closes #
 - [ ] No secrets committed
 - [ ] Docs updated if behaviour changed
 - [ ] Matching `docs/user-guide/` role page updated when a role's workflow changes
+- [ ] **UI / PWA only:** Phone (`375px` portrait) and big-screen (`1920px`) end-to-end walkthrough completed; screenshots inspected for layout, tap targets, contrast, and obvious visual issues (one focused polish pass)
+
+## Weak spots / not verified
+
+<!-- Plain note: what is still rough, weak, or could not be checked in this environment (e.g. real-device sunlight, venue offline Wi-Fi, hardware not on the VM). "Nothing known" is fine if true. -->
 
 ## Screenshots (UI changes)
 
