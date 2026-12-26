@@ -13,10 +13,11 @@ Both Cursor and Claude work from [SPEC.md](SPEC.md). If the spec is unclear or a
 1. Pick an issue from the current milestone on the Projects board.
 2. Create a branch from `main`: `feature/<issue-number>-short-name`, `fix/<issue-number>-short-name` or `docs/<issue-number>-short-name`.
 3. Build the change with tests. Update docs if behaviour changes. If the change affects a role's day-to-day use of the app, update that role's page under `docs/user-guide/`.
-4. Open a pull request using the template, and link the issue with `Closes #<issue-number>` so merging closes it.
-5. CI must pass (lint, type check, unit, integration and end-to-end tests, security scans).
-6. Claude reviews. Address review comments in new commits.
-7. @superbole merges (squash merge recommended).
+4. For every new or changed `/api/v1` endpoint, add Zod request/response schemas under `packages/shared/src/contracts/`, validate on the server, parse on the client, and assert live responses in integration tests (see [AGENTS.md](AGENTS.md) "Shared Zod API contracts").
+5. Open a pull request using the template, and link the issue with `Closes #<issue-number>` so merging closes it.
+6. CI must pass (lint, type check, unit, integration and end-to-end tests, security scans).
+7. Claude reviews. Address review comments in new commits.
+8. @superbole merges (squash merge recommended).
 
 Larger features can be split into sub-issues.
 

@@ -1,5 +1,6 @@
-import { HealthResponseSchema, type HealthResponse } from "@tcs/shared";
+import type { HealthResponse } from "@tcs/shared";
 import { useEffect, useState } from "react";
+import { fetchHealth } from "./api";
 import { AdminHomePage } from "./pages/AdminHomePage";
 import { AdminLoginPage } from "./pages/AdminLoginPage";
 import { AdminSetupPage } from "./pages/AdminSetupPage";
@@ -7,14 +8,6 @@ import { AuditLogPage } from "./pages/AuditLogPage";
 
 type ConnectionState =
   { kind: "loading" } | { kind: "ok"; health: HealthResponse } | { kind: "error"; message: string };
-
-async function fetchHealth(): Promise<HealthResponse> {
-  const response = await fetch("/api/v1/health");
-  if (!response.ok) {
-    throw new Error(`Health check failed (${response.status})`);
-  }
-  return HealthResponseSchema.parse(await response.json());
-}
 
 function HomePage() {
   const [connection, setConnection] = useState<ConnectionState>({ kind: "loading" });

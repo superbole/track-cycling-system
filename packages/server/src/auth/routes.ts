@@ -1,8 +1,9 @@
 import { AuthMeResponseSchema, QrLoginRequestSchema } from "@tcs/shared";
-import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { KeyObject } from "node:crypto";
 import { writeAuditEntry } from "../audit/write.js";
 import type { SqliteDatabase } from "../db/open.js";
+import { parseWithSchema, sendApiError } from "../http/index.js";
 import { clearSessionCookie, readSignedSessionId, setSessionCookie } from "./cookie.js";
 import { createFailOnlyRateLimiter } from "./fail-rate-limit.js";
 import { loginWithQrToken } from "./login.js";
@@ -19,27 +20,8 @@ export type RegisterAuthRoutesOptions = {
   demoMode?: boolean;
 };
 
-function sendError(
-  reply: FastifyReply,
-  status: number,
-  code: string,
-  message: string,
-): FastifyReply {
-  return reply.status(status).send({
-    error: { code, message },
-  });
-}
-
 function clientIp(request: FastifyRequest): string {
   return request.ip || "unknown";
-}
-
-function formatZodError(error: {
-  issues: Array<{ path: PropertyKey[]; message: string }>;
-}): string {
-  const first = error.issues[0]!;
-  const path = first.path.map(String).join(".") || "body";
-  return `${path}: ${first.message}`;
 }
 
 /** Auth routes: QR login, logout, me (SPEC.md 6.2). */
@@ -56,10 +38,10 @@ export async function registerAuthRoutes(
     const ip = clientIp(request);
     const limited = loginLimiter.isLimited(ip);
 
-    const parsed = QrLoginRequestSchema.safeParse(request.body);
-    if (!parsed.success) {
+    const validated = parseWithSchema(QrLoginRequestSchema, request.body);
+    if (!validated.ok) {
       if (limited) {
-        return sendError(
+        return sendApiError(
           reply,
           429,
           "rate_limited",
@@ -67,21 +49,23 @@ export async function registerAuthRoutes(
         );
       }
       loginLimiter.recordFailure(ip);
-      return sendError(reply, 400, "bad_request", formatZodError(parsed.error));
+      return sendApiError(reply, 400, "bad_request", validated.message);
     }
 
     // Always verify first: a valid token must never be locked out by shared-IP
     // failures from other devices (SPEC.md 5.4). After the IP is limited, still
     // verify so a valid token succeeds, but skip failure audit writes.
     const result = await loginWithQrToken(options.getDb(), options.publicKey, {
-      token: parsed.data.token,
-      ...(parsed.data.deviceLabel !== undefined ? { deviceLabel: parsed.data.deviceLabel } : {}),
+      token: validated.data.token,
+      ...(validated.data.deviceLabel !== undefined
+        ? { deviceLabel: validated.data.deviceLabel }
+        : {}),
       auditFailures: !limited,
     });
 
     if (!result.ok) {
       if (limited) {
-        return sendError(
+        return sendApiError(
           reply,
           429,
           "rate_limited",
@@ -89,7 +73,7 @@ export async function registerAuthRoutes(
         );
       }
       loginLimiter.recordFailure(ip);
-      return sendError(reply, result.status, result.code, result.message);
+      return sendApiError(reply, result.status, result.code, result.message);
     }
 
     // Valid tokens never consume the fail-only IP budget (SPEC.md 5.4).
@@ -142,7 +126,7 @@ export async function registerAuthRoutes(
   app.get("/api/v1/auth/me", async (request, reply) => {
     const auth = await options.resolveAuth(request);
     if (!auth) {
-      return sendError(reply, 401, "unauthorized", "Authentication required");
+      return sendApiError(reply, 401, "unauthorized", "Authentication required");
     }
     request.auth = auth;
     return AuthMeResponseSchema.parse(

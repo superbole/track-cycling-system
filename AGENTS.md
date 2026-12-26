@@ -35,6 +35,19 @@ The maintainer should not have to carry messages between agents. Everything an a
 
 TypeScript / Node.js 22 / Fastify / React + Vite PWA / SQLite WAL; single non-root Docker image with `/data` volume; SSE with replay; Ed25519 QR auth; Vitest, Playwright, k6. Details in `SPEC.md` sections 2, 5, 6, and 8.5.
 
+## Shared Zod API contracts
+
+Every `/api/v1` route keeps its request and response shapes in `packages/shared/src/contracts/` (exported from `@tcs/shared`). Domain modules: `common` (error envelope), `health`, `auth`, `admin`, `audit`. Add new V0.2 / V0.3 domains the same way.
+
+For each endpoint:
+
+1. Define Zod schemas (and inferred types) for body, query, path params, and JSON success/error responses in `packages/shared/src/contracts/`.
+2. Validate incoming body/query/params on the server (`packages/server/src/http/validate.ts`). Return structured `400` errors as `{ error: { code, message } }` via `ApiErrorResponseSchema` (SPEC.md 6.1). Do not weaken auth, RBAC, or rate limits.
+3. Parse API responses on the client with the same schemas (`packages/web/src/api.ts`).
+4. Assert live inject()/fetch success and error bodies against the shared schemas in server integration tests.
+
+Do not duplicate API interfaces in `packages/web` or hand-roll request validation on the server when a shared schema exists.
+
 ## Docs map
 
 | Path | Purpose |

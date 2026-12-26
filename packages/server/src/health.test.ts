@@ -1,4 +1,4 @@
-import { HealthResponseSchema } from "@tcs/shared";
+import { ApiErrorResponseSchema, HealthResponseSchema } from "@tcs/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "./app.js";
 import type { FastifyInstance } from "fastify";
@@ -35,7 +35,7 @@ describe("GET /api/v1/health", () => {
     });
 
     expect(response.statusCode).toBe(404);
-    expect(response.json()).toEqual({
+    expect(ApiErrorResponseSchema.parse(response.json())).toEqual({
       error: { code: "not_found", message: "Not found" },
     });
   });
