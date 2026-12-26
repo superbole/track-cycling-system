@@ -14,6 +14,10 @@ import {
   type HeldServerLock,
   type SqliteDatabase,
 } from "./db/index.js";
+import {
+  startIdempotencyPurgeScheduler,
+  type IdempotencyPurgeScheduler,
+} from "./safe-write/index.js";
 
 function startConfig(): AppConfig {
   try {
@@ -70,6 +74,7 @@ if (secondaryBackupWarning) {
 }
 
 let backupScheduler: ActiveMeetingBackupScheduler | undefined;
+let idempotencyPurge: IdempotencyPurgeScheduler | undefined;
 let database: SqliteDatabase | undefined = db;
 let restoreWatch: NodeJS.Timeout | undefined;
 let restoring = false;
@@ -121,6 +126,21 @@ function startBackupScheduler(): void {
   });
 }
 
+function startIdempotencyPurge(): void {
+  idempotencyPurge?.stop();
+  idempotencyPurge = startIdempotencyPurgeScheduler({
+    getDb: () => {
+      if (!database) {
+        throw new Error("Database is closed");
+      }
+      return database;
+    },
+    onError: (error) => {
+      console.error("Idempotency key purge failed", error);
+    },
+  });
+}
+
 async function applyLiveRestoreRequest(): Promise<void> {
   if (restoring || !readRestoreRequest(paths)) {
     return;
@@ -129,6 +149,8 @@ async function applyLiveRestoreRequest(): Promise<void> {
   try {
     backupScheduler?.stop();
     backupScheduler = undefined;
+    idempotencyPurge?.stop();
+    idempotencyPurge = undefined;
     database?.close();
     database = undefined;
 
@@ -136,6 +158,7 @@ async function applyLiveRestoreRequest(): Promise<void> {
     const reopened = await initDatabase({ paths, env: process.env });
     database = reopened.db;
     startBackupScheduler();
+    startIdempotencyPurge();
 
     if (outcome?.status === "ok") {
       console.log(`Restore applied from ${outcome.result.bundlePath}`);
@@ -153,6 +176,7 @@ try {
     `Listening on http://${config.host}:${config.port} (mode=${config.mode}, dataDir=${config.dataDir})`,
   );
   startBackupScheduler();
+  startIdempotencyPurge();
   restoreWatch = setInterval(() => {
     void applyLiveRestoreRequest();
   }, 200);
@@ -169,6 +193,7 @@ async function shutdown(): Promise<void> {
     clearInterval(restoreWatch);
   }
   backupScheduler?.stop();
+  idempotencyPurge?.stop();
   await app.close();
   database?.close();
   database = undefined;

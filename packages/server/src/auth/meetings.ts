@@ -5,12 +5,18 @@ import {
   type CreateMeetingInput,
   type CreateOfficialInput,
   type OfficialRole,
+  type UpdateMeetingInput,
 } from "@tcs/shared";
 import type { AuditActor } from "../audit/write.js";
 import { writeAuditEntry } from "../audit/write.js";
 import type { SqliteDatabase } from "../db/open.js";
 import { utcNowIso } from "../db/time.js";
 import { loadOfficialRoles } from "../rbac/load-roles.js";
+
+const MEETING_SELECT = `SELECT id, name, start_date AS startDate, end_date AS endDate, venue,
+              track_length_m AS trackLengthM, level, province,
+              published_at AS publishedAt, closed_at AS closedAt, version
+       FROM Meeting`;
 
 export type MeetingRow = {
   id: string;
@@ -33,6 +39,20 @@ export type OfficialRow = {
   roles: OfficialRole[];
 };
 
+export type MeetingUpdateErrorCode = "invalid_dates" | "province_required" | "meeting_published";
+
+export class MeetingUpdateError extends Error {
+  readonly code: MeetingUpdateErrorCode;
+  readonly status: number;
+
+  constructor(code: MeetingUpdateErrorCode, status: number, message: string) {
+    super(message);
+    this.name = "MeetingUpdateError";
+    this.code = code;
+    this.status = status;
+  }
+}
+
 export type CreateMeetingOptions = {
   id?: string;
   actor?: AuditActor;
@@ -44,6 +64,88 @@ export type CreateOfficialOptions = {
   actor?: AuditActor;
   audit?: boolean;
 };
+
+/** Load one meeting by id, or undefined when missing. */
+export function getMeetingById(db: SqliteDatabase, meetingId: string): MeetingRow | undefined {
+  return db.prepare(`${MEETING_SELECT} WHERE id = ?`).get(meetingId) as MeetingRow | undefined;
+}
+
+/**
+ * Apply a partial meeting update when `expectedVersion` still matches.
+ * Returns the updated row, or null when the version was stale (concurrent write).
+ * Does not write audit or idempotency rows; callers wrap this in executeVersionedWrite.
+ */
+export function applyMeetingUpdate(
+  db: SqliteDatabase,
+  meetingId: string,
+  expectedVersion: number,
+  patch: UpdateMeetingInput,
+): MeetingRow | null {
+  const current = getMeetingById(db, meetingId);
+  if (!current) {
+    return null;
+  }
+  if (current.version !== expectedVersion) {
+    return null;
+  }
+
+  const next = {
+    name: patch.name ?? current.name,
+    startDate: patch.startDate ?? current.startDate,
+    endDate: patch.endDate ?? current.endDate,
+    venue: patch.venue ?? current.venue,
+    trackLengthM: patch.trackLengthM ?? current.trackLengthM,
+    level: patch.level ?? current.level,
+    province: patch.province !== undefined ? patch.province : current.province,
+  };
+
+  if (next.endDate < next.startDate) {
+    throw new MeetingUpdateError("invalid_dates", 400, "endDate must be on or after startDate");
+  }
+  if (next.level === "provincial" && !next.province) {
+    throw new MeetingUpdateError(
+      "province_required",
+      400,
+      "province is required for provincial meetings",
+    );
+  }
+  // Permission is "edit meeting details before publication" (SPEC.md 5.6), so
+  // a published meeting rejects every field, not only distances (SPEC.md 3.3).
+  if (current.publishedAt) {
+    throw new MeetingUpdateError(
+      "meeting_published",
+      409,
+      "Meeting details cannot be edited after publication",
+    );
+  }
+
+  const now = utcNowIso();
+  const result = db
+    .prepare(
+      `UPDATE Meeting SET
+         name = ?, start_date = ?, end_date = ?, venue = ?, track_length_m = ?,
+         level = ?, province = ?, version = version + 1, updated_at = ?
+       WHERE id = ? AND version = ?`,
+    )
+    .run(
+      next.name,
+      next.startDate,
+      next.endDate,
+      next.venue,
+      next.trackLengthM,
+      next.level,
+      next.province,
+      now,
+      meetingId,
+      expectedVersion,
+    );
+
+  if (result.changes === 0) {
+    return null;
+  }
+
+  return getMeetingById(db, meetingId) ?? null;
+}
 
 /**
  * Create a basic meeting (SPEC.md 3.2 / 5.1 first setup).

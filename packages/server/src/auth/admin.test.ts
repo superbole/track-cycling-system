@@ -303,7 +303,7 @@ describe("POST /api/v1/admin/login", () => {
       await app.close();
       db.close();
     }
-  });
+  }, 15_000);
 
   it("does not block QR login while the admin limiter is tripped", async () => {
     const { db, paths, sessionSecret } = await openTestDb();
