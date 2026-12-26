@@ -40,6 +40,8 @@ Not allowed:
 ### Meeting and programme
 
 - [ ] Open the meeting the System Admin created and complete its details (name, dates, venue, track length, level).
+- Track length must be 250 m, 333.33 m or 457 m. Level is `national` or `provincial`. Provincial meetings need a province.
+- Meeting edits use `PATCH /api/v1/meetings/{id}` with `If-Match` / `version` and an `Idempotency-Key`. After publication, meeting details cannot be edited.
 - [ ] Build the programme (Points, Scratch, 1500m); set distances before publish.
 - [ ] Publish the programme (locks distances).
 
@@ -47,6 +49,10 @@ _TODO: screenshots and step-by-step UI once meeting/programme screens land._
 
 ### Entries
 
+- Canonical categories are seeded, including U23 Men and U23 Women as national-level-only sub-classifications of Elite (`parent_category_id`).
+- Race numbers are unique within a meeting.
+- Optional CSA ID is stored for official use and is never shown on the live screen. National ID numbers are never stored.
+- API: `GET/POST /api/v1/meetings/{id}/entries`, `PATCH /api/v1/meetings/{id}/entries/{entryId}`, and rider read/edit under `/riders`. Writes need Race Secretary (or PC) permission, meeting scope, `Idempotency-Key`, and a version on edits.
 - [ ] Download the sample CSV (`docs/sample-entries.csv`) and prepare the entries file (synthetic data in demos).
 - [ ] Import with dry-run; fix row errors; commit.
 - [ ] Add or edit day entries; attach CSA ID when available (never shown publicly).

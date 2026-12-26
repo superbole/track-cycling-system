@@ -45,6 +45,8 @@ const V01_TABLES = [
   "AuditLog",
 ] as const;
 
+const V02_TABLES = ["Category", "Rider", "Entry"] as const;
+
 const tempDirs: string[] = [];
 
 function makeTempDir(): string {
@@ -183,7 +185,7 @@ describe("SQLite open and pragmas", () => {
 });
 
 describe("migrations", () => {
-  it("creates only the V0.1 tables from SPEC.md 3.2", async () => {
+  it("creates V0.1 and V0.2 tables from SPEC.md 3.2", async () => {
     const root = makeTempDir();
     const { db, migrateResult } = await initDatabase({
       paths: makePaths(root),
@@ -195,12 +197,15 @@ describe("migrations", () => {
         "002_audit_append_only.sql",
         "003_session_demo_role.sql",
         "004_idempotency_created_at.sql",
+        "005_v02_entries.sql",
       ]);
       expect(migrateResult.backedUp).toBe(false);
 
       const names = tableNames(db);
-      expect(names).toHaveLength(V01_TABLES.length + 1);
-      expect(names).toEqual(expect.arrayContaining([...V01_TABLES, "schema_migrations"]));
+      expect(names).toHaveLength(V01_TABLES.length + V02_TABLES.length + 1);
+      expect(names).toEqual(
+        expect.arrayContaining([...V01_TABLES, ...V02_TABLES, "schema_migrations"]),
+      );
 
       const idempotencyIndexes = db
         .prepare(
@@ -225,11 +230,10 @@ describe("migrations", () => {
         }
       }
 
-      const migrationSql = readFileSync(
-        path.join(defaultMigrationsDir(), "001_v01_core.sql"),
-        "utf8",
-      );
-      expect(migrationSql).not.toMatch(/^\s*(national_?id|id_number|sa_id|nric)\s+/im);
+      for (const filename of ["001_v01_core.sql", "005_v02_entries.sql"]) {
+        const migrationSql = readFileSync(path.join(defaultMigrationsDir(), filename), "utf8");
+        expect(migrationSql).not.toMatch(/^\s*(national_?id|id_number|sa_id|nric)\s+/im);
+      }
     } finally {
       db.close();
     }
