@@ -22,6 +22,11 @@ export type RbacGuards = {
    * Useful for read routes that still need the caller's roles.
    */
   attachRoles: preHandlerHookHandler;
+  /**
+   * Official sessions may only touch `params.meetingId` matching their session
+   * meeting (SPEC.md 5.1). System Admin is unscoped. Call after auth.
+   */
+  requireMeetingScope: preHandlerHookHandler;
   /** Pure check against already-resolved roles (for handlers / tests). */
   assertPermission: (roles: ResolvedRoles["roles"], action: PermissionAction) => PermissionDecision;
 };
@@ -88,9 +93,26 @@ export function createRbacGuards(getDb: GetDatabase): RbacGuards {
     };
   };
 
+  const requireMeetingScope: preHandlerHookHandler = async (request, reply) => {
+    const auth = readAuth(request);
+    if (!auth) {
+      sendUnauthorized(reply);
+      return;
+    }
+    if (auth.kind === "system_admin") {
+      return;
+    }
+    const params = request.params as { meetingId?: string } | undefined;
+    const meetingId = params?.meetingId;
+    if (!meetingId || meetingId !== auth.meetingId) {
+      sendForbidden(reply);
+    }
+  };
+
   return {
     requirePermission,
     attachRoles,
+    requireMeetingScope,
     assertPermission: (roles, action) => decidePermission(roles, action),
   };
 }

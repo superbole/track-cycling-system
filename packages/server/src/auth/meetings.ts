@@ -39,6 +39,20 @@ export type OfficialRow = {
   roles: OfficialRole[];
 };
 
+export type MeetingUpdateErrorCode = "invalid_dates" | "province_required" | "meeting_published";
+
+export class MeetingUpdateError extends Error {
+  readonly code: MeetingUpdateErrorCode;
+  readonly status: number;
+
+  constructor(code: MeetingUpdateErrorCode, status: number, message: string) {
+    super(message);
+    this.name = "MeetingUpdateError";
+    this.code = code;
+    this.status = status;
+  }
+}
+
 export type CreateMeetingOptions = {
   id?: string;
   actor?: AuditActor;
@@ -82,20 +96,27 @@ export function applyMeetingUpdate(
     venue: patch.venue ?? current.venue,
     trackLengthM: patch.trackLengthM ?? current.trackLengthM,
     level: patch.level ?? current.level,
-    province:
-      patch.province !== undefined
-        ? patch.province
-        : current.province,
+    province: patch.province !== undefined ? patch.province : current.province,
   };
 
   if (next.endDate < next.startDate) {
-    throw new Error("endDate must be on or after startDate");
+    throw new MeetingUpdateError("invalid_dates", 400, "endDate must be on or after startDate");
   }
   if (next.level === "provincial" && !next.province) {
-    throw new Error("province is required for provincial meetings");
+    throw new MeetingUpdateError(
+      "province_required",
+      400,
+      "province is required for provincial meetings",
+    );
   }
+  // Permission is "edit meeting details before publication" (SPEC.md 5.6), so
+  // a published meeting rejects every field, not only distances (SPEC.md 3.3).
   if (current.publishedAt) {
-    throw new Error("Meeting is published; distances and programme fields are locked");
+    throw new MeetingUpdateError(
+      "meeting_published",
+      409,
+      "Meeting details cannot be edited after publication",
+    );
   }
 
   const now = utcNowIso();

@@ -8,9 +8,7 @@ function requestWithHeaders(headers: Record<string, string | string[]>): Fastify
 
 describe("safe-write headers", () => {
   it("reads Idempotency-Key and If-Match (including quoted etag style)", () => {
-    expect(
-      readIdempotencyKey(requestWithHeaders({ "idempotency-key": "  abc  " })),
-    ).toBe("abc");
+    expect(readIdempotencyKey(requestWithHeaders({ "idempotency-key": "  abc  " }))).toBe("abc");
     expect(readIdempotencyKey(requestWithHeaders({}))).toBeUndefined();
 
     expect(readIfMatchVersion(requestWithHeaders({ "if-match": "3" }))).toBe(3);

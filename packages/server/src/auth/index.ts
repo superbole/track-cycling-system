@@ -17,8 +17,10 @@ export {
   createMeeting,
   createOfficialWithRoles,
   getMeetingById,
+  MeetingUpdateError,
   setOfficialRoles,
   type MeetingRow,
+  type MeetingUpdateErrorCode,
   type OfficialRow,
   type SetOfficialRolesOptions,
 } from "./meetings.js";

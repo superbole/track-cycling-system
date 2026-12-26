@@ -1,4 +1,5 @@
 import type { FastifyReply } from "fastify";
+import { sendApiError } from "../http/index.js";
 import type { SafeWriteOutcome } from "./execute.js";
 
 /** Send a SafeWriteOutcome as an HTTP response. */
@@ -12,7 +13,5 @@ export function sendSafeWriteOutcome<T>(
   if (outcome.kind === "conflict") {
     return reply.status(409).send(outcome.body);
   }
-  return reply.status(outcome.status).send({
-    error: { code: outcome.code, message: outcome.message },
-  });
+  return sendApiError(reply, outcome.status, outcome.code, outcome.message);
 }

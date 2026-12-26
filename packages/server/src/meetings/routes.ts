@@ -1,17 +1,22 @@
 import {
+  IdempotencyKeySchema,
+  MeetingIdParamsSchema,
   MeetingResponseSchema,
   UpdateMeetingInputSchema,
+  decidePermission,
   type MeetingResponse,
 } from "@tcs/shared";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import {
+  MeetingUpdateError,
   applyMeetingUpdate,
   getMeetingById,
   type MeetingRow,
   type ResolveAuth,
 } from "../auth/index.js";
-import { createRbacGuards } from "../rbac/index.js";
 import type { SqliteDatabase } from "../db/open.js";
+import { sendApiError, validateRequest } from "../http/index.js";
+import { createRbacGuards } from "../rbac/index.js";
 import {
   executeVersionedWrite,
   readIdempotencyKey,
@@ -40,15 +45,10 @@ function meetingToResponse(meeting: MeetingRow): MeetingResponse {
   });
 }
 
-function formatZodError(error: {
-  issues: Array<{ path: PropertyKey[]; message: string }>;
-}): string {
-  const first = error.issues[0]!;
-  const path = first.path.map(String).join(".") || "body";
-  return `${path}: ${first.message}`;
-}
-
-function auditActorFromRequest(request: FastifyRequest): {
+function auditActorFromRequest(
+  request: FastifyRequest,
+  action: "view_races" | "edit_meeting_before_publication",
+): {
   tokenId?: string | null;
   role: string;
   name?: string | null;
@@ -61,7 +61,8 @@ function auditActorFromRequest(request: FastifyRequest): {
   if (auth.kind === "system_admin") {
     return { role: "system_admin", tokenId: null };
   }
-  const role = rbac?.roles[0] ?? "official";
+  const decision = rbac ? decidePermission(rbac.roles, action) : { allowed: false as const };
+  const role = decision.allowed ? decision.via : (rbac?.roles[0] ?? "official");
   return { role, tokenId: auth.tokenId };
 }
 
@@ -82,23 +83,22 @@ export async function registerMeetingRoutes(
       return;
     }
     delete request.auth;
-    void reply.status(401).send({
-      error: { code: "unauthorized", message: "Authentication required" },
-    });
+    void sendApiError(reply, 401, "unauthorized", "Authentication required");
   };
 
   app.get(
     "/api/v1/meetings/:meetingId",
     {
-      preHandler: [attachAuth, guards.requirePermission("view_races")],
+      preHandler: [attachAuth, guards.requirePermission("view_races"), guards.requireMeetingScope],
     },
     async (request, reply) => {
-      const meetingId = (request.params as { meetingId: string }).meetingId;
-      const meeting = getMeetingById(options.getDb(), meetingId);
+      const params = validateRequest(MeetingIdParamsSchema, request.params, reply, "params");
+      if (!params.ok) {
+        return params.response;
+      }
+      const meeting = getMeetingById(options.getDb(), params.data.meetingId);
       if (!meeting) {
-        return reply.status(404).send({
-          error: { code: "not_found", message: "Meeting not found" },
-        });
+        return sendApiError(reply, 404, "not_found", "Meeting not found");
       }
       return reply.send(meetingToResponse(meeting));
     },
@@ -108,27 +108,45 @@ export async function registerMeetingRoutes(
     "/api/v1/meetings/:meetingId",
     {
       // Permissions (RBAC) first — before idempotency or version (SPEC.md 6.1).
-      preHandler: [attachAuth, guards.requirePermission("edit_meeting_before_publication")],
+      preHandler: [
+        attachAuth,
+        guards.requirePermission("edit_meeting_before_publication"),
+        guards.requireMeetingScope,
+      ],
     },
     async (request, reply) => {
       const auth = request.auth!;
-      const meetingId = (request.params as { meetingId: string }).meetingId;
-      const parsed = UpdateMeetingInputSchema.safeParse(request.body ?? {});
-      if (!parsed.success) {
-        return reply.status(400).send({
-          error: { code: "bad_request", message: formatZodError(parsed.error) },
-        });
+      const params = validateRequest(MeetingIdParamsSchema, request.params, reply, "params");
+      if (!params.ok) {
+        return params.response;
+      }
+
+      const parsed = validateRequest(UpdateMeetingInputSchema, request.body ?? {}, reply);
+      if (!parsed.ok) {
+        return parsed.response;
       }
 
       const patch = parsed.data;
       const { version: bodyVersion, ...fields } = patch;
       if (Object.keys(fields).length === 0) {
-        return reply.status(400).send({
-          error: { code: "bad_request", message: "At least one meeting field is required" },
-        });
+        return sendApiError(reply, 400, "bad_request", "At least one meeting field is required");
+      }
+
+      const rawKey = readIdempotencyKey(request);
+      if (rawKey !== undefined) {
+        const keyParsed = IdempotencyKeySchema.safeParse(rawKey);
+        if (!keyParsed.success) {
+          return sendApiError(
+            reply,
+            400,
+            "bad_request",
+            "Idempotency-Key must be 1–128 printable ASCII characters without spaces",
+          );
+        }
       }
 
       const db = options.getDb();
+      const meetingId = params.data.meetingId;
       const expectedVersion = resolveExpectedVersion(request, bodyVersion);
       const path = `/api/v1/meetings/${meetingId}`;
 
@@ -136,7 +154,7 @@ export async function registerMeetingRoutes(
         const outcome = executeVersionedWrite({
           db,
           sessionId: auth.sessionId,
-          idempotencyKey: readIdempotencyKey(request),
+          idempotencyKey: rawKey,
           method: "PATCH",
           path,
           body: request.body ?? {},
@@ -148,7 +166,7 @@ export async function registerMeetingRoutes(
           },
           buildAudit: (before, after) => ({
             meetingId,
-            actor: auditActorFromRequest(request),
+            actor: auditActorFromRequest(request, "edit_meeting_before_publication"),
             action: "meeting.update",
             entity: "meeting",
             entityId: meetingId,
@@ -160,10 +178,10 @@ export async function registerMeetingRoutes(
 
         return sendSafeWriteOutcome(reply, outcome);
       } catch (error) {
-        const message = error instanceof Error ? error.message : "Unable to update meeting";
-        return reply.status(400).send({
-          error: { code: "bad_request", message },
-        });
+        if (error instanceof MeetingUpdateError) {
+          return sendApiError(reply, error.status, error.code, error.message);
+        }
+        throw error;
       }
     },
   );

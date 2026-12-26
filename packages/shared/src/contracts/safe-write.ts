@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CreateMeetingInputSchema, MeetingResponseSchema } from "./auth.js";
+import { CreateMeetingInputSchema, MeetingResponseSchema } from "./admin.js";
 
 /** Header names for safe writes (SPEC.md 6.1). */
 export const IDEMPOTENCY_KEY_HEADER = "idempotency-key" as const;
@@ -7,6 +7,15 @@ export const IF_MATCH_HEADER = "if-match" as const;
 
 /** Idempotency keys older than this are removed (SPEC.md 3.2 IdempotencyKey). */
 export const IDEMPOTENCY_KEY_TTL_MS = 24 * 60 * 60 * 1000;
+
+/** Idempotency-Key header value: 1–128 printable non-space ASCII characters. */
+export const IdempotencyKeySchema = z
+  .string()
+  .min(1)
+  .max(128)
+  .regex(/^[\x21-\x7E]+$/, "Must be printable ASCII without spaces");
+
+export type IdempotencyKey = z.infer<typeof IdempotencyKeySchema>;
 
 /**
  * PATCH /api/v1/meetings/{id} body (SPEC.md 6.2).
@@ -21,8 +30,6 @@ export type UpdateMeetingInput = z.infer<typeof UpdateMeetingInputSchema>;
 /**
  * 409 Conflict when If-Match / body version is stale (SPEC.md 6.1).
  * Includes the current server copy so the client can reload and compare.
- * Uses a loose `current` so resource-specific conflict schemas can narrow it.
- * Compatible with the shared `{ error: { code, message } }` envelope (PR #93).
  */
 export const VersionConflictResponseSchema = z.object({
   error: z.object({

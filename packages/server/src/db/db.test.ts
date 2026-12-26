@@ -203,7 +203,9 @@ describe("migrations", () => {
       expect(names).toEqual(expect.arrayContaining([...V01_TABLES, "schema_migrations"]));
 
       const idempotencyIndexes = db
-        .prepare(`SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'IdempotencyKey'`)
+        .prepare(
+          `SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'IdempotencyKey'`,
+        )
         .all() as Array<{ name: string }>;
       expect(idempotencyIndexes.map((row) => row.name)).toContain("idx_idempotency_key_created_at");
     } finally {

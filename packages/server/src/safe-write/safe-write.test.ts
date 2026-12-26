@@ -7,6 +7,7 @@ import { createMeeting, createSystemAdminSession } from "../auth/index.js";
 import { initDatabase, resolveDataPaths, type SqliteDatabase } from "../db/index.js";
 import { utcNowIso } from "../db/time.js";
 import {
+  executeIdempotentWrite,
   executeVersionedWrite,
   findIdempotencyRecord,
   insertIdempotencyRecord,
@@ -108,12 +109,62 @@ describe("executeVersionedWrite transactions", () => {
         }),
       ).toThrow("boom");
 
-      const row = db
-        .prepare(`SELECT name FROM Meeting WHERE id = ?`)
-        .get(meeting.id) as { name: string };
+      const row = db.prepare(`SELECT name FROM Meeting WHERE id = ?`).get(meeting.id) as {
+        name: string;
+      };
       expect(row.name).toBe("Rollback Meeting");
       expect(listAuditEntries(db, { action: "meeting.update" }).total).toBe(0);
       expect(findIdempotencyRecord(db, session.id, "rollback-key")).toBeUndefined();
+    } finally {
+      db.close();
+    }
+  });
+});
+
+describe("executeIdempotentWrite", () => {
+  it("stores a successful unversioned write and replays it on retry", async () => {
+    const db = await openTestDb();
+    try {
+      const session = createSystemAdminSession(db);
+      const meeting = createMeeting(db, {
+        name: "Lap Event Meeting",
+        startDate: "2026-12-25",
+        endDate: "2026-12-26",
+        venue: "Synthetic Velodrome",
+        trackLengthM: 250,
+        level: "national",
+      });
+      let applyCount = 0;
+
+      const run = () =>
+        executeIdempotentWrite({
+          db,
+          sessionId: session.id,
+          idempotencyKey: "lap-key",
+          method: "POST",
+          path: `/api/v1/meetings/${meeting.id}/lap-events`,
+          body: { delta: 1 },
+          apply: () => {
+            applyCount += 1;
+            return { id: "lap-1", delta: 1 };
+          },
+          buildAudit: (after) => ({
+            meetingId: meeting.id,
+            actor: { role: "system_admin" },
+            action: "lap_event.create",
+            entity: "lap_event",
+            entityId: after.id,
+            after,
+          }),
+        });
+
+      const first = run();
+      expect(first).toEqual({ kind: "success", status: 200, body: { id: "lap-1", delta: 1 } });
+      const retry = run();
+      expect(retry.kind).toBe("replay");
+      expect(retry).toMatchObject({ status: 200, body: { id: "lap-1", delta: 1 } });
+      expect(applyCount).toBe(1);
+      expect(listAuditEntries(db, { action: "lap_event.create" }).total).toBe(1);
     } finally {
       db.close();
     }

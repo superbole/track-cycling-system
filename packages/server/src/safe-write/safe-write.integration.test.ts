@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
+  ApiErrorResponseSchema,
   IDEMPOTENCY_KEY_HEADER,
   IF_MATCH_HEADER,
   MeetingVersionConflictResponseSchema,
@@ -65,7 +66,11 @@ function cookieHeader(sessionId: string, secret: string): string {
   return `${SESSION_COOKIE_NAME}=${signSessionCookieValue(sessionId, secret)}`;
 }
 
-async function buildTestApp(db: SqliteDatabase, paths: ReturnType<typeof resolveDataPaths>, sessionSecret: string) {
+async function buildTestApp(
+  db: SqliteDatabase,
+  paths: ReturnType<typeof resolveDataPaths>,
+  sessionSecret: string,
+) {
   const keys = loadQrSigningKey(paths);
   const resolveAuth = createResolveAuth({ getDb: () => db, sessionSecret });
   return buildApp({
@@ -411,7 +416,133 @@ describe("PATCH /api/v1/meetings/:id safe writes", () => {
         payload: { name: "X" },
       });
       expect(missingVersion.statusCode).toBe(400);
-      expect(missingVersion.json().error.code).toBe("version_required");
+      expect(ApiErrorResponseSchema.parse(missingVersion.json()).error.code).toBe(
+        "version_required",
+      );
+
+      const badKey = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/meetings/${meeting.id}`,
+        headers: {
+          cookie,
+          [IDEMPOTENCY_KEY_HEADER]: "has space",
+          [IF_MATCH_HEADER]: "0",
+        },
+        payload: { name: "X" },
+      });
+      expect(badKey.statusCode).toBe(400);
+      expect(ApiErrorResponseSchema.parse(badKey.json()).error.code).toBe("bad_request");
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("returns 403 when an official reads or writes another meeting", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const keys = loadQrSigningKey(paths);
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meetingA = createMeeting(db, {
+        name: "Meeting A",
+        startDate: "2026-12-25",
+        endDate: "2026-12-26",
+        venue: "Synthetic Velodrome",
+        trackLengthM: 250,
+        level: "national",
+      });
+      const meetingB = createMeeting(db, {
+        name: "Meeting B",
+        startDate: "2026-12-25",
+        endDate: "2026-12-26",
+        venue: "Synthetic Velodrome B",
+        trackLengthM: 250,
+        level: "national",
+      });
+      const official = createOfficialWithRoles(db, {
+        meetingId: meetingA.id,
+        personName: "Synthetic Secretary",
+        roles: ["race_secretary"],
+      });
+      const token = await issueQrToken(db, keys.privateKey, {
+        officialId: official.id,
+        publicUrl: PUBLIC_URL,
+        actor: { role: "system_admin" },
+      });
+      const session = createOfficialSession(db, {
+        tokenId: token.id,
+        expiresAt: token.expiresAt,
+      });
+      const cookie = cookieHeader(session.id, sessionSecret);
+
+      const readOther = await app.inject({
+        method: "GET",
+        url: `/api/v1/meetings/${meetingB.id}`,
+        headers: { cookie },
+      });
+      expect(readOther.statusCode).toBe(403);
+      expect(ApiErrorResponseSchema.parse(readOther.json()).error.code).toBe("forbidden");
+
+      const writeOther = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/meetings/${meetingB.id}`,
+        headers: {
+          cookie,
+          [IDEMPOTENCY_KEY_HEADER]: "cross-meeting",
+          [IF_MATCH_HEADER]: "0",
+        },
+        payload: { name: "Hijacked" },
+      });
+      expect(writeOther.statusCode).toBe(403);
+      expect(ApiErrorResponseSchema.parse(writeOther.json()).error.code).toBe("forbidden");
+
+      const own = await app.inject({
+        method: "GET",
+        url: `/api/v1/meetings/${meetingA.id}`,
+        headers: { cookie },
+      });
+      expect(own.statusCode).toBe(200);
+      expect(MeetingResponseSchema.parse(own.json()).id).toBe(meetingA.id);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("returns 409 meeting_published with a stable error code", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = createMeeting(db, {
+        name: "Published Meeting",
+        startDate: "2026-12-25",
+        endDate: "2026-12-26",
+        venue: "Synthetic Velodrome",
+        trackLengthM: 250,
+        level: "national",
+      });
+      db.prepare(`UPDATE Meeting SET published_at = ? WHERE id = ?`).run(
+        "2026-12-25T10:00:00.000Z",
+        meeting.id,
+      );
+      const admin = createSystemAdminSession(db);
+      const response = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/meetings/${meeting.id}`,
+        headers: {
+          cookie: cookieHeader(admin.id, sessionSecret),
+          [IDEMPOTENCY_KEY_HEADER]: "published-key",
+          [IF_MATCH_HEADER]: "0",
+        },
+        payload: { name: "After Publish" },
+      });
+      expect(response.statusCode).toBe(409);
+      expect(ApiErrorResponseSchema.parse(response.json())).toEqual({
+        error: {
+          code: "meeting_published",
+          message: "Meeting details cannot be edited after publication",
+        },
+      });
     } finally {
       await app.close();
       db.close();

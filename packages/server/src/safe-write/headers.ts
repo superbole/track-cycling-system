@@ -1,10 +1,7 @@
 import type { FastifyRequest } from "fastify";
 import { IDEMPOTENCY_KEY_HEADER, IF_MATCH_HEADER } from "@tcs/shared";
 
-function headerValue(
-  headers: FastifyRequest["headers"],
-  name: string,
-): string | undefined {
+function headerValue(headers: FastifyRequest["headers"], name: string): string | undefined {
   const raw = headers[name];
   if (Array.isArray(raw)) {
     return raw[0];

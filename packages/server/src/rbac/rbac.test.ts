@@ -474,4 +474,65 @@ describe("createRbacGuards behaviour", () => {
 
     db.close();
   });
+
+  it("requireMeetingScope allows System Admin and blocks officials from other meetings", async () => {
+    const db = await openTestDb();
+    const guards = createRbacGuards(() => db);
+    const meetingA = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    const meetingB = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+
+    const runScope = async (
+      auth: RequestAuth | undefined,
+      meetingId: string | undefined,
+    ): Promise<{ statusCode: number; body: unknown; allowed: boolean }> => {
+      let statusCode = 200;
+      let body: unknown;
+      let sent = false;
+      const reply = {
+        status(code: number) {
+          statusCode = code;
+          return this;
+        },
+        send(payload: unknown) {
+          sent = true;
+          body = payload;
+          return this;
+        },
+      } as unknown as FastifyReply;
+      const request = {
+        auth,
+        headers: {},
+        params: meetingId ? { meetingId } : {},
+      } as unknown as FastifyRequest;
+      await guards.requireMeetingScope(request, reply);
+      return { statusCode: sent ? statusCode : 200, body, allowed: !sent };
+    };
+
+    expect((await runScope(undefined, meetingA)).statusCode).toBe(401);
+
+    expect(
+      (await runScope({ kind: "system_admin", sessionId: "sess-scope-admin" }, meetingB)).allowed,
+    ).toBe(true);
+
+    const officialAuth: RequestAuth = {
+      kind: "official",
+      sessionId: "sess-scope-official",
+      officialId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+      meetingId: meetingA,
+      tokenId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+    };
+    expect((await runScope(officialAuth, meetingA)).allowed).toBe(true);
+
+    const other = await runScope(officialAuth, meetingB);
+    expect(other.statusCode).toBe(403);
+    expect(other.body).toEqual({
+      error: {
+        code: "forbidden",
+        message: "You do not have permission to perform this action",
+      },
+    });
+    expect((await runScope(officialAuth, undefined)).statusCode).toBe(403);
+
+    db.close();
+  });
 });
