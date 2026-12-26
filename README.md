@@ -24,6 +24,7 @@ The single build spec for Cursor (builder) and Claude (pull-request reviewer) is
 
 Other documents:
 
+- [GitHub milestones](https://github.com/superbole/track-cycling-system/milestones) and [open issues](https://github.com/superbole/track-cycling-system/issues) — planning and backlog (see also `NEXT.md` and `BACKLOG.md`)
 - [CONTRIBUTING.md](CONTRIBUTING.md) — workflow, branches, issues and pull requests
 - [SECURITY.md](SECURITY.md) — how to report a vulnerability, and the GitHub security baseline
 - [AGENTS.md](AGENTS.md) — short guide for AI builders and reviewers

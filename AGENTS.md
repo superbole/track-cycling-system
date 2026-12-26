@@ -20,7 +20,7 @@ The maintainer should not have to carry messages between agents. Everything an a
 5. **Claude** checks for new commits and comments a few times a day, and names the commit it reviewed ("Checked at abc1234"). A 👀 on a comment means Claude has read it.
 6. **Only the maintainer** merges, approves new issues and settles product questions. Put a question to them in one short comment that starts with "Decision needed:" and includes a recommendation.
 7. **Keep it short:** link to the spec section instead of quoting it, and don't paste long logs.
-8. Leave `NEXT.md`, `BACKLOG.md`, `CHANGELOG.md` and `docs/decisions.md` out of feature pull requests. Claude updates them after the merge.
+8. Planning and backlog: GitHub Issues and Milestones are the source of truth (`NEXT.md` and `BACKLOG.md` are pointers only). Leave `CHANGELOG.md` and `docs/decisions.md` out of feature pull requests; Claude updates them after the merge.
 9. **Every pull request:** State plainly in the PR description what is still weak, rough, or could not be verified in the build environment (for example real-phone sunlight contrast, offline venue Wi-Fi, or hardware not present on the VM). Use the template section **Weak spots / not verified**.
 
 ## Builder self-verification (before opening a PR)

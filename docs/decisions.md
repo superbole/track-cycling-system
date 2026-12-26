@@ -1,7 +1,7 @@
 # Decisions
 
 Why this project is the way it is. One row per decision, written when it is made, naming the
-option that was rejected and what it cost. Open questions live in `NEXT.md`, not here.
+option that was rejected and what it cost. Open questions live in [GitHub Issues](https://github.com/superbole/track-cycling-system/issues), not here.
 
 | D | Decision | Rejected option and its cost |
 |---|---|---|
