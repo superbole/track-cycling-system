@@ -31,6 +31,7 @@ The maintainer should not have to carry messages between agents. Everything an a
 4. Update the matching role guide under `docs/user-guide/` when a feature changes that role's behaviour.
 5. Conventional commits; link issues with `Closes #<n>` in PRs.
 6. Branch from `main`: `feature/…`, `fix/…`, or `docs/…`.
+7. **Test dates:** Never hard-code unpinned near-term calendar dates in tests or seeds. Pin the test clock or compute fixture dates relative to `now`. During PR review, flag unpinned literal date fixtures so calendar rollovers cannot break CI on `main`.
 
 ## Builder model tiers
 
