@@ -1,0 +1,255 @@
+import { CANONICAL_CATEGORIES, EntryOfficialResponseSchema } from "@tcs/shared";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { EntriesPage } from "./EntriesPage";
+
+const meetingId = "00000000-0000-4000-8000-000000000001";
+
+const officialMe = {
+  kind: "official" as const,
+  sessionId: "sess-1",
+  meetingId,
+  officialId: "off-1",
+  tokenId: "tok-1",
+  name: "Demo Secretary",
+  roles: ["race_secretary" as const],
+  tokenRoles: ["race_secretary" as const],
+};
+
+const sampleEntry = EntryOfficialResponseSchema.parse({
+  id: "00000000-0000-4000-8000-000000000010",
+  meetingId,
+  riderId: "00000000-0000-4000-8000-000000000011",
+  raceNumber: "7",
+  categoryId: "elite-men",
+  provinceOrClub: "Sample Club",
+  events: ["points"],
+  firstName: "Alex",
+  lastName: "Sample",
+  gender: "M",
+  version: 0,
+  riderVersion: 0,
+  csaId: "TEST-0099",
+});
+
+vi.mock("../api", () => ({
+  fetchAuthMe: vi.fn(),
+  fetchMeeting: vi.fn(),
+  fetchMeetingCategories: vi.fn(),
+  fetchEntries: vi.fn(),
+  createEntry: vi.fn(),
+  updateEntry: vi.fn(),
+  isApiError: (error: unknown) =>
+    typeof error === "object" &&
+    error !== null &&
+    "status" in error &&
+    "code" in error &&
+    "message" in error,
+  isEntryVersionConflict: (error: unknown) =>
+    typeof error === "object" &&
+    error !== null &&
+    (error as { code?: string }).code === "version_conflict" &&
+    "current" in (error as object),
+}));
+
+import * as api from "../api";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("EntriesPage", () => {
+  it("shows denied when the session is outside meeting scope", async () => {
+    vi.mocked(api.fetchAuthMe).mockResolvedValue({
+      ...officialMe,
+      meetingId: "00000000-0000-4000-8000-000000000099",
+    });
+
+    render(<EntriesPage meetingId={meetingId} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("entries-denied")).toHaveTextContent(/session scope/i);
+    });
+  });
+
+  it("shows 401 as denied", async () => {
+    vi.mocked(api.fetchAuthMe).mockRejectedValue({
+      status: 401,
+      code: "unauthorized",
+      message: "Authentication required",
+    });
+
+    render(<EntriesPage meetingId={meetingId} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("entries-denied")).toHaveTextContent("Authentication required");
+    });
+  });
+
+  it("rotates the idempotency key when the edit payload changes after a failure", async () => {
+    vi.mocked(api.fetchAuthMe).mockResolvedValue(officialMe);
+    vi.mocked(api.fetchMeeting).mockResolvedValue({
+      id: meetingId,
+      name: "Demo Meeting",
+      startDate: "2026-12-27",
+      endDate: "2026-12-30",
+      venue: "Track",
+      trackLengthM: 250,
+      level: "national",
+      province: null,
+      publishedAt: null,
+      closedAt: null,
+      version: 0,
+    });
+    vi.mocked(api.fetchMeetingCategories).mockResolvedValue({
+      categories: [...CANONICAL_CATEGORIES],
+    });
+    vi.mocked(api.fetchEntries).mockResolvedValue({ entries: [sampleEntry] });
+
+    vi.mocked(api.updateEntry).mockRejectedValue({
+      status: 500,
+      code: "request_failed",
+      message: "Server error",
+    });
+
+    render(<EntriesPage meetingId={meetingId} />);
+    await waitFor(() => {
+      expect(screen.getByTestId("entries-table")).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByLabelText(/Province or club/i), {
+      target: { value: "Club A" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => {
+      expect(api.updateEntry).toHaveBeenCalledTimes(1);
+    });
+    const firstKey = vi.mocked(api.updateEntry).mock.calls[0]?.[3];
+
+    fireEvent.change(screen.getByLabelText(/Province or club/i), {
+      target: { value: "Club B" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => {
+      expect(api.updateEntry).toHaveBeenCalledTimes(2);
+    });
+    const secondKey = vi.mocked(api.updateEntry).mock.calls[1]?.[3];
+    expect(firstKey).not.toBe(secondKey);
+  });
+
+  it("reuses the idempotency key when retrying the same edit payload", async () => {
+    vi.mocked(api.fetchAuthMe).mockResolvedValue(officialMe);
+    vi.mocked(api.fetchMeeting).mockResolvedValue({
+      id: meetingId,
+      name: "Demo Meeting",
+      startDate: "2026-12-27",
+      endDate: "2026-12-30",
+      venue: "Track",
+      trackLengthM: 250,
+      level: "national",
+      province: null,
+      publishedAt: null,
+      closedAt: null,
+      version: 0,
+    });
+    vi.mocked(api.fetchMeetingCategories).mockResolvedValue({
+      categories: [...CANONICAL_CATEGORIES],
+    });
+    vi.mocked(api.fetchEntries).mockResolvedValue({ entries: [sampleEntry] });
+
+    vi.mocked(api.updateEntry)
+      .mockRejectedValueOnce({ status: 500, code: "request_failed", message: "Server error" })
+      .mockResolvedValueOnce({ ...sampleEntry, provinceOrClub: "Updated Club", version: 1 });
+
+    render(<EntriesPage meetingId={meetingId} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("entries-table")).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByLabelText(/Province or club/i), {
+      target: { value: "Updated Club" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => {
+      expect(api.updateEntry).toHaveBeenCalledTimes(1);
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => {
+      expect(api.updateEntry).toHaveBeenCalledTimes(2);
+    });
+
+    const firstKey = vi.mocked(api.updateEntry).mock.calls[0]?.[3];
+    const secondKey = vi.mocked(api.updateEntry).mock.calls[1]?.[3];
+    expect(firstKey).toBe(secondKey);
+  });
+
+  it("shows conflict banner and preserves draft until reload", async () => {
+    vi.mocked(api.fetchAuthMe).mockResolvedValue(officialMe);
+    vi.mocked(api.fetchMeeting).mockResolvedValue({
+      id: meetingId,
+      name: "Demo Meeting",
+      startDate: "2026-12-27",
+      endDate: "2026-12-30",
+      venue: "Track",
+      trackLengthM: 250,
+      level: "national",
+      province: null,
+      publishedAt: null,
+      closedAt: null,
+      version: 0,
+    });
+    vi.mocked(api.fetchMeetingCategories).mockResolvedValue({
+      categories: [...CANONICAL_CATEGORIES],
+    });
+    vi.mocked(api.fetchEntries).mockResolvedValue({ entries: [sampleEntry] });
+
+    const serverCopy = { ...sampleEntry, version: 2, riderVersion: 1, firstName: "Server" };
+    vi.mocked(api.updateEntry)
+      .mockRejectedValueOnce({
+        status: 409,
+        code: "version_conflict",
+        message: "Changed elsewhere",
+        current: serverCopy,
+      })
+      .mockResolvedValueOnce({
+        ...sampleEntry,
+        firstName: "Draft Kept",
+        provinceOrClub: "Updated",
+        version: 3,
+      });
+
+    render(<EntriesPage meetingId={meetingId} />);
+    await waitFor(() => {
+      expect(screen.getByTestId("entries-table")).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByLabelText(/First name/i), { target: { value: "Draft Kept" } });
+    fireEvent.change(screen.getByLabelText(/Province or club/i), {
+      target: { value: "Updated" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("entry-conflict")).toBeInTheDocument();
+    });
+    expect(screen.getByLabelText(/First name/i)).toHaveValue("Draft Kept");
+
+    fireEvent.click(screen.getByRole("button", { name: /Reload entry from server/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => {
+      expect(api.updateEntry).toHaveBeenLastCalledWith(
+        meetingId,
+        sampleEntry.id,
+        expect.objectContaining({ riderVersion: 1 }),
+        expect.any(String),
+        2,
+      );
+    });
+  });
+});

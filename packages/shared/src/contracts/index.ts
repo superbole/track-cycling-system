@@ -96,6 +96,7 @@ export {
   EntryOfficialResponseSchema,
   EntryPublicResponseSchema,
   EventsSchema,
+  isNationalIdLike,
   MeetingEntryParamsSchema,
   MeetingRiderParamsSchema,
   RaceNumberSchema,

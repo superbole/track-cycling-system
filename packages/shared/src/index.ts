@@ -30,6 +30,7 @@ export {
   EntryOfficialResponseSchema,
   EntryPublicResponseSchema,
   EventsSchema,
+  isNationalIdLike,
   GenerateMeetingTokenBodySchema,
   HealthResponseSchema,
   IDEMPOTENCY_KEY_HEADER,

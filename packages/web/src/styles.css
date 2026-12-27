@@ -213,6 +213,58 @@ body {
   color: var(--ink);
 }
 
+.form__hint {
+  margin: -0.35rem 0 0.5rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.form__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: center;
+}
+
+.entries-table-wrap {
+  overflow-x: auto;
+  margin-top: 0.5rem;
+}
+
+.entries-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.95rem;
+}
+
+.entries-table th,
+.entries-table td {
+  padding: 0.65rem 0.55rem;
+  border-bottom: 1px solid rgb(11 61 46 / 12%);
+  text-align: left;
+  vertical-align: top;
+}
+
+.entries-table th {
+  color: var(--muted);
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.button--small {
+  padding: 0.45rem 0.75rem;
+  font-size: 0.9rem;
+}
+
+.conflict {
+  margin-top: 1rem;
+  padding: 1.25rem;
+  border: 2px solid #c45a11;
+  border-radius: var(--radius);
+  background: #fff8f0;
+}
+
 .button {
   justify-self: start;
   margin-top: 0.35rem;

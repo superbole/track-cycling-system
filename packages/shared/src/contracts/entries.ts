@@ -14,13 +14,18 @@ export const RaceNumberSchema = z
 
 const NATIONAL_ID_LIKE = /^\d{13}$/;
 
+/** POPIA: reject values that look like a 13-digit national ID (SPEC.md 7.1, 8.2). */
+export function isNationalIdLike(value: string): boolean {
+  return NATIONAL_ID_LIKE.test(value.trim());
+}
+
 /** Optional CSA ID. 13-digit national-ID lookalikes are rejected (SPEC.md 7.1, 8.2). */
 export const CsaIdSchema = z
   .string()
   .trim()
   .min(1)
   .max(64)
-  .refine((value) => !NATIONAL_ID_LIKE.test(value), {
+  .refine((value) => !isNationalIdLike(value), {
     message: "National ID numbers are never stored",
   });
 

@@ -1,20 +1,32 @@
-import { canPerform, type EntriesImportDryRunResponse } from "@tcs/shared";
+import type { AuthMeResponse, EntriesImportDryRunResponse } from "@tcs/shared";
 import { useEffect, useState, type ChangeEvent } from "react";
 import {
   commitEntriesImport,
   downloadSampleEntriesCsv,
   dryRunEntriesImport,
   fetchAuthMe,
+  fetchEntries,
   fetchMeeting,
-  fetchMeetingEntries,
   isApiError,
 } from "../api";
+import { canImportEntriesCsv, effectiveOfficialRoles } from "../lib/entryPermissions";
+
+export type EntriesImportPageProps = {
+  meetingId: string;
+};
 
 type Phase =
   | { kind: "loading" }
   | { kind: "denied"; message: string }
-  | { kind: "ready"; meetingId: string; meetingName: string | null }
+  | { kind: "ready"; meetingId: string; meetingName: string }
   | { kind: "error"; message: string };
+
+function resolveMeetingId(auth: AuthMeResponse, routeMeetingId: string): string | null {
+  if (auth.kind === "official") {
+    return auth.meetingId === routeMeetingId ? routeMeetingId : null;
+  }
+  return routeMeetingId;
+}
 
 function triggerDownload(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
@@ -25,7 +37,7 @@ function triggerDownload(blob: Blob, filename: string): void {
   URL.revokeObjectURL(url);
 }
 
-export function EntriesImportPage() {
+export function EntriesImportPage({ meetingId }: EntriesImportPageProps) {
   const [phase, setPhase] = useState<Phase>({ kind: "loading" });
   const [csvText, setCsvText] = useState<string | null>(null);
   const [fileName, setFileName] = useState<string | null>(null);
@@ -41,14 +53,16 @@ export function EntriesImportPage() {
 
     const load = async () => {
       try {
-        const me = await fetchAuthMe();
-        if (me.kind !== "official") {
+        const auth = await fetchAuthMe();
+        const scopedId = resolveMeetingId(auth, meetingId);
+        if (!scopedId) {
           if (!cancelled) {
-            setPhase({ kind: "denied", message: "Official sign-in required. Scan your QR code." });
+            setPhase({ kind: "denied", message: "This meeting is outside your session scope." });
           }
           return;
         }
-        if (!canPerform(me.roles, "import_entries_or_records")) {
+        const roles = effectiveOfficialRoles(auth);
+        if (!canImportEntriesCsv(roles)) {
           if (!cancelled) {
             setPhase({
               kind: "denied",
@@ -58,14 +72,14 @@ export function EntriesImportPage() {
           return;
         }
         const [listed, meeting] = await Promise.all([
-          fetchMeetingEntries(me.meetingId),
-          fetchMeeting(me.meetingId),
+          fetchEntries(scopedId),
+          fetchMeeting(scopedId),
         ]);
         if (!cancelled) {
           setEntryCount(listed.entries.length);
           setPhase({
             kind: "ready",
-            meetingId: me.meetingId,
+            meetingId: scopedId,
             meetingName: meeting.name,
           });
         }
@@ -87,7 +101,7 @@ export function EntriesImportPage() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [meetingId]);
 
   const onPickFile = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -159,7 +173,7 @@ export function EntriesImportPage() {
         setMessage("Import was not committed.");
         return;
       }
-      const listed = await fetchMeetingEntries(phase.meetingId);
+      const listed = await fetchEntries(phase.meetingId);
       setEntryCount(listed.entries.length);
       setMessageTone("success");
       setMessage(
@@ -184,10 +198,17 @@ export function EntriesImportPage() {
         <h1 className="shell__title">Import entries</h1>
         <p className="shell__lede">
           Download the sample CSV, run a dry run to check errors, then commit when the file is
-          clean.
+          clean. CSV import only adds new riders; race numbers already in the meeting are rejected.
+          Fix mistakes on the Entries form.
         </p>
         <p className="shell__nav">
           <a href="/">Home</a>
+          {phase.kind === "ready" ? (
+            <>
+              {" · "}
+              <a href={`/meetings/${phase.meetingId}/entries`}>Entries</a>
+            </>
+          ) : null}
         </p>
       </header>
 
@@ -205,7 +226,7 @@ export function EntriesImportPage() {
         <section className="status">
           <h2 className="status__heading">Meeting</h2>
           <p className="status__body">
-            {phase.meetingName ? phase.meetingName : "Current meeting"} ·{" "}
+            {phase.meetingName} ·{" "}
             {entryCount === null
               ? "…"
               : `${entryCount} entr${entryCount === 1 ? "y" : "ies"} loaded`}
