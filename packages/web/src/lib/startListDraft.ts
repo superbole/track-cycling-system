@@ -1,5 +1,6 @@
 import type { StartListEntryOfficial, StartListResponse, StartSide } from "@tcs/shared";
 import { isScratchLineStatus } from "./startListPermissions.js";
+import { type DropPlacement, insertIntoList } from "./startListReorder.js";
 
 export type DraftState = {
   railOrder: string[];
@@ -79,7 +80,7 @@ export function buildPutEntries(
 ): Array<{
   entryId: string;
   startPosition: number;
-  startSide: StartSide | null;
+  startSide?: StartSide | null;
   version: number;
 }> {
   const rows = officialRows(list);
@@ -89,12 +90,15 @@ export function buildPutEntries(
   const activePayload = activeIds.map((entryId) => {
     const row = byId.get(entryId)!;
     position += 1;
-    return {
+    const base = {
       entryId,
       startPosition: position,
-      startSide: useRailSides ? (draft.sides[entryId] ?? "rail") : null,
       version: draft.versions[entryId] ?? row.version,
     };
+    if (useRailSides) {
+      return { ...base, startSide: draft.sides[entryId] ?? "rail" };
+    }
+    return base;
   });
   const scratch = rows
     .filter((row) => isScratchLineStatus(row.status))
@@ -105,16 +109,7 @@ export function buildPutEntries(
       startSide: row.startSide,
       version: row.version,
     }));
-  const readOnly = rows
-    .filter((row) => row.status != null && !isScratchLineStatus(row.status))
-    .sort((a, b) => a.startPosition - b.startPosition)
-    .map((row) => ({
-      entryId: row.entryId,
-      startPosition: ++position,
-      startSide: row.startSide,
-      version: row.version,
-    }));
-  return [...activePayload, ...readOnly, ...scratch];
+  return [...activePayload, ...scratch];
 }
 
 export function countMissingEligible(list: StartListResponse): number {
@@ -126,8 +121,9 @@ export function moveActiveEntry(
   draft: DraftState,
   entryId: string,
   targetSection: "rail" | "blue" | "plain",
-  insertBeforeId: string | null,
+  anchorId: string | null,
   useRailSides: boolean,
+  placement: DropPlacement = anchorId === null ? "end" : "before",
 ): DraftState {
   const remove = (ids: string[]) => ids.filter((id) => id !== entryId);
   const next: DraftState = {
@@ -137,22 +133,16 @@ export function moveActiveEntry(
     plainOrder: remove(draft.plainOrder),
     sides: { ...draft.sides },
   };
-  const place = (list: string[]): string[] => {
-    const copy = [...list];
-    const at = insertBeforeId ? copy.indexOf(insertBeforeId) : copy.length;
-    copy.splice(at < 0 ? copy.length : at, 0, entryId);
-    return copy;
-  };
   if (useRailSides) {
     if (targetSection === "blue") {
-      next.blueOrder = place(next.blueOrder);
+      next.blueOrder = insertIntoList(next.blueOrder, entryId, anchorId, placement);
       next.sides[entryId] = "blue_band";
     } else {
-      next.railOrder = place(next.railOrder);
+      next.railOrder = insertIntoList(next.railOrder, entryId, anchorId, placement);
       next.sides[entryId] = "rail";
     }
   } else {
-    next.plainOrder = place(next.plainOrder);
+    next.plainOrder = insertIntoList(next.plainOrder, entryId, anchorId, placement);
     next.sides[entryId] = null;
   }
   return renumberDraft(next, useRailSides);
@@ -222,7 +212,20 @@ export function nudgeActiveEntry(
     return draft;
   }
   const swap = index + direction;
-  if (swap < 0 || swap >= ids.length) {
+  if (swap < 0) {
+    return draft;
+  }
+  if (swap >= ids.length) {
+    if (useRailSides && direction === 1 && draft.railOrder.includes(entryId)) {
+      if (draft.blueOrder.length === 0) {
+        return moveActiveEntry(draft, entryId, "blue", null, true, "end");
+      }
+    }
+    if (useRailSides && direction === -1 && draft.blueOrder.includes(entryId)) {
+      if (draft.railOrder.length === 0) {
+        return moveActiveEntry(draft, entryId, "rail", null, true, "end");
+      }
+    }
     return draft;
   }
   const other = ids[swap]!;
@@ -251,5 +254,6 @@ export function nudgeActiveEntry(
     }
     return next;
   }
-  return moveActiveEntry(draft, entryId, b, other, useRailSides);
+  const placement = direction === 1 ? "before" : "after";
+  return moveActiveEntry(draft, entryId, b, other, useRailSides, placement);
 }

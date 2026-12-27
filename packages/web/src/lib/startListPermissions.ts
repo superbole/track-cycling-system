@@ -4,6 +4,11 @@ export function isRaceBeforeStart(raceStatus: string): boolean {
   return raceStatus === "scheduled" || raceStatus === "start_list";
 }
 
+/** No DNS/WD (or other status changes) once the result is locked or the race is cancelled. */
+export function isRaceStatusLockedForStatusChanges(raceStatus: string): boolean {
+  return raceStatus === "official" || raceStatus === "corrected" || raceStatus === "cancelled";
+}
+
 export function isStartListPutBlockedByRacePhase(raceStatus: string): boolean {
   return raceStatus === "racing" || raceStatus === "provisional";
 }
@@ -46,6 +51,9 @@ export function canSetRiderStatus(
   raceStatus: string,
 ): boolean {
   if (status === null) {
+    return false;
+  }
+  if (isRaceStatusLockedForStatusChanges(raceStatus)) {
     return false;
   }
   const action = permissionForRiderStatus(status);
@@ -97,6 +105,9 @@ export function swipeActionsForRoles(
   raceStatus: string,
 ): { right?: SwipeAction; left?: SwipeAction } {
   const out: { right?: SwipeAction; left?: SwipeAction } = {};
+  if (isRaceStatusLockedForStatusChanges(raceStatus)) {
+    return out;
+  }
   if (canChangeRiderStatus(roles, null, "DNS", raceStatus)) {
     out.right = "dns";
   }

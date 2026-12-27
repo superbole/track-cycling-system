@@ -12,6 +12,7 @@ import type { RequestAuth, ResolvedRoles } from "./types.js";
 export type GetDatabase = () => SqliteDatabase;
 
 export type RbacGuards = {
+  requireAnyPermission: (actions: readonly PermissionAction[]) => preHandlerHookHandler;
   /**
    * Fastify preHandler: require a session and permission for `action`.
    * Loads roles from SQLite on every request for official sessions.
@@ -107,8 +108,21 @@ export function createRbacGuards(getDb: GetDatabase): RbacGuards {
     }
   };
 
+  const requireAnyPermission = (actions: readonly PermissionAction[]): preHandlerHookHandler => {
+    return async (request, reply) => {
+      const resolved = resolveAndAttach(request);
+      if (!resolved) {
+        return sendUnauthorized(reply);
+      }
+      if (!actions.some((action) => canPerform(resolved.roles, action))) {
+        return sendForbidden(reply);
+      }
+    };
+  };
+
   return {
     requirePermission,
+    requireAnyPermission,
     attachRoles,
     requireMeetingScope,
     assertPermission: (roles, action) => decidePermission(roles, action),

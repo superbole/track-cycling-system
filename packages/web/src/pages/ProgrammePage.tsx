@@ -418,6 +418,9 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
   const canEdit = canBuildProgramme(roles) && !page.meeting.publishedAt;
   const canPublish = canBuildProgramme(roles) && !page.meeting.publishedAt;
   const canToggleStartListSides = canBuildProgramme(roles);
+  const startListSidesLocked = page.races.some((race) =>
+    ["racing", "provisional", "official", "corrected"].includes(race.status),
+  );
   const canStatus = canChangeRaceStatus(roles);
 
   const isRaceSetupLocked = (race: RaceResponse): boolean =>
@@ -461,15 +464,27 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
 
       <section className="status">
         {canToggleStartListSides ? (
-          <label className="programme-start-list-sides" data-testid="start-list-rail-sides">
-            <input
-              type="checkbox"
-              checked={page.meeting.startListUseRailSides}
-              disabled={pending}
-              onChange={(event) => void toggleStartListSides(event.target.checked)}
-            />
-            Use rail and blue band on start lists
-          </label>
+          <div className="programme-start-list-sides-wrap">
+            <label className="programme-start-list-sides" data-testid="start-list-rail-sides">
+              <input
+                type="checkbox"
+                checked={page.meeting.startListUseRailSides}
+                disabled={pending || startListSidesLocked}
+                onChange={(event) => void toggleStartListSides(event.target.checked)}
+              />
+              Use rail and blue band on start lists
+            </label>
+            {startListSidesLocked ? (
+              <p className="status__body status__body--compact">
+                Locked after the first race has started. Turning the setting off only hides sides;
+                stored rail and blue assignments stay on the server.
+              </p>
+            ) : page.meeting.publishedAt ? (
+              <p className="status__body status__body--compact">
+                You can change this after publication until a race starts.
+              </p>
+            ) : null}
+          </div>
         ) : null}
         <div className="entries-toolbar">
           {canEdit ? (

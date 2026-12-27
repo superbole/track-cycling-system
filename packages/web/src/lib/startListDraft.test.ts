@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { StartListResponseSchema, type StartListEntryOfficial } from "@tcs/shared";
-import { draftEquals, initDraft, moveActiveEntry, nudgeActiveEntry } from "./startListDraft.js";
+import {
+  buildPutEntries,
+  draftEquals,
+  initDraft,
+  moveActiveEntry,
+  nudgeActiveEntry,
+} from "./startListDraft.js";
+import { dropPlacementForDrag } from "./startListReorder.js";
 
 const MEETING = "00000000-0000-4000-8000-0000000000aa";
 const RACE = "00000000-0000-4000-8000-0000000000bb";
@@ -57,6 +64,30 @@ describe("startListDraft", () => {
     expect(moved.blueOrder).toEqual([b]);
     expect(moved.railOrder).toEqual([a]);
     expect(moved.sides[b]).toBe("blue_band");
+  });
+
+  it("does not duplicate DNQ riders in PUT payload", () => {
+    const a = "00000000-0000-4000-8000-000000000001";
+    const b = "00000000-0000-4000-8000-000000000002";
+    const dnqRow = { ...row(b, 2, "2"), status: "DNQ" as const };
+    const list = listWith([row(a, 1, "1"), dnqRow]);
+    const draft = initDraft(list, false);
+    const payload = buildPutEntries(list, draft, false);
+    expect(payload.map((item) => item.entryId)).toEqual([a, b]);
+    expect(payload.every((item) => !("startSide" in item) || item.startSide === undefined)).toBe(
+      true,
+    );
+  });
+
+  it("moves a rider down by one with after placement", () => {
+    const a = "00000000-0000-4000-8000-000000000001";
+    const b = "00000000-0000-4000-8000-000000000002";
+    const list = listWith([row(a, 1, "1"), row(b, 2, "2")]);
+    const draft = initDraft(list, false);
+    const placement = dropPlacementForDrag(draft, a, b, false);
+    expect(placement).toBe("after");
+    const moved = moveActiveEntry(draft, a, "plain", b, false, placement);
+    expect(moved.plainOrder).toEqual([b, a]);
   });
 
   it("swaps plain order with keyboard nudge", () => {

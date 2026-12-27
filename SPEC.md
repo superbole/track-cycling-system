@@ -197,7 +197,7 @@ Types below are SQLite storage types. All tables have `created_at` and `updated_
 | province | TEXT nullable | For provincial meetings, the province whose records apply |
 | published_at | TEXT nullable | Once set, race distances are locked (section 3.3) |
 | closed_at | TEXT nullable | QR tokens expire when the meeting closes |
-| start_list_use_rail_sides | BOOLEAN | Meeting-wide; when true, start lists use Rail and Blue band sections (default false) |
+| start_list_use_rail_sides | BOOLEAN | Meeting-wide; when true, start lists use Rail and Blue band sections (default false). May be changed after publication until any race in the meeting has started (`racing`, `provisional`, `official`, or `corrected`; a race cancelled before start does not lock). When false, the UI hides sides but stored `start_side` values are kept |
 | version | INTEGER | |
 
 **Category** — canonical categories
@@ -569,9 +569,9 @@ Results appear on the live screen as soon as they are entered, marked **Provisio
 
 | Role | In V1 app? | Summary |
 |---|---|---|
-| Race Secretary | Yes | Entries, imports, start lists, day entries, WD on the start list |
+| Race Secretary | Yes | Entries, imports, start lists, day entries, WD and DNQ on the start list |
 | Judge | Yes | Records sprint places, finishing orders, final-lap order, 1500m times |
-| Judge Referee | Yes | Second in charge to the PC; DNF, DSQ, WBC; sign-off; lap gains/losses (to confirm) |
+| Judge Referee | Yes | Second in charge to the PC; DNS on the start list (before start); DNF, DSQ, WBC; sign-off; lap gains/losses (to confirm) |
 | PC (President of the Commissaires Panel) | Yes | Can do anything on race day |
 | Race Director | Yes (limited) | View everything, schedule and setup before publication; no result edits |
 | Combined live screen | Yes, view only | Commentator and spectators |
@@ -612,6 +612,7 @@ Legend: **Yes** = allowed; **No** = not allowed; **Override** = allowed as PC ov
 | Set DNF, DSQ, WBC | No | No | Yes | Yes | No | No | No |
 | Set REL (proposed) | No | No | Yes | Yes | No | No | No |
 | Set DNS (start list before start; PC while racing/provisional) | No | No | Yes | Yes | No | No | No |
+| Set WD or DNQ on the start list **until the race starts** (including after the list is closed; distinct from add/scratch after close) | Yes | No | No | Yes | No | No | No |
 | Open/close start list, seed/reorder start list, assign start positions | Yes | No | No | Override | No | No | No |
 | Add/scratch a rider **before** start list closes | Yes | No | No | Yes | No | No | No |
 | Add/scratch a rider **after** start list closes | No | No | No | Yes | No | No | No |

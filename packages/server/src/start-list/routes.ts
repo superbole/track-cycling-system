@@ -6,6 +6,7 @@ import {
   StartListResponseSchema,
   UpdateStartListRiderStatusInputSchema,
   permissionForRiderStatus,
+  RIDER_STATUS_PERMISSION_ACTIONS,
 } from "@tcs/shared";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { ResolveAuth } from "../auth/index.js";
@@ -103,7 +104,7 @@ export async function registerStartListRoutes(
   app.put(
     "/api/v1/races/:raceId/start-list",
     {
-      preHandler: [attachAuth, guards.attachRoles],
+      preHandler: [attachAuth, guards.attachRoles, guards.requirePermission("manage_start_list")],
     },
     async (request, reply) => {
       const auth = request.auth!;
@@ -223,19 +224,29 @@ export async function registerStartListRoutes(
 
   app.post(
     "/api/v1/races/:raceId/start-list/close",
-    { preHandler: [attachAuth, guards.attachRoles] },
+    {
+      preHandler: [attachAuth, guards.attachRoles, guards.requirePermission("manage_start_list")],
+    },
     closeOrOpen(true),
   );
 
   app.post(
     "/api/v1/races/:raceId/start-list/open",
-    { preHandler: [attachAuth, guards.attachRoles] },
+    {
+      preHandler: [attachAuth, guards.attachRoles, guards.requirePermission("manage_start_list")],
+    },
     closeOrOpen(false),
   );
 
   app.patch(
     "/api/v1/races/:raceId/riders/:entryId/status",
-    { preHandler: [attachAuth, guards.attachRoles] },
+    {
+      preHandler: [
+        attachAuth,
+        guards.attachRoles,
+        guards.requireAnyPermission(RIDER_STATUS_PERMISSION_ACTIONS),
+      ],
+    },
     async (request, reply) => {
       const auth = request.auth!;
       const params = validateRequest(RaceEntryParamsSchema, request.params, reply, "params");

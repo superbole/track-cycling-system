@@ -46,10 +46,12 @@ import {
   canEditStartListRows,
   canManageStartList,
   isRaceBeforeStart,
+  isRaceStatusLockedForStatusChanges,
   isReadOnlyLineStatus,
   swipeActionsForRoles,
   type SwipeAction,
 } from "../lib/startListPermissions";
+import { dropPlacementForDrag, type DropPlacement } from "../lib/startListReorder";
 
 export type StartListPageProps = {
   meetingId: string;
@@ -167,7 +169,11 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
     page.kind === "ok" && draft != null && baseline != null
       ? !draftEquals(draft, baseline, useRailSides)
       : false;
-  const swipe = page.kind === "ok" ? swipeActionsForRoles(roles, page.race.status) : {};
+  const raceStatus = page.kind === "ok" ? page.race.status : "scheduled";
+  const statusLocked = isRaceStatusLockedForStatusChanges(raceStatus);
+  const swipe =
+    page.kind === "ok" && !statusLocked ? swipeActionsForRoles(roles, page.race.status) : {};
+  const canSwipeStatuses = Object.keys(swipe).length > 0;
 
   const rowById = useMemo(() => {
     if (page.kind !== "ok") {
@@ -221,11 +227,12 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
       if (isStartListVersionConflict(error)) {
         setFormError(error.message);
         syncDraftFromList(error.current, useRailSides);
+        const race = await fetchRace(raceId);
         setPage({
           kind: "ok",
           auth: page.auth,
           meeting: page.meeting,
-          race: page.race,
+          race,
           startList: error.current,
         });
       } else {
@@ -277,6 +284,7 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
       syncDraftFromList(startList, useRailSides);
     } else {
       setDraft(applyServerListToDraft(draft, startList, useRailSides));
+      setBaseline(applyServerListToDraft(baseline, startList, useRailSides));
     }
     setPage({ kind: "ok", auth: page.auth, meeting: page.meeting, race: page.race, startList });
   };
@@ -306,6 +314,8 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
     } catch (error) {
       if (isStartListVersionConflict(error)) {
         setFormError(STATUS_VERSION_CONFLICT_MESSAGE);
+        const race = await fetchRace(raceId);
+        setPage((prev) => (prev.kind === "ok" ? { ...prev, race } : prev));
         applyStatusResponse(error.current);
       } else {
         setFormError(isApiError(error) ? error.message : "Status update failed");
@@ -319,12 +329,51 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
     void setStatus(row, statusFromSwipe(action));
   };
 
-  const handleDropOn = (targetSection: ListSection, insertBeforeId: string | null) => {
+  const handleDropOn = (
+    targetSection: ListSection,
+    anchorId: string | null,
+    placement?: DropPlacement,
+  ) => {
     if (!draft || !draggingEntryId || !canEditRows) {
       return;
     }
-    setDraft(moveActiveEntry(draft, draggingEntryId, targetSection, insertBeforeId, useRailSides));
+    const resolvedPlacement =
+      placement ??
+      (anchorId && draggingEntryId
+        ? dropPlacementForDrag(draft, draggingEntryId, anchorId, useRailSides)
+        : "end");
+    setDraft(
+      moveActiveEntry(
+        draft,
+        draggingEntryId,
+        targetSection,
+        anchorId,
+        useRailSides,
+        resolvedPlacement,
+      ),
+    );
     setDraggingEntryId(null);
+  };
+
+  const resolvePointerDrop = (
+    targetSection: ListSection,
+    entryId: string | null,
+    after: boolean,
+  ) => {
+    if (!draft || !draggingEntryId || !canEditRows) {
+      return;
+    }
+    if (entryId === draggingEntryId) {
+      setDraggingEntryId(null);
+      return;
+    }
+    const placement: DropPlacement =
+      entryId === null
+        ? "end"
+        : after
+          ? "after"
+          : dropPlacementForDrag(draft, draggingEntryId, entryId, useRailSides);
+    handleDropOn(targetSection, entryId, placement);
   };
 
   const renderActiveList = (section: ListSection, entryIds: string[], title?: string) => {
@@ -336,14 +385,26 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
         {title ? <h2 className="start-list-section__title">{title}</h2> : null}
         <ul
           className="start-list-ul"
-          onDragOver={(event) => {
-            event.preventDefault();
-          }}
-          onDrop={(event) => {
-            event.preventDefault();
-            handleDropOn(section, null);
+          data-drop-section={section}
+          onPointerUp={(event) => {
+            if (!draggingEntryId) {
+              return;
+            }
+            const target = event.target as HTMLElement;
+            if (target.closest(".start-list-dropzone")) {
+              resolvePointerDrop(section, null, false);
+            }
           }}
         >
+          {entryIds.length === 0 ? (
+            <li
+              className="start-list-dropzone"
+              data-drop-section={section}
+              data-testid={`start-list-dropzone-${section}`}
+            >
+              Drop riders here
+            </li>
+          ) : null}
           {entryIds.map((entryId) => {
             const row = rowById.get(entryId);
             if (!row) {
@@ -351,11 +412,12 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
             }
             const readOnly = isReadOnlyLineStatus(row.status);
             const editableRow = canEditRows && !readOnly;
-            const dragHandleProps = editableRow
+            const reorderHandle = editableRow
               ? {
-                  draggable: true as const,
-                  onDragStart: () => setDraggingEntryId(entryId),
-                  onDragEnd: () => setDraggingEntryId(null),
+                  onGrab: () => setDraggingEntryId(entryId),
+                  onDrop: (targetId: string | null, after: boolean) =>
+                    resolvePointerDrop(section, targetId, after),
+                  onRelease: () => setDraggingEntryId(null),
                   onKeyDown: (event: KeyboardEvent) => {
                     if (event.key === "ArrowUp") {
                       event.preventDefault();
@@ -368,29 +430,30 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
                   },
                   tabIndex: 0,
                   "aria-label": `Reorder rider ${row.entry.raceNumber}`,
+                  dragging: draggingEntryId === entryId,
                 }
               : undefined;
+            const canSwipeRow = Boolean(
+              canSwipeStatuses &&
+                !readOnly &&
+                ((swipe.right && canChangeRiderStatus(roles, row.status, "DNS", raceStatus)) ||
+                  (swipe.left && canChangeRiderStatus(roles, row.status, "WD", raceStatus))),
+            );
             return (
               <StartListRiderRow
                 key={entryId}
                 row={row}
                 position={positionById.get(entryId) ?? row.startPosition}
-                editable={editableRow}
+                canReorder={Boolean(editableRow)}
+                canSwipe={canSwipeRow}
+                statusPending={pending}
                 swipe={swipe}
                 onSwipeAction={(action) => onSwipeAction(row, action)}
                 readOnlyStatus={readOnly ? row.status : null}
                 dropTargetProps={{
-                  onDragOver: (event) => {
-                    event.preventDefault();
-                    event.stopPropagation();
-                  },
-                  onDrop: (event) => {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    handleDropOn(section, entryId);
-                  },
+                  "data-drop-section": section,
                 }}
-                {...(dragHandleProps ? { dragHandleProps } : {})}
+                {...(reorderHandle ? { reorderHandle } : {})}
               />
             );
           })}
@@ -525,10 +588,14 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
                       <StartListRiderRow
                         key={row.entryId}
                         row={row}
-                        position={row.startPosition}
-                        editable={false}
+                        canReorder={false}
+                        canSwipe={false}
+                        statusPending={pending}
                         swipe={{}}
                         onSwipeAction={() => {}}
+                        {...(row.status === "DNS" || row.status === "WD"
+                          ? { scratchStatusLabel: row.status }
+                          : {})}
                         {...(canClear ? { onClearScratch: () => void setStatus(row, null) } : {})}
                       />
                     );

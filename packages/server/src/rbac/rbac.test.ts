@@ -207,6 +207,20 @@ describe("resolveRolesForAuth", () => {
     db.close();
   });
 
+  it("uses demoRole overlay for system_admin demo sessions", async () => {
+    const db = await openTestDb();
+    const resolved = resolveRolesForAuth(db, {
+      kind: "system_admin",
+      sessionId: "sess-demo",
+      demoRole: "race_secretary",
+    });
+    expect(resolved).toEqual({
+      roles: ["race_secretary"],
+      officialRoles: ["race_secretary"],
+    });
+    db.close();
+  });
+
   it("loads official roles from SQLite for official sessions", async () => {
     const db = await openTestDb();
     const meetingId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";

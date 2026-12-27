@@ -405,6 +405,10 @@ body {
   list-style: none;
 }
 
+.start-list-row--scratch .start-list-row__surface {
+  grid-template-columns: auto 1fr auto auto;
+}
+
 .start-list-row__reveal {
   position: absolute;
   inset: 0;
@@ -427,6 +431,25 @@ body {
   color: #1c3d8b;
 }
 
+.start-list-row__reveal--active {
+  z-index: 1;
+}
+
+.start-list-dropzone {
+  padding: 1.25rem 0.75rem;
+  text-align: center;
+  font-size: 0.85rem;
+  color: #6b7c74;
+  background: #f7faf8;
+  border-bottom: 1px dashed #c5d5cc;
+  list-style: none;
+}
+
+.start-list-row--dragging .start-list-row__surface {
+  opacity: 0.55;
+  box-shadow: 0 0 0 2px #2f6f4f;
+}
+
 .start-list-row__surface {
   position: relative;
   display: grid;
@@ -444,13 +467,22 @@ body {
 }
 
 .start-list-drag-handle {
-  padding: 0.25rem 0.35rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  padding: 0.35rem;
   border: none;
+  border-radius: 6px;
   background: transparent;
   color: #6b7c74;
   cursor: grab;
-  font-size: 1rem;
-  line-height: 1;
+  touch-action: none;
+}
+
+.start-list-drag-grip {
+  display: block;
 }
 
 .start-list-drag-handle:active {

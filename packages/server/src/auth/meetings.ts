@@ -12,6 +12,7 @@ import { writeAuditEntry } from "../audit/write.js";
 import type { SqliteDatabase } from "../db/open.js";
 import { utcNowIso } from "../db/time.js";
 import { loadOfficialRoles } from "../rbac/load-roles.js";
+import { meetingHasStartedRace } from "../races/store.js";
 
 const MEETING_SELECT = `SELECT id, name, start_date AS startDate, end_date AS endDate, venue,
               track_length_m AS trackLengthM, level, province,
@@ -41,7 +42,11 @@ export type OfficialRow = {
   roles: OfficialRole[];
 };
 
-export type MeetingUpdateErrorCode = "invalid_dates" | "province_required" | "meeting_published";
+export type MeetingUpdateErrorCode =
+  | "invalid_dates"
+  | "province_required"
+  | "meeting_published"
+  | "start_list_sides_locked";
 
 export type PublishMeetingErrorCode = "not_found" | "already_published";
 
@@ -152,6 +157,18 @@ export function applyMeetingUpdate(
       "meeting_published",
       409,
       "Meeting details cannot be edited after publication",
+    );
+  }
+
+  if (
+    patch.startListUseRailSides !== undefined &&
+    patch.startListUseRailSides !== current.startListUseRailSides &&
+    meetingHasStartedRace(db, meetingId)
+  ) {
+    throw new MeetingUpdateError(
+      "start_list_sides_locked",
+      409,
+      "Rail and blue band setting cannot change after a race has started",
     );
   }
 

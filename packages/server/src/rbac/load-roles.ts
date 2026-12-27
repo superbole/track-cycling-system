@@ -32,6 +32,10 @@ export function loadOfficialRoles(db: SqliteDatabase, officialId: string): Offic
  */
 export function resolveRolesForAuth(db: SqliteDatabase, auth: RequestAuth): ResolvedRoles {
   if (auth.kind === "system_admin") {
+    const demoRole = auth.demoRole ?? null;
+    if (demoRole) {
+      return { roles: [demoRole], officialRoles: [demoRole] };
+    }
     const roles: readonly Role[] = ["system_admin"];
     return { roles, officialRoles: [] };
   }

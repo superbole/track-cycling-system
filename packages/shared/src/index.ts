@@ -223,7 +223,10 @@ export {
   type PermissionAllowance,
   type PermissionDecision,
 } from "./permissions.js";
-export { permissionForRiderStatus } from "./rider-status-permission.js";
+export {
+  permissionForRiderStatus,
+  RIDER_STATUS_PERMISSION_ACTIONS,
+} from "./rider-status-permission.js";
 export {
   FINAL_SPRINT_POINTS,
   FULL_1500M_TARGET_M,

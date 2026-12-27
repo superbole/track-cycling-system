@@ -24,6 +24,7 @@ import {
   signSessionCookieValue,
 } from "../auth/index.js";
 import { initDatabase, resolveDataPaths, type SqliteDatabase } from "../db/index.js";
+import { listAuditEntries } from "../audit/index.js";
 import { utcNowIso } from "../db/time.js";
 
 const PUBLIC_URL = "https://tcs.example.local";
@@ -1045,6 +1046,251 @@ describe("start lists (issue #14)", () => {
       });
       expect(put.statusCode).toBe(200);
       expect(StartListResponseSchema.parse(put.json()).entries[0]!.startSide).toBe("rail");
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("lets Race Secretary set WD after the start list is closed", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const dates = meetingDatesFromNow();
+      const meeting = createMeeting(db, {
+        name: "WD closed meeting",
+        ...dates,
+        venue: "Synthetic Velodrome",
+        trackLengthM: 250,
+        level: "national",
+      });
+      const rsCookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["race_secretary"],
+        "Synthetic Secretary",
+      );
+      const race = await createRace(app, meeting.id, rsCookie);
+      const entry = await createEntry(app, meeting.id, rsCookie, "601");
+      const put = await app.inject({
+        method: "PUT",
+        url: `/api/v1/races/${race.id}/start-list`,
+        headers: {
+          cookie: rsCookie,
+          [IDEMPOTENCY_KEY_HEADER]: "wd-closed-setup",
+          [IF_MATCH_HEADER]: String(race.version),
+        },
+        payload: {
+          entries: [{ entryId: entry.id, startPosition: 1 }],
+          version: race.version,
+        },
+      });
+      expect(put.statusCode).toBe(200);
+      const raceRow = RaceResponseSchema.parse(
+        (
+          await app.inject({
+            method: "GET",
+            url: `/api/v1/races/${race.id}`,
+            headers: { cookie: rsCookie },
+          })
+        ).json(),
+      );
+      const close = await app.inject({
+        method: "POST",
+        url: `/api/v1/races/${race.id}/start-list/close`,
+        headers: {
+          cookie: rsCookie,
+          [IDEMPOTENCY_KEY_HEADER]: "wd-closed-close",
+          [IF_MATCH_HEADER]: String(raceRow.version),
+        },
+        payload: { version: raceRow.version },
+      });
+      expect(close.statusCode).toBe(200);
+      const row = StartListResponseSchema.parse(put.json()).entries[0]!;
+      const wd = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/races/${race.id}/riders/${entry.id}/status`,
+        headers: {
+          cookie: rsCookie,
+          [IDEMPOTENCY_KEY_HEADER]: "wd-closed-patch",
+          [IF_MATCH_HEADER]: String(row.version),
+        },
+        payload: { status: "WD", version: row.version },
+      });
+      expect(wd.statusCode).toBe(200);
+      expect(StartListResponseSchema.parse(wd.json()).entries[0]!.status).toBe("WD");
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("returns 403 when an unpermitted role PUTs with a stale race version", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const dates = meetingDatesFromNow();
+      const meeting = createMeeting(db, {
+        name: "Forbidden PUT meeting",
+        ...dates,
+        venue: "Synthetic Velodrome",
+        trackLengthM: 250,
+        level: "national",
+      });
+      const rsCookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["race_secretary"],
+        "Synthetic Secretary",
+      );
+      const judgeCookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["judge"],
+        "Synthetic Judge",
+      );
+      const race = await createRace(app, meeting.id, rsCookie);
+      const entry = await createEntry(app, meeting.id, rsCookie, "701");
+      const denied = await app.inject({
+        method: "PUT",
+        url: `/api/v1/races/${race.id}/start-list`,
+        headers: {
+          cookie: judgeCookie,
+          [IDEMPOTENCY_KEY_HEADER]: "judge-put-denied",
+          [IF_MATCH_HEADER]: "0",
+        },
+        payload: {
+          entries: [{ entryId: entry.id, startPosition: 1 }],
+          version: 999,
+        },
+      });
+      expect(denied.statusCode).toBe(403);
+      expect(ApiErrorResponseSchema.parse(denied.json()).error.code).toBe("forbidden");
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("locks rail setting after a race has started", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const dates = meetingDatesFromNow();
+      const meeting = createMeeting(db, {
+        name: "Sides lock meeting",
+        ...dates,
+        venue: "Synthetic Velodrome",
+        trackLengthM: 250,
+        level: "national",
+      });
+      const rsCookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["race_secretary"],
+        "Synthetic Secretary",
+      );
+      const race = await createRace(app, meeting.id, rsCookie);
+      const now = utcNowIso();
+      db.prepare(
+        `UPDATE Meeting SET published_at = ?, version = version + 1, updated_at = ? WHERE id = ?`,
+      ).run(now, now, meeting.id);
+      db.prepare(`UPDATE Race SET status = 'racing', updated_at = ? WHERE id = ?`).run(
+        now,
+        race.id,
+      );
+      const meetingRow = MeetingResponseSchema.parse(
+        (
+          await app.inject({
+            method: "GET",
+            url: `/api/v1/meetings/${meeting.id}`,
+            headers: { cookie: rsCookie },
+          })
+        ).json(),
+      );
+      const patch = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/meetings/${meeting.id}`,
+        headers: {
+          cookie: rsCookie,
+          [IDEMPOTENCY_KEY_HEADER]: "sides-lock",
+          [IF_MATCH_HEADER]: String(meetingRow.version),
+        },
+        payload: { startListUseRailSides: true },
+      });
+      expect(patch.statusCode).toBe(409);
+      expect(ApiErrorResponseSchema.parse(patch.json()).error.code).toBe("start_list_sides_locked");
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("writes audit when rail sides toggle after publication", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const dates = meetingDatesFromNow();
+      const meeting = createMeeting(db, {
+        name: "Audit sides meeting",
+        ...dates,
+        venue: "Synthetic Velodrome",
+        trackLengthM: 250,
+        level: "national",
+      });
+      const rsCookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["race_secretary"],
+        "Synthetic Secretary",
+      );
+      const now = utcNowIso();
+      db.prepare(
+        `UPDATE Meeting SET published_at = ?, version = version + 1, updated_at = ? WHERE id = ?`,
+      ).run(now, now, meeting.id);
+      const meetingRow = MeetingResponseSchema.parse(
+        (
+          await app.inject({
+            method: "GET",
+            url: `/api/v1/meetings/${meeting.id}`,
+            headers: { cookie: rsCookie },
+          })
+        ).json(),
+      );
+      const patch = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/meetings/${meeting.id}`,
+        headers: {
+          cookie: rsCookie,
+          [IDEMPOTENCY_KEY_HEADER]: "audit-sides",
+          [IF_MATCH_HEADER]: String(meetingRow.version),
+        },
+        payload: { startListUseRailSides: true },
+      });
+      expect(patch.statusCode).toBe(200);
+      const audits = listAuditEntries(db, {
+        meetingId: meeting.id,
+        action: "meeting.update",
+      });
+      expect(audits.total).toBeGreaterThanOrEqual(1);
+      const latest = audits.entries.find(
+        (entry) =>
+          entry.after &&
+          typeof entry.after === "object" &&
+          "startListUseRailSides" in entry.after &&
+          (entry.after as { startListUseRailSides: boolean }).startListUseRailSides === true,
+      );
+      expect(latest).toBeDefined();
     } finally {
       await app.close();
       db.close();
