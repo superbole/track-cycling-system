@@ -18,6 +18,8 @@ export {
   createOfficialWithRoles,
   getMeetingById,
   MeetingUpdateError,
+  publishMeeting,
+  PublishMeetingError,
   setOfficialRoles,
   type MeetingRow,
   type MeetingUpdateErrorCode,

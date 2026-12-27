@@ -9,6 +9,7 @@ import { AuditLogPage } from "./pages/AuditLogPage";
 import { EntriesImportPage } from "./pages/EntriesImportPage";
 import { EntriesPage } from "./pages/EntriesPage";
 import { OfficialLoginPage } from "./pages/OfficialLoginPage";
+import { ProgrammePage } from "./pages/ProgrammePage";
 import { tryRecordsRoute } from "./recordsAppRoutes";
 
 type ConnectionState =
@@ -112,6 +113,8 @@ function HomePage() {
           </p>
           <p className="shell__nav">
             <a href={`/meetings/${session.meetingId}/entries`}>Entries</a>
+            {" · "}
+            <a href={`/meetings/${session.meetingId}/programme`}>Programme</a>
             {showImportLink ? (
               <>
                 {" · "}
@@ -144,6 +147,11 @@ function matchEntriesMeetingId(pathname: string): string | null {
   return match?.[1] ?? null;
 }
 
+function matchProgrammeMeetingId(pathname: string): string | null {
+  const match = pathname.match(/^\/meetings\/([^/]+)\/programme\/?$/);
+  return match?.[1] ?? null;
+}
+
 export function App() {
   const pathname = currentPathname();
   const recordsPage = tryRecordsRoute(pathname);
@@ -157,6 +165,10 @@ export function App() {
   const entriesMeetingId = matchEntriesMeetingId(pathname);
   if (entriesMeetingId) {
     return <EntriesPage meetingId={entriesMeetingId} />;
+  }
+  const programmeMeetingId = matchProgrammeMeetingId(pathname);
+  if (programmeMeetingId) {
+    return <ProgrammePage meetingId={programmeMeetingId} />;
   }
   if (pathname === "/login" || pathname.startsWith("/login/")) {
     return <OfficialLoginPage />;
