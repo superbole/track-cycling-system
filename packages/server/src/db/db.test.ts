@@ -45,7 +45,7 @@ const V01_TABLES = [
   "AuditLog",
 ] as const;
 
-const V02_TABLES = ["Category", "Rider", "Entry"] as const;
+const V02_TABLES = ["Category", "Rider", "Entry", "Race"] as const;
 
 const tempDirs: string[] = [];
 
