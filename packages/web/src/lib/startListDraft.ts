@@ -213,6 +213,11 @@ export function nudgeActiveEntry(
   }
   const swap = index + direction;
   if (swap < 0) {
+    if (useRailSides && direction === -1 && draft.blueOrder.includes(entryId)) {
+      if (draft.railOrder.length === 0) {
+        return moveActiveEntry(draft, entryId, "rail", null, true, "end");
+      }
+    }
     return draft;
   }
   if (swap >= ids.length) {

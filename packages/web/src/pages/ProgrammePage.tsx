@@ -31,6 +31,7 @@ import {
   canSelectRaceStatusTarget,
 } from "../lib/racePermissions";
 import { effectiveOfficialRoles } from "../lib/entryPermissions";
+import { canManageStartList } from "../lib/startListPermissions";
 import {
   clearIdempotentWriteBinding,
   resolveIdempotencyKey,
@@ -417,7 +418,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
   const roles = effectiveOfficialRoles(page.auth);
   const canEdit = canBuildProgramme(roles) && !page.meeting.publishedAt;
   const canPublish = canBuildProgramme(roles) && !page.meeting.publishedAt;
-  const canToggleStartListSides = canBuildProgramme(roles);
+  const canToggleStartListSides = canManageStartList(roles);
   const startListSidesLocked = page.races.some((race) =>
     ["racing", "provisional", "official", "corrected"].includes(race.status),
   );

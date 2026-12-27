@@ -517,15 +517,17 @@ body {
 }
 
 .start-list-row__desktop-actions {
-  display: inline-flex;
+  display: none;
   gap: 0.25rem;
 }
 
-@media (hover: hover) and (pointer: fine) {
+@media (pointer: coarse) {
   .start-list-row__desktop-actions {
-    display: none;
+    display: none !important;
   }
+}
 
+@media (hover: hover) and (pointer: fine) {
   .start-list-row__surface:hover .start-list-row__desktop-actions,
   .start-list-row__surface:focus-within .start-list-row__desktop-actions {
     display: inline-flex;

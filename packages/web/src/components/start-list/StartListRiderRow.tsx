@@ -12,6 +12,8 @@ export type StartListRiderRowProps = {
   canReorder: boolean;
   canSwipe: boolean;
   statusPending: boolean;
+  /** Tab-focus the row surface so keyboard users reach status actions without a drag handle. */
+  statusRowFocus?: boolean;
   swipe: { right?: SwipeAction; left?: SwipeAction };
   onSwipeAction: (action: SwipeAction) => void;
   onClearScratch?: () => void;
@@ -19,8 +21,8 @@ export type StartListRiderRowProps = {
   readOnlyStatus?: RiderStatusCode | null;
   reorderHandle?: {
     onGrab: () => void;
-    onDrop: (entryId: string | null, after: boolean) => void;
-    onRelease: () => void;
+    onCompleteDrop: (clientX: number, clientY: number) => void;
+    onCancelDrag: () => void;
     onKeyDown: (event: KeyboardEvent) => void;
     tabIndex: number;
     "aria-label": string;
@@ -43,6 +45,7 @@ export function StartListRiderRow({
   canReorder,
   canSwipe,
   statusPending,
+  statusRowFocus = false,
   swipe,
   onSwipeAction,
   onClearScratch,
@@ -152,17 +155,7 @@ export function StartListRiderRow({
     if (!reorderHandle) {
       return;
     }
-    const target =
-      typeof document.elementFromPoint === "function"
-        ? document.elementFromPoint(event.clientX, event.clientY)
-        : null;
-    const dropzone = target?.closest(".start-list-dropzone");
-    const rowEl = target?.closest("[data-entry-id]") as HTMLElement | null;
-    const entryId = dropzone ? null : (rowEl?.dataset.entryId ?? null);
-    const rect = rowEl?.getBoundingClientRect();
-    const after = rect ? event.clientY > rect.top + rect.height / 2 : false;
-    reorderHandle.onDrop(entryId, after);
-    reorderHandle.onRelease();
+    reorderHandle.onCompleteDrop(event.clientX, event.clientY);
     try {
       (event.currentTarget as HTMLElement).releasePointerCapture(event.pointerId);
     } catch {
@@ -190,6 +183,7 @@ export function StartListRiderRow({
       ) : null}
       <div
         className="start-list-row__surface"
+        tabIndex={statusRowFocus ? 0 : undefined}
         style={{
           transform: offset ? `translateX(${offset}px)` : undefined,
           zIndex: offset ? 2 : undefined,
@@ -208,7 +202,7 @@ export function StartListRiderRow({
             onKeyDown={reorderHandle.onKeyDown}
             onPointerDown={onHandlePointerDown}
             onPointerUp={onHandlePointerUp}
-            onPointerCancel={reorderHandle.onRelease}
+            onPointerCancel={reorderHandle.onCancelDrag}
           >
             <svg
               className="start-list-drag-grip"

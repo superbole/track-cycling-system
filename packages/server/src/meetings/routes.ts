@@ -5,6 +5,7 @@ import {
   UpdateMeetingInputSchema,
   type MeetingResponse,
   type PermissionAction,
+  type UpdateMeetingInput,
 } from "@tcs/shared";
 import type { FastifyInstance, FastifyReply, FastifyRequest, preHandlerHookHandler } from "fastify";
 import {
@@ -30,7 +31,20 @@ import {
 export type RegisterMeetingRoutesOptions = {
   getDb: () => SqliteDatabase;
   resolveAuth: ResolveAuth;
+  demoMode?: boolean;
 };
+
+function meetingPatchAuditPermission(
+  fields: Omit<UpdateMeetingInput, "version">,
+): PermissionAction {
+  const keys = Object.keys(fields).filter(
+    (key) => key !== "version" && fields[key as keyof typeof fields] !== undefined,
+  );
+  if (keys.length === 1 && keys[0] === "startListUseRailSides") {
+    return "manage_start_list";
+  }
+  return "edit_meeting_before_publication";
+}
 
 function meetingToResponse(meeting: MeetingRow): MeetingResponse {
   return MeetingResponseSchema.parse({
@@ -57,7 +71,10 @@ export async function registerMeetingRoutes(
   app: FastifyInstance,
   options: RegisterMeetingRoutesOptions,
 ): Promise<void> {
-  const guards = createRbacGuards(options.getDb);
+  const guards = createRbacGuards(
+    options.getDb,
+    options.demoMode === true ? { demoMode: true } : {},
+  );
 
   const attachAuth = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
     const auth = await options.resolveAuth(request);
@@ -163,7 +180,7 @@ export async function registerMeetingRoutes(
           },
           buildAudit: (before, after) => ({
             meetingId,
-            actor: auditActorFromOfficialRequest(request, "edit_meeting_before_publication"),
+            actor: auditActorFromOfficialRequest(request, meetingPatchAuditPermission(fields)),
             action: "meeting.update",
             entity: "meeting",
             entityId: meetingId,

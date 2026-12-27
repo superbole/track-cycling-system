@@ -36,13 +36,17 @@ import {
 export type RegisterStartListRoutesOptions = {
   getDb: () => SqliteDatabase;
   resolveAuth: ResolveAuth;
+  demoMode?: boolean;
 };
 
 export async function registerStartListRoutes(
   app: FastifyInstance,
   options: RegisterStartListRoutesOptions,
 ): Promise<void> {
-  const guards = createRbacGuards(options.getDb);
+  const guards = createRbacGuards(
+    options.getDb,
+    options.demoMode === true ? { demoMode: true } : {},
+  );
 
   const attachAuth = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
     const auth = await options.resolveAuth(request);

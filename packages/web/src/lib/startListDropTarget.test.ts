@@ -1,0 +1,79 @@
+import { describe, expect, it } from "vitest";
+import { initDraft, moveActiveEntry } from "./startListDraft.js";
+import { placementForDrop } from "./startListDropTarget.js";
+import { StartListResponseSchema, type StartListEntryOfficial } from "@tcs/shared";
+
+const MEETING = "00000000-0000-4000-8000-0000000000aa";
+const RACE = "00000000-0000-4000-8000-0000000000bb";
+
+function row(
+  entryId: string,
+  pos: number,
+  raceNumber: string,
+  side: "rail" | "blue_band" | null = null,
+): StartListEntryOfficial {
+  return {
+    id: entryId,
+    entryId,
+    startPosition: pos,
+    startSide: side,
+    status: null,
+    statusNote: null,
+    relToPlace: null,
+    version: 1,
+    entry: {
+      id: entryId,
+      meetingId: MEETING,
+      riderId: "00000000-0000-4000-8000-0000000000c1",
+      raceNumber,
+      categoryId: "elite-men",
+      provinceOrClub: "Club",
+      events: ["points"],
+      firstName: "Rider",
+      lastName: raceNumber,
+      gender: "M",
+      version: 1,
+      riderVersion: 1,
+      csaId: "CSA-TEST-1",
+    },
+  };
+}
+
+describe("startListDropTarget placement", () => {
+  it("places a rider at the end of an empty blue band section", () => {
+    const a = "00000000-0000-4000-8000-000000000001";
+    const list = StartListResponseSchema.parse({
+      raceId: RACE,
+      startListClosedAt: null,
+      eligibleEntryCount: 1,
+      entries: [row(a, 1, "1", "rail")],
+    });
+    const draft = initDraft(list, true);
+    const placement = placementForDrop(
+      draft,
+      a,
+      { section: "blue", entryId: null, after: false },
+      true,
+    );
+    expect(placement).toBe("end");
+    const moved = moveActiveEntry(draft, a, "blue", null, true, placement);
+    expect(moved.blueOrder).toEqual([a]);
+    expect(moved.railOrder).toEqual([]);
+  });
+
+  it("moves from rail to blue at a specific row without using the source section", () => {
+    const a = "00000000-0000-4000-8000-000000000001";
+    const b = "00000000-0000-4000-8000-000000000002";
+    const c = "00000000-0000-4000-8000-000000000003";
+    const list = StartListResponseSchema.parse({
+      raceId: RACE,
+      startListClosedAt: null,
+      eligibleEntryCount: 3,
+      entries: [row(a, 1, "1", "rail"), row(b, 2, "2", "blue_band"), row(c, 3, "3", "rail")],
+    });
+    const draft = initDraft(list, true);
+    const moved = moveActiveEntry(draft, c, "blue", b, true, "before");
+    expect(moved.blueOrder).toEqual([c, b]);
+    expect(moved.railOrder).toEqual([a]);
+  });
+});

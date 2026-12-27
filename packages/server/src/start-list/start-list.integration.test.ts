@@ -1052,6 +1052,96 @@ describe("start lists (issue #14)", () => {
     }
   });
 
+  it("denies Race Secretary PUT on a closed start list but allows WD", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const dates = meetingDatesFromNow();
+      const meeting = createMeeting(db, {
+        name: "Closed reorder meeting",
+        ...dates,
+        venue: "Synthetic Velodrome",
+        trackLengthM: 250,
+        level: "national",
+      });
+      const rsCookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["race_secretary"],
+        "Synthetic Secretary",
+      );
+      const race = await createRace(app, meeting.id, rsCookie);
+      const entry = await createEntry(app, meeting.id, rsCookie, "551");
+      const put = await app.inject({
+        method: "PUT",
+        url: `/api/v1/races/${race.id}/start-list`,
+        headers: {
+          cookie: rsCookie,
+          [IDEMPOTENCY_KEY_HEADER]: "closed-put-setup",
+          [IF_MATCH_HEADER]: String(race.version),
+        },
+        payload: {
+          entries: [{ entryId: entry.id, startPosition: 1 }],
+          version: race.version,
+        },
+      });
+      expect(put.statusCode).toBe(200);
+      const raceRow = RaceResponseSchema.parse(
+        (
+          await app.inject({
+            method: "GET",
+            url: `/api/v1/races/${race.id}`,
+            headers: { cookie: rsCookie },
+          })
+        ).json(),
+      );
+      const close = await app.inject({
+        method: "POST",
+        url: `/api/v1/races/${race.id}/start-list/close`,
+        headers: {
+          cookie: rsCookie,
+          [IDEMPOTENCY_KEY_HEADER]: "closed-put-close",
+          [IF_MATCH_HEADER]: String(raceRow.version),
+        },
+        payload: { version: raceRow.version },
+      });
+      expect(close.statusCode).toBe(200);
+      const raceAfterClose = RaceResponseSchema.parse(close.json());
+      const row = StartListResponseSchema.parse(put.json()).entries[0]!;
+      const deniedPut = await app.inject({
+        method: "PUT",
+        url: `/api/v1/races/${race.id}/start-list`,
+        headers: {
+          cookie: rsCookie,
+          [IDEMPOTENCY_KEY_HEADER]: "closed-put-denied",
+          [IF_MATCH_HEADER]: String(raceAfterClose.version),
+        },
+        payload: {
+          entries: [{ entryId: entry.id, startPosition: 1 }],
+          version: raceAfterClose.version,
+        },
+      });
+      expect(deniedPut.statusCode).toBe(409);
+      expect(ApiErrorResponseSchema.parse(deniedPut.json()).error.code).toBe("start_list_closed");
+      const wd = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/races/${race.id}/riders/${entry.id}/status`,
+        headers: {
+          cookie: rsCookie,
+          [IDEMPOTENCY_KEY_HEADER]: "closed-put-wd",
+          [IF_MATCH_HEADER]: String(row.version),
+        },
+        payload: { status: "WD", version: row.version },
+      });
+      expect(wd.statusCode).toBe(200);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
   it("lets Race Secretary set WD after the start list is closed", async () => {
     const { db, paths, sessionSecret } = await openTestDb();
     const app = await buildTestApp(db, paths, sessionSecret);
@@ -1291,6 +1381,7 @@ describe("start lists (issue #14)", () => {
           (entry.after as { startListUseRailSides: boolean }).startListUseRailSides === true,
       );
       expect(latest).toBeDefined();
+      expect(latest?.actorRole).toBe("race_secretary");
     } finally {
       await app.close();
       db.close();

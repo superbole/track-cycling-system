@@ -30,9 +30,18 @@ export function loadOfficialRoles(db: SqliteDatabase, officialId: string): Offic
  * Resolve the caller's effective roles for a permission check.
  * System Admin sessions get `system_admin` only; officials are loaded from SQLite.
  */
-export function resolveRolesForAuth(db: SqliteDatabase, auth: RequestAuth): ResolvedRoles {
+export type ResolveRolesOptions = {
+  /** When false, ignore session demo_role overlay (SPEC.md 5.5). */
+  demoMode?: boolean;
+};
+
+export function resolveRolesForAuth(
+  db: SqliteDatabase,
+  auth: RequestAuth,
+  options: ResolveRolesOptions = {},
+): ResolvedRoles {
   if (auth.kind === "system_admin") {
-    const demoRole = auth.demoRole ?? null;
+    const demoRole = options.demoMode === true ? (auth.demoRole ?? null) : null;
     if (demoRole) {
       return { roles: [demoRole], officialRoles: [demoRole] };
     }

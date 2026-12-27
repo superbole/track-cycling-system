@@ -55,12 +55,30 @@ function listWith(entries: StartListEntryOfficial[]) {
 }
 
 describe("startListDraft", () => {
+  it("moves a rider into an empty blue band via keyboard nudge", () => {
+    const a = "00000000-0000-4000-8000-000000000001";
+    const list = listWith([row(a, 1, "1", "rail")]);
+    const draft = initDraft(list, true);
+    const moved = nudgeActiveEntry(draft, a, 1, true);
+    expect(moved.blueOrder).toEqual([a]);
+    expect(moved.railOrder).toEqual([]);
+  });
+
+  it("moves a rider into an empty rail section via keyboard nudge", () => {
+    const b = "00000000-0000-4000-8000-000000000002";
+    const list = listWith([row(b, 1, "2", "blue_band")]);
+    const draft = initDraft(list, true);
+    const moved = nudgeActiveEntry(draft, b, -1, true);
+    expect(moved.railOrder).toEqual([b]);
+    expect(moved.blueOrder).toEqual([]);
+  });
+
   it("moves entries between rail and blue sections", () => {
     const a = "00000000-0000-4000-8000-000000000001";
     const b = "00000000-0000-4000-8000-000000000002";
     const list = listWith([row(a, 1, "1", "rail"), row(b, 2, "2", "rail")]);
     const draft = initDraft(list, true);
-    const moved = moveActiveEntry(draft, b, "blue", null, true);
+    const moved = moveActiveEntry(draft, b, "blue", null, true, "end");
     expect(moved.blueOrder).toEqual([b]);
     expect(moved.railOrder).toEqual([a]);
     expect(moved.sides[b]).toBe("blue_band");
