@@ -19,7 +19,9 @@ describe("EntryRiderForm", () => {
       />,
     );
 
-    fireEvent.change(screen.getByLabelText(/Race number/i), { target: { value: "1234567890123" } });
+    fireEvent.change(screen.getByLabelText(/Race number/i), {
+      target: { value: "1234567890123" }, // pii-allow: not-an-sa-id
+    });
     fireEvent.change(screen.getByLabelText(/First name/i), { target: { value: "Alex" } });
     fireEvent.change(screen.getByLabelText(/Last name/i), { target: { value: "Sample" } });
     fireEvent.submit(screen.getByTestId("entry-rider-form"));
