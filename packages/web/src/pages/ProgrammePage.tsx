@@ -1,0 +1,697 @@
+import {
+  RACE_STATUSES,
+  RACE_STATUS_API_SETTABLE,
+  computeLaps,
+  defaultSprintIntervalLaps,
+  suggestCombinedDistance,
+  type AuthMeResponse,
+  type CategoryResponse,
+  type MeetingResponse,
+  type RaceResponse,
+} from "@tcs/shared";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  createRace,
+  fetchAuthMe,
+  fetchMeeting,
+  fetchMeetingCategories,
+  fetchRaces,
+  isApiError,
+  isRaceVersionConflict,
+  publishMeeting,
+  updateRace,
+  updateRaceStatus,
+} from "../api";
+import { DemoRoleBanner } from "../components/DemoRoleBanner";
+import {
+  canBuildProgramme,
+  canChangeRaceStatus,
+  canSelectRaceStatusTarget,
+} from "../lib/racePermissions";
+import { effectiveOfficialRoles } from "../lib/entryPermissions";
+import {
+  clearIdempotentWriteBinding,
+  resolveIdempotencyKey,
+  type IdempotentWriteBinding,
+} from "../lib/idempotentWrite";
+
+export type ProgrammePageProps = {
+  meetingId: string;
+};
+
+type PageState =
+  | { kind: "loading" }
+  | {
+      kind: "ok";
+      auth: AuthMeResponse;
+      meeting: MeetingResponse;
+      categories: CategoryResponse[];
+      races: RaceResponse[];
+    }
+  | { kind: "denied"; message: string }
+  | { kind: "error"; message: string };
+
+type EditorState = { kind: "closed" } | { kind: "create" } | { kind: "edit"; race: RaceResponse };
+
+type RaceFormState = {
+  eventNo: string;
+  discipline: "points" | "scratch" | "1500m";
+  raceGroup: string;
+  categoryIds: string[];
+  distanceValue: string;
+  distanceUnit: "m" | "km" | "laps";
+  sprintIntervalLaps: string;
+};
+
+function resolveMeetingId(auth: AuthMeResponse, routeMeetingId: string): string | null {
+  if (auth.kind === "official") {
+    return auth.meetingId === routeMeetingId ? routeMeetingId : null;
+  }
+  return routeMeetingId;
+}
+
+function emptyForm(): RaceFormState {
+  return {
+    eventNo: "",
+    discipline: "points",
+    raceGroup: "",
+    categoryIds: [],
+    distanceValue: "",
+    distanceUnit: "km",
+    sprintIntervalLaps: "",
+  };
+}
+
+function formFromRace(race: RaceResponse): RaceFormState {
+  return {
+    eventNo: String(race.eventNo),
+    discipline: race.discipline,
+    raceGroup: race.raceGroup,
+    categoryIds: [...race.categories],
+    distanceValue: String(race.distanceValue),
+    distanceUnit: race.distanceUnit,
+    sprintIntervalLaps: race.sprintIntervalLaps != null ? String(race.sprintIntervalLaps) : "",
+  };
+}
+
+function categoryLabel(categories: CategoryResponse[], id: string): string {
+  return categories.find((category) => category.id === id)?.name ?? id;
+}
+
+function formatDistance(race: RaceResponse): string {
+  const value =
+    race.distanceUnit === "laps"
+      ? `${race.laps} laps`
+      : `${race.distanceValue} ${race.distanceUnit}`;
+  return `${value} (${race.laps} laps, ${race.riddenDistanceM} m ridden)`;
+}
+
+export function ProgrammePage({ meetingId }: ProgrammePageProps) {
+  const [page, setPage] = useState<PageState>({ kind: "loading" });
+  const [editor, setEditor] = useState<EditorState>({ kind: "closed" });
+  const [form, setForm] = useState<RaceFormState>(emptyForm());
+  const [formError, setFormError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+  const [cancelReason, setCancelReason] = useState("");
+  const [statusRaceId, setStatusRaceId] = useState<string | null>(null);
+  const idempotencyBindingRef = useRef<IdempotentWriteBinding | null>(null);
+
+  const load = useCallback(async () => {
+    setPage({ kind: "loading" });
+    try {
+      const auth = await fetchAuthMe();
+      const scopedId = resolveMeetingId(auth, meetingId);
+      if (!scopedId) {
+        setPage({ kind: "denied", message: "This meeting is outside your session scope." });
+        return;
+      }
+      const [meeting, categories, racesList] = await Promise.all([
+        fetchMeeting(scopedId),
+        fetchMeetingCategories(scopedId),
+        fetchRaces(scopedId),
+      ]);
+      setPage({
+        kind: "ok",
+        auth,
+        meeting,
+        categories: categories.categories,
+        races: racesList.races,
+      });
+    } catch (error) {
+      setPage({
+        kind: "error",
+        message: isApiError(error) ? error.message : "Unable to load programme",
+      });
+    }
+  }, [meetingId]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const run = async () => {
+      await load();
+      if (cancelled) {
+        return;
+      }
+    };
+    void run();
+    return () => {
+      cancelled = true;
+    };
+  }, [load]);
+
+  const computedPreview = useMemo(() => {
+    if (page.kind !== "ok") {
+      return null;
+    }
+    const value = Number(form.distanceValue);
+    if (!Number.isFinite(value) || value <= 0) {
+      return null;
+    }
+    const laps = computeLaps(value, form.distanceUnit, page.meeting.trackLengthM);
+    const ridden = laps * page.meeting.trackLengthM;
+    const defaultSprint =
+      form.discipline === "points" ? defaultSprintIntervalLaps(page.meeting.trackLengthM) : null;
+    return { laps, ridden, defaultSprint };
+  }, [form, page]);
+
+  const distanceHint = useMemo(() => {
+    if (page.kind !== "ok" || form.categoryIds.length < 2) {
+      return null;
+    }
+    return suggestCombinedDistance(
+      page.races.map((race) => ({
+        categories: race.categories,
+        riddenDistanceM: race.riddenDistanceM,
+        distanceValue: race.distanceValue,
+        distanceUnit: race.distanceUnit,
+      })),
+      form.categoryIds,
+    );
+  }, [form.categoryIds, page]);
+
+  const applyDistanceHint = () => {
+    if (!distanceHint) {
+      return;
+    }
+    setForm((current) => ({
+      ...current,
+      distanceValue: String(distanceHint.distanceValue),
+      distanceUnit: distanceHint.distanceUnit,
+    }));
+  };
+
+  const openCreate = () => {
+    idempotencyBindingRef.current = clearIdempotentWriteBinding();
+    setForm(emptyForm());
+    setFormError(null);
+    setEditor({ kind: "create" });
+  };
+
+  const openEdit = (race: RaceResponse) => {
+    idempotencyBindingRef.current = clearIdempotentWriteBinding();
+    setForm(formFromRace(race));
+    setFormError(null);
+    setEditor({ kind: "edit", race });
+  };
+
+  const toggleCategory = (categoryId: string) => {
+    setForm((current) => {
+      const set = new Set(current.categoryIds);
+      if (set.has(categoryId)) {
+        set.delete(categoryId);
+      } else {
+        set.add(categoryId);
+      }
+      return { ...current, categoryIds: [...set] };
+    });
+  };
+
+  const saveRace = async () => {
+    if (page.kind !== "ok") {
+      return;
+    }
+    const eventNo = Number(form.eventNo);
+    const distanceValue = Number(form.distanceValue);
+    if (!Number.isInteger(eventNo) || eventNo <= 0) {
+      setFormError("Event number must be a positive integer.");
+      return;
+    }
+    if (form.categoryIds.length === 0) {
+      setFormError("Select at least one category.");
+      return;
+    }
+    if (!form.raceGroup.trim()) {
+      setFormError("Group name is required.");
+      return;
+    }
+    if (!Number.isFinite(distanceValue) || distanceValue <= 0) {
+      setFormError("Distance must be a positive number.");
+      return;
+    }
+
+    const sprintIntervalLaps =
+      form.discipline === "points" && form.sprintIntervalLaps.trim()
+        ? Number(form.sprintIntervalLaps)
+        : null;
+
+    const payload = {
+      eventNo,
+      discipline: form.discipline,
+      raceGroup: form.raceGroup.trim(),
+      categories: form.categoryIds,
+      distanceValue,
+      distanceUnit: form.distanceUnit,
+      sprintIntervalLaps,
+    };
+
+    const fingerprint = JSON.stringify(payload);
+    const binding = resolveIdempotencyKey(idempotencyBindingRef.current, fingerprint);
+    idempotencyBindingRef.current = binding;
+
+    setPending(true);
+    setFormError(null);
+    try {
+      if (editor.kind === "create") {
+        await createRace(page.meeting.id, payload, binding.key);
+      } else if (editor.kind === "edit") {
+        await updateRace(editor.race.id, payload, binding.key, editor.race.version);
+      }
+      setEditor({ kind: "closed" });
+      await load();
+    } catch (error) {
+      if (isRaceVersionConflict(error)) {
+        setFormError("Someone else saved this race. Reload and try again.");
+        await load();
+      } else {
+        setFormError(isApiError(error) ? error.message : "Save failed");
+        idempotencyBindingRef.current = clearIdempotentWriteBinding();
+      }
+    } finally {
+      setPending(false);
+    }
+  };
+
+  const handlePublish = async () => {
+    if (page.kind !== "ok") {
+      return;
+    }
+    const binding = resolveIdempotencyKey(
+      idempotencyBindingRef.current,
+      `publish-${page.meeting.version}`,
+    );
+    idempotencyBindingRef.current = binding;
+    setPending(true);
+    try {
+      await publishMeeting(page.meeting.id, binding.key, page.meeting.version);
+      await load();
+    } catch (error) {
+      setFormError(isApiError(error) ? error.message : "Publish failed");
+    } finally {
+      setPending(false);
+    }
+  };
+
+  const handleStatusChange = async (
+    race: RaceResponse,
+    status: (typeof RACE_STATUS_API_SETTABLE)[number],
+  ) => {
+    if (page.kind !== "ok") {
+      return;
+    }
+    if (status === "cancelled") {
+      setStatusRaceId(race.id);
+      setCancelReason(race.cancelReason ?? "");
+      return;
+    }
+    const binding = resolveIdempotencyKey(
+      idempotencyBindingRef.current,
+      `status-${race.id}-${status}`,
+    );
+    idempotencyBindingRef.current = binding;
+    setPending(true);
+    try {
+      await updateRaceStatus(race.id, { status }, binding.key, race.version);
+      await load();
+    } catch (error) {
+      setFormError(isApiError(error) ? error.message : "Status update failed");
+    } finally {
+      setPending(false);
+    }
+  };
+
+  const confirmCancel = async () => {
+    if (page.kind !== "ok" || !statusRaceId || !cancelReason.trim()) {
+      setFormError("Cancel reason is required.");
+      return;
+    }
+    const race = page.races.find((item) => item.id === statusRaceId);
+    if (!race) {
+      return;
+    }
+    const binding = resolveIdempotencyKey(idempotencyBindingRef.current, `cancel-${race.id}`);
+    idempotencyBindingRef.current = binding;
+    setPending(true);
+    try {
+      await updateRaceStatus(
+        race.id,
+        { status: "cancelled", cancelReason: cancelReason.trim() },
+        binding.key,
+        race.version,
+      );
+      setStatusRaceId(null);
+      setCancelReason("");
+      await load();
+    } catch (error) {
+      setFormError(isApiError(error) ? error.message : "Cancel failed");
+    } finally {
+      setPending(false);
+    }
+  };
+
+  if (page.kind === "loading") {
+    return (
+      <div className="shell">
+        <p className="status__body">Loading programme…</p>
+      </div>
+    );
+  }
+
+  if (page.kind === "denied" || page.kind === "error") {
+    return (
+      <div className="shell">
+        <p className="status__body status__body--error">{page.message}</p>
+      </div>
+    );
+  }
+
+  const roles = effectiveOfficialRoles(page.auth);
+  const canEdit = canBuildProgramme(roles) && !page.meeting.publishedAt;
+  const canPublish = canBuildProgramme(roles) && !page.meeting.publishedAt;
+  const canStatus = canChangeRaceStatus(roles);
+
+  const isRaceSetupLocked = (race: RaceResponse): boolean =>
+    race.status === "cancelled" || race.status === "official" || race.status === "corrected";
+
+  const demoBanner =
+    page.auth.kind === "system_admin" && page.auth.demoMode ? (
+      <DemoRoleBanner
+        demoRole={page.auth.demoRole}
+        onChanged={() => {
+          void load();
+        }}
+      />
+    ) : null;
+
+  return (
+    <div className="shell shell--wide" data-testid="programme-page">
+      {demoBanner}
+      <header className="shell__header">
+        <p className="shell__eyebrow">Race Secretary</p>
+        <h1 className="shell__title">Programme — {page.meeting.name}</h1>
+        <p className="shell__nav">
+          <a href={`/meetings/${page.meeting.id}/entries`}>Entries</a>
+          {" · "}
+          <a href="/">Home</a>
+        </p>
+        {page.meeting.publishedAt ? (
+          <p className="status__body">
+            Published {page.meeting.publishedAt}. Distances are locked.
+          </p>
+        ) : (
+          <p className="status__body">Draft programme — publish to lock distances.</p>
+        )}
+      </header>
+
+      {formError ? (
+        <p className="status__body status__body--error" role="alert">
+          {formError}
+        </p>
+      ) : null}
+
+      <section className="status">
+        <div className="entries-toolbar">
+          {canEdit ? (
+            <button type="button" className="button" onClick={openCreate}>
+              Add race
+            </button>
+          ) : null}
+          {canPublish ? (
+            <button
+              type="button"
+              className="button button--secondary"
+              onClick={() => void handlePublish()}
+              disabled={pending}
+            >
+              Publish programme
+            </button>
+          ) : null}
+        </div>
+
+        {page.races.length === 0 ? (
+          <p className="status__body">No races yet.</p>
+        ) : (
+          <div className="entries-table-wrap">
+            <table className="entries-table">
+              <thead>
+                <tr>
+                  <th>Event</th>
+                  <th>Group</th>
+                  <th>Discipline</th>
+                  <th>Distance</th>
+                  <th>Status</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {page.races.map((race) => (
+                  <tr key={race.id}>
+                    <td>{race.eventNo}</td>
+                    <td>
+                      {race.raceGroup}
+                      <br />
+                      <small>
+                        {race.categories.map((id) => categoryLabel(page.categories, id)).join(", ")}
+                      </small>
+                    </td>
+                    <td>{race.discipline}</td>
+                    <td>{formatDistance(race)}</td>
+                    <td>
+                      <select
+                        className="input programme-status-select"
+                        value={race.status}
+                        disabled={!canStatus || pending || race.status === "cancelled"}
+                        onChange={(event) => {
+                          const next = event.target.value;
+                          if (
+                            (RACE_STATUS_API_SETTABLE as readonly string[]).includes(next) &&
+                            next !== race.status
+                          ) {
+                            void handleStatusChange(
+                              race,
+                              next as (typeof RACE_STATUS_API_SETTABLE)[number],
+                            );
+                          }
+                        }}
+                        aria-label={`Status for event ${race.eventNo}`}
+                      >
+                        {RACE_STATUSES.map((status) => (
+                          <option
+                            key={status}
+                            value={status}
+                            disabled={
+                              !canSelectRaceStatusTarget(roles, race.status, status) ||
+                              status === race.status
+                            }
+                          >
+                            {status}
+                          </option>
+                        ))}
+                      </select>
+                      {race.cancelReason ? <small>{race.cancelReason}</small> : null}
+                    </td>
+                    <td>
+                      {canEdit && !isRaceSetupLocked(race) ? (
+                        <button
+                          type="button"
+                          className="button button--ghost"
+                          onClick={() => openEdit(race)}
+                        >
+                          Edit
+                        </button>
+                      ) : null}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {editor.kind !== "closed" ? (
+        <section className="form-panel" data-testid="race-editor">
+          <h2 className="status__heading">{editor.kind === "create" ? "Add race" : "Edit race"}</h2>
+          <label className="field">
+            <span>Event number</span>
+            <input
+              className="input"
+              inputMode="numeric"
+              value={form.eventNo}
+              onChange={(event) => setForm({ ...form, eventNo: event.target.value })}
+            />
+          </label>
+          <label className="field">
+            <span>Discipline</span>
+            <select
+              className="input"
+              value={form.discipline}
+              onChange={(event) =>
+                setForm({
+                  ...form,
+                  discipline: event.target.value as RaceFormState["discipline"],
+                })
+              }
+            >
+              <option value="points">Points Race</option>
+              <option value="scratch">Scratch Race</option>
+              <option value="1500m">1500m</option>
+            </select>
+          </label>
+          <label className="field">
+            <span>Group name</span>
+            <input
+              className="input"
+              value={form.raceGroup}
+              onChange={(event) => setForm({ ...form, raceGroup: event.target.value })}
+            />
+          </label>
+          <fieldset className="field">
+            <legend>Categories</legend>
+            {page.categories.map((category) => (
+              <label key={category.id} className="checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={form.categoryIds.includes(category.id)}
+                  onChange={() => toggleCategory(category.id)}
+                />
+                {category.name}
+              </label>
+            ))}
+          </fieldset>
+          {distanceHint ? (
+            <p className="status__body">
+              Combined hint: {distanceHint.distanceValue} {distanceHint.distanceUnit}{" "}
+              <button type="button" className="button button--ghost" onClick={applyDistanceHint}>
+                Use shortest
+              </button>
+            </p>
+          ) : null}
+          <div className="field-row">
+            <label className="field">
+              <span>Distance</span>
+              <input
+                className="input"
+                inputMode="decimal"
+                value={form.distanceValue}
+                onChange={(event) => setForm({ ...form, distanceValue: event.target.value })}
+              />
+            </label>
+            <label className="field">
+              <span>Unit</span>
+              <select
+                className="input"
+                value={form.distanceUnit}
+                onChange={(event) =>
+                  setForm({
+                    ...form,
+                    distanceUnit: event.target.value as RaceFormState["distanceUnit"],
+                  })
+                }
+              >
+                <option value="m">m</option>
+                <option value="km">km</option>
+                <option value="laps">laps</option>
+              </select>
+            </label>
+          </div>
+          {computedPreview ? (
+            <p className="status__body">
+              Preview: {computedPreview.laps} laps, {computedPreview.ridden} m ridden
+              {computedPreview.defaultSprint != null
+                ? `; default sprint every ${computedPreview.defaultSprint} laps`
+                : null}
+            </p>
+          ) : null}
+          {form.discipline === "points" ? (
+            <label className="field">
+              <span>Sprint interval (laps, optional)</span>
+              <input
+                className="input"
+                inputMode="numeric"
+                placeholder={
+                  computedPreview?.defaultSprint != null
+                    ? String(computedPreview.defaultSprint)
+                    : ""
+                }
+                value={form.sprintIntervalLaps}
+                onChange={(event) => setForm({ ...form, sprintIntervalLaps: event.target.value })}
+              />
+            </label>
+          ) : null}
+          <div className="entries-toolbar">
+            <button
+              type="button"
+              className="button"
+              disabled={pending}
+              onClick={() => void saveRace()}
+            >
+              Save race
+            </button>
+            <button
+              type="button"
+              className="button button--ghost"
+              onClick={() => setEditor({ kind: "closed" })}
+            >
+              Cancel
+            </button>
+          </div>
+        </section>
+      ) : null}
+
+      {statusRaceId ? (
+        <section className="form-panel" data-testid="cancel-dialog">
+          <h2 className="status__heading">Cancel race</h2>
+          <label className="field">
+            <span>Reason (required)</span>
+            <textarea
+              className="input"
+              rows={3}
+              value={cancelReason}
+              onChange={(event) => setCancelReason(event.target.value)}
+            />
+          </label>
+          <div className="entries-toolbar">
+            <button
+              type="button"
+              className="button"
+              disabled={pending}
+              onClick={() => void confirmCancel()}
+            >
+              Confirm cancel
+            </button>
+            <button
+              type="button"
+              className="button button--ghost"
+              onClick={() => {
+                setStatusRaceId(null);
+                setCancelReason("");
+              }}
+            >
+              Back
+            </button>
+          </div>
+        </section>
+      ) : null}
+    </div>
+  );
+}

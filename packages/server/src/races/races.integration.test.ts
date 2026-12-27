@@ -1,0 +1,763 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import {
+  ApiErrorResponseSchema,
+  IDEMPOTENCY_KEY_HEADER,
+  IF_MATCH_HEADER,
+  MeetingResponseSchema,
+  RaceResponseSchema,
+  RacesListResponseSchema,
+  type RaceStatus,
+} from "@tcs/shared";
+import { afterEach, describe, expect, it } from "vitest";
+import { buildApp } from "../app.js";
+import {
+  SESSION_COOKIE_NAME,
+  createMeeting,
+  createOfficialSession,
+  createOfficialWithRoles,
+  createResolveAuth,
+  issueQrToken,
+  loadQrSigningKey,
+  signSessionCookieValue,
+  type MeetingRow,
+} from "../auth/index.js";
+import { initDatabase, resolveDataPaths, type SqliteDatabase } from "../db/index.js";
+import { utcNowIso } from "../db/time.js";
+
+const PUBLIC_URL = "https://tcs.example.local";
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop();
+    if (dir) {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+function meetingDatesFromNow(): { startDate: string; endDate: string } {
+  const start = new Date();
+  start.setUTCDate(start.getUTCDate() + 60);
+  const end = new Date(start);
+  end.setUTCDate(end.getUTCDate() + 1);
+  return {
+    startDate: start.toISOString().slice(0, 10),
+    endDate: end.toISOString().slice(0, 10),
+  };
+}
+
+async function openTestDb() {
+  const root = mkdtempSync(path.join(tmpdir(), "tcs-races-http-"));
+  tempDirs.push(root);
+  const paths = resolveDataPaths({ TCS_DATA_DIR: root, TCS_MODE: "local" });
+  const { db } = await initDatabase({
+    paths,
+    env: {
+      TCS_DATA_DIR: root,
+      TCS_MODE: "local",
+      TCS_SESSION_SECRET: "races-test-secret",
+    },
+  });
+  return { db, sessionSecret: "races-test-secret", paths };
+}
+
+function cookieHeader(sessionId: string, secret: string): string {
+  return `${SESSION_COOKIE_NAME}=${signSessionCookieValue(sessionId, secret)}`;
+}
+
+async function buildTestApp(
+  db: SqliteDatabase,
+  paths: ReturnType<typeof resolveDataPaths>,
+  sessionSecret: string,
+) {
+  const keys = loadQrSigningKey(paths);
+  return buildApp({
+    db,
+    resolveAuth: createResolveAuth({ getDb: () => db, sessionSecret }),
+    sessionSecret,
+    qrPublicKey: keys.publicKey,
+    qrPrivateKey: keys.privateKey,
+    cookieSecure: false,
+    publicUrl: PUBLIC_URL,
+  });
+}
+
+type OfficialRoleName = "race_secretary" | "judge" | "pc" | "race_director";
+
+async function officialCookie(
+  db: SqliteDatabase,
+  paths: ReturnType<typeof resolveDataPaths>,
+  sessionSecret: string,
+  meetingId: string,
+  roles: OfficialRoleName[],
+  personName: string,
+): Promise<string> {
+  const keys = loadQrSigningKey(paths);
+  const official = createOfficialWithRoles(db, {
+    meetingId,
+    personName,
+    roles,
+  });
+  const token = await issueQrToken(db, keys.privateKey, {
+    officialId: official.id,
+    publicUrl: PUBLIC_URL,
+    actor: { role: "system_admin" },
+  });
+  const session = createOfficialSession(db, {
+    tokenId: token.id,
+    expiresAt: token.expiresAt,
+  });
+  return cookieHeader(session.id, sessionSecret);
+}
+
+function sampleMeeting(db: SqliteDatabase): MeetingRow {
+  const dates = meetingDatesFromNow();
+  return createMeeting(db, {
+    name: "Programme Meeting",
+    startDate: dates.startDate,
+    endDate: dates.endDate,
+    venue: "Synthetic Velodrome",
+    trackLengthM: 250,
+    level: "national",
+  });
+}
+
+function sampleRaceBody(overrides: Record<string, unknown> = {}) {
+  return {
+    eventNo: 1,
+    discipline: "points",
+    raceGroup: "Elite Men",
+    categories: ["elite-men"],
+    distanceValue: 10,
+    distanceUnit: "km",
+    sprintIntervalLaps: 10,
+    ...overrides,
+  };
+}
+
+function setRaceStatus(db: SqliteDatabase, raceId: string, status: RaceStatus): void {
+  const now = utcNowIso();
+  db.prepare(`UPDATE Race SET status = ?, updated_at = ? WHERE id = ?`).run(status, now, raceId);
+}
+
+function publishMeetingInDb(db: SqliteDatabase, meetingId: string): void {
+  const now = utcNowIso();
+  db.prepare(
+    `UPDATE Meeting SET published_at = ?, version = version + 1, updated_at = ? WHERE id = ?`,
+  ).run(now, now, meetingId);
+}
+
+async function createRaceHttp(
+  app: Awaited<ReturnType<typeof buildTestApp>>,
+  meetingId: string,
+  cookie: string,
+  idempotencyKey: string,
+  overrides: Record<string, unknown> = {},
+): Promise<RaceResponse> {
+  const response = await app.inject({
+    method: "POST",
+    url: `/api/v1/meetings/${meetingId}/races`,
+    headers: { cookie, [IDEMPOTENCY_KEY_HEADER]: idempotencyKey },
+    payload: sampleRaceBody(overrides),
+  });
+  expect(response.statusCode).toBe(201);
+  return RaceResponseSchema.parse(response.json());
+}
+
+async function cancelRaceHttp(
+  app: Awaited<ReturnType<typeof buildTestApp>>,
+  race: RaceResponse,
+  cookie: string,
+  idempotencyKey: string,
+  cancelReason: string,
+) {
+  return updateRaceStatusHttp(app, race, cookie, idempotencyKey, {
+    status: "cancelled",
+    cancelReason,
+  });
+}
+
+async function updateRaceStatusHttp(
+  app: Awaited<ReturnType<typeof buildTestApp>>,
+  race: RaceResponse,
+  cookie: string,
+  idempotencyKey: string,
+  body: { status: RaceStatus; cancelReason?: string },
+) {
+  return app.inject({
+    method: "PATCH",
+    url: `/api/v1/races/${race.id}/status`,
+    headers: {
+      cookie,
+      [IDEMPOTENCY_KEY_HEADER]: idempotencyKey,
+      [IF_MATCH_HEADER]: String(race.version),
+    },
+    payload: {
+      ...body,
+      version: race.version,
+    },
+  });
+}
+
+describe("V0.2 programme and races", () => {
+  it("creates a race with computed laps on a 250 m track", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = sampleMeeting(db);
+      const cookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["race_secretary"],
+        "Synthetic Secretary",
+      );
+      const race = await createRaceHttp(app, meeting.id, cookie, "race-create-1");
+      expect(race.laps).toBe(40);
+      expect(race.riddenDistanceM).toBe(10_000);
+      expect(race.sprintIntervalLaps).toBe(10);
+      expect(race.status).toBe("scheduled");
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("rejects distance changes after publication for every role", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = sampleMeeting(db);
+      const cookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["race_secretary"],
+        "Synthetic Secretary",
+      );
+      const race = await createRaceHttp(app, meeting.id, cookie, "race-create-2");
+
+      const published = await app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meeting.id}/publish`,
+        headers: {
+          cookie,
+          [IDEMPOTENCY_KEY_HEADER]: "publish-1",
+          [IF_MATCH_HEADER]: "0",
+        },
+        payload: { version: 0 },
+      });
+      expect(published.statusCode).toBe(200);
+      expect(MeetingResponseSchema.parse(published.json()).publishedAt).toBeTruthy();
+
+      const patch = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/races/${race.id}`,
+        headers: {
+          cookie,
+          [IDEMPOTENCY_KEY_HEADER]: "race-dist-lock",
+          [IF_MATCH_HEADER]: String(race.version),
+        },
+        payload: { distanceValue: 8, distanceUnit: "km", version: race.version },
+      });
+      expect(patch.statusCode).toBe(409);
+      const body = ApiErrorResponseSchema.parse(patch.json());
+      expect(body.error.code).toBe("distances_locked");
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("requires cancelReason when cancelling via status", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = sampleMeeting(db);
+      const cookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["race_secretary"],
+        "Synthetic Secretary",
+      );
+      const race = await createRaceHttp(app, meeting.id, cookie, "race-create-3", { eventNo: 3 });
+
+      const bad = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/races/${race.id}/status`,
+        headers: { cookie, [IDEMPOTENCY_KEY_HEADER]: "cancel-bad" },
+        payload: { status: "cancelled", version: race.version },
+      });
+      expect(bad.statusCode).toBe(400);
+
+      const ok = await cancelRaceHttp(app, race, cookie, "cancel-ok", "Insufficient entries");
+      expect(ok.statusCode).toBe(200);
+      expect(RaceResponseSchema.parse(ok.json())).toMatchObject({
+        status: "cancelled",
+        cancelReason: "Insufficient entries",
+      });
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("has no delete race route", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = sampleMeeting(db);
+      const cookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["race_secretary"],
+        "Synthetic Secretary",
+      );
+      const race = await createRaceHttp(app, meeting.id, cookie, "race-create-4", { eventNo: 4 });
+      const response = await app.inject({
+        method: "DELETE",
+        url: `/api/v1/races/${race.id}`,
+        headers: { cookie },
+      });
+      expect(response.statusCode).toBe(404);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("lists races for a meeting", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = sampleMeeting(db);
+      const cookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["judge"],
+        "Synthetic Judge",
+      );
+      await createRaceHttp(
+        app,
+        meeting.id,
+        await officialCookie(db, paths, sessionSecret, meeting.id, ["race_secretary"], "Sec"),
+        "race-list-5",
+        { eventNo: 5 },
+      );
+      const listed = await app.inject({
+        method: "GET",
+        url: `/api/v1/meetings/${meeting.id}/races`,
+        headers: { cookie },
+      });
+      expect(listed.statusCode).toBe(200);
+      const body = RacesListResponseSchema.parse(listed.json());
+      expect(body.races).toHaveLength(1);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+});
+
+describe("race lock (SPEC.md 4.7 rule 4)", () => {
+  it("rejects PATCH setup on a cancelled race with race_locked", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = sampleMeeting(db);
+      const cookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["race_secretary"],
+        "Synthetic Secretary",
+      );
+      let race = await createRaceHttp(app, meeting.id, cookie, "lock-cancel-1", { eventNo: 10 });
+      const cancelled = await cancelRaceHttp(
+        app,
+        race,
+        cookie,
+        "lock-cancel-1b",
+        "Insufficient entries",
+      );
+      race = RaceResponseSchema.parse(cancelled.json());
+
+      const patch = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/races/${race.id}`,
+        headers: {
+          cookie,
+          [IDEMPOTENCY_KEY_HEADER]: "lock-cancel-patch",
+          [IF_MATCH_HEADER]: String(race.version),
+        },
+        payload: { raceGroup: "New name", version: race.version },
+      });
+      expect(patch.statusCode).toBe(409);
+      expect(ApiErrorResponseSchema.parse(patch.json()).error.code).toBe("race_locked");
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("rejects PATCH setup on an official race with race_locked", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = sampleMeeting(db);
+      const cookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["pc"],
+        "Synthetic PC",
+      );
+      const race = await createRaceHttp(app, meeting.id, cookie, "lock-official-1", {
+        eventNo: 11,
+      });
+      setRaceStatus(db, race.id, "official");
+      const locked = getRaceVersion(db, race.id);
+
+      const patch = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/races/${race.id}`,
+        headers: {
+          cookie,
+          [IDEMPOTENCY_KEY_HEADER]: "lock-official-patch",
+          [IF_MATCH_HEADER]: String(locked),
+        },
+        payload: { raceGroup: "New name", version: locked },
+      });
+      expect(patch.statusCode).toBe(409);
+      expect(ApiErrorResponseSchema.parse(patch.json()).error.code).toBe("race_locked");
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("rejects repeat cancel on an already-cancelled race with race_locked", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = sampleMeeting(db);
+      const cookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["pc"],
+        "Synthetic PC",
+      );
+      let race = await createRaceHttp(app, meeting.id, cookie, "repeat-cancel-1", { eventNo: 12 });
+      const first = await cancelRaceHttp(app, race, cookie, "repeat-cancel-1b", "First reason");
+      race = RaceResponseSchema.parse(first.json());
+
+      const second = await cancelRaceHttp(app, race, cookie, "repeat-cancel-2", "New reason");
+      expect(second.statusCode).toBe(409);
+      expect(ApiErrorResponseSchema.parse(second.json()).error.code).toBe("race_locked");
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+});
+
+describe("cancel permissions (SPEC.md 5.6)", () => {
+  it("allows Race Secretary before racing and denies after racing starts", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = sampleMeeting(db);
+      const cookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["race_secretary"],
+        "Synthetic Secretary",
+      );
+      let race = await createRaceHttp(app, meeting.id, cookie, "rs-cancel-1", { eventNo: 20 });
+      const before = await cancelRaceHttp(app, race, cookie, "rs-cancel-before", "Before racing");
+      expect(before.statusCode).toBe(200);
+
+      race = await createRaceHttp(app, meeting.id, cookie, "rs-cancel-2", { eventNo: 21 });
+      setRaceStatus(db, race.id, "racing");
+      race = { ...race, status: "racing", version: getRaceVersion(db, race.id) };
+
+      const after = await cancelRaceHttp(app, race, cookie, "rs-cancel-after", "After racing");
+      expect(after.statusCode).toBe(403);
+      expect(ApiErrorResponseSchema.parse(after.json()).error.code).toBe("cancel_not_allowed");
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("allows Race Director before publication and denies after publication", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = sampleMeeting(db);
+      const cookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["race_director"],
+        "Synthetic Director",
+      );
+      let race = await createRaceHttp(app, meeting.id, cookie, "rd-cancel-1", { eventNo: 22 });
+      const before = await cancelRaceHttp(app, race, cookie, "rd-cancel-before", "Before publish");
+      expect(before.statusCode).toBe(200);
+
+      race = await createRaceHttp(app, meeting.id, cookie, "rd-cancel-2", { eventNo: 23 });
+      publishMeetingInDb(db, meeting.id);
+
+      const after = await cancelRaceHttp(app, race, cookie, "rd-cancel-after", "After publish");
+      expect(after.statusCode).toBe(403);
+      expect(ApiErrorResponseSchema.parse(after.json()).error.code).toBe("cancel_not_allowed");
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("allows PC to cancel in any race state", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = sampleMeeting(db);
+      const secretaryCookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["race_secretary"],
+        "Synthetic Secretary",
+      );
+      let race = await createRaceHttp(app, meeting.id, secretaryCookie, "pc-cancel-1", {
+        eventNo: 24,
+      });
+      publishMeetingInDb(db, meeting.id);
+      setRaceStatus(db, race.id, "racing");
+      race = { ...race, status: "racing", version: getRaceVersion(db, race.id) };
+
+      const pcCookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["pc"],
+        "Synthetic PC",
+      );
+      const ok = await cancelRaceHttp(app, race, pcCookie, "pc-cancel-racing", "PC override");
+      expect(ok.statusCode).toBe(200);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("denies judge cancel with forbidden", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = sampleMeeting(db);
+      const cookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["judge"],
+        "Synthetic Judge",
+      );
+      const race = await createRaceHttp(
+        app,
+        meeting.id,
+        await officialCookie(db, paths, sessionSecret, meeting.id, ["race_secretary"], "Sec"),
+        "judge-cancel-create",
+        { eventNo: 25 },
+      );
+
+      const response = await cancelRaceHttp(app, race, cookie, "judge-cancel", "Should fail");
+      expect(response.statusCode).toBe(403);
+      expect(ApiErrorResponseSchema.parse(response.json()).error.code).toBe("forbidden");
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("denies Race Secretary rolling racing or provisional back to scheduled or start_list", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = sampleMeeting(db);
+      const cookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["race_secretary"],
+        "Synthetic Secretary",
+      );
+      const race = await createRaceHttp(app, meeting.id, cookie, "rollback-rs-1", {
+        eventNo: 30,
+      });
+
+      setRaceStatus(db, race.id, "racing");
+      let version = getRaceVersion(db, race.id);
+      const fromRacing = await updateRaceStatusHttp(
+        app,
+        { ...race, version },
+        cookie,
+        "rs-racing-scheduled",
+        {
+          status: "scheduled",
+        },
+      );
+      expect(fromRacing.statusCode).toBe(403);
+      expect(ApiErrorResponseSchema.parse(fromRacing.json()).error.code).toBe("status_not_allowed");
+
+      setRaceStatus(db, race.id, "provisional");
+      version = getRaceVersion(db, race.id);
+      const fromProvisional = await updateRaceStatusHttp(
+        app,
+        { ...race, status: "provisional", version },
+        cookie,
+        "rs-prov-start-list",
+        { status: "start_list" },
+      );
+      expect(fromProvisional.statusCode).toBe(403);
+      expect(ApiErrorResponseSchema.parse(fromProvisional.json()).error.code).toBe(
+        "status_not_allowed",
+      );
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("allows Race Secretary to move between scheduled and start_list", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = sampleMeeting(db);
+      const cookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["race_secretary"],
+        "Synthetic Secretary",
+      );
+      const race = await createRaceHttp(app, meeting.id, cookie, "rs-sched-list-1", {
+        eventNo: 31,
+      });
+
+      const toStartList = await updateRaceStatusHttp(app, race, cookie, "rs-to-start-list", {
+        status: "start_list",
+      });
+      expect(toStartList.statusCode).toBe(200);
+      const onStartList = RaceResponseSchema.parse(toStartList.json());
+
+      const backToScheduled = await updateRaceStatusHttp(
+        app,
+        onStartList,
+        cookie,
+        "rs-to-scheduled",
+        { status: "scheduled" },
+      );
+      expect(backToScheduled.statusCode).toBe(200);
+      expect(RaceResponseSchema.parse(backToScheduled.json()).status).toBe("scheduled");
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("allows PC to roll racing or provisional back to scheduled or start_list", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = sampleMeeting(db);
+      const cookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["pc"],
+        "Synthetic PC",
+      );
+      const race = await createRaceHttp(app, meeting.id, cookie, "pc-rollback-1", { eventNo: 32 });
+
+      setRaceStatus(db, race.id, "racing");
+      const versionRacing = getRaceVersion(db, race.id);
+      const rollback = await updateRaceStatusHttp(
+        app,
+        { ...race, status: "racing", version: versionRacing },
+        cookie,
+        "pc-racing-scheduled",
+        { status: "scheduled" },
+      );
+      expect(rollback.statusCode).toBe(200);
+      expect(RaceResponseSchema.parse(rollback.json()).status).toBe("scheduled");
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("allows cancel when any held role permits it (director + secretary after publication)", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = sampleMeeting(db);
+      const cookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["race_director", "race_secretary"],
+        "Synthetic Dual Role",
+      );
+      const race = await createRaceHttp(app, meeting.id, cookie, "dual-cancel-1", { eventNo: 26 });
+      publishMeetingInDb(db, meeting.id);
+
+      const ok = await cancelRaceHttp(
+        app,
+        race,
+        cookie,
+        "dual-cancel-ok",
+        "Secretary role still valid",
+      );
+      expect(ok.statusCode).toBe(200);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+});
+
+function getRaceVersion(db: SqliteDatabase, raceId: string): number {
+  const row = db.prepare(`SELECT version FROM Race WHERE id = ?`).get(raceId) as
+    { version: number } | undefined;
+  if (!row) {
+    throw new Error("race missing");
+  }
+  return row.version;
+}

@@ -4,6 +4,7 @@ import {
   AuthMeResponseSchema,
   CategoriesListResponseSchema,
   CreateEntryInputSchema,
+  CreateRaceInputSchema,
   EntriesImportDryRunResponseSchema,
   EntriesImportResponseSchema,
   EntriesListResponseSchema,
@@ -14,13 +15,18 @@ import {
   IssuedTokenResponseSchema,
   MeetingResponseSchema,
   OfficialResponseSchema,
+  RaceResponseSchema,
+  RacesListResponseSchema,
   UpdateEntryInputSchema,
+  UpdateRaceInputSchema,
+  UpdateRaceStatusInputSchema,
   VersionConflictResponseSchema,
   type AdminSetupStatus,
   type ApiError as SharedApiError,
   type AuthMeResponse,
   type CategoriesListResponse,
   type CreateEntryInput,
+  type CreateRaceInput,
   type CreateMeetingInput,
   type CreateMeetingOfficialBody,
   type EntriesImportDryRunResponse,
@@ -32,7 +38,10 @@ import {
   type MeetingResponse,
   type OfficialResponse,
   type OfficialRole,
+  type RaceResponse,
   type UpdateEntryInput,
+  type UpdateRaceInput,
+  type UpdateRaceStatusInput,
   SYSTEM_ADMIN_ROLE,
 } from "@tcs/shared";
 
@@ -44,6 +53,11 @@ export type ApiError = SharedApiError & {
 export type EntryVersionConflictError = ApiError & {
   code: "version_conflict";
   current: EntryOfficialResponse;
+};
+
+export type RaceVersionConflictError = ApiError & {
+  code: "version_conflict";
+  current: RaceResponse;
 };
 
 async function parseError(response: Response): Promise<ApiError> {
@@ -136,6 +150,55 @@ export function isEntryVersionConflict(error: unknown): error is EntryVersionCon
     error.code === "version_conflict" &&
     "current" in error &&
     typeof (error as EntryVersionConflictError).current === "object"
+  );
+}
+
+async function writeRaceJson<T>(
+  path: string,
+  init: RequestInit & { headers: Record<string, string> },
+  parse: (data: unknown) => T,
+): Promise<T> {
+  const response = await fetch(path, {
+    credentials: "same-origin",
+    ...init,
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      ...init.headers,
+    },
+  });
+  if (response.status === 409) {
+    const raw: unknown = await response.json();
+    const conflict = VersionConflictResponseSchema.safeParse(raw);
+    if (conflict.success) {
+      const current = RaceResponseSchema.parse(conflict.data.current);
+      throw {
+        status: 409,
+        code: "version_conflict",
+        message: conflict.data.error.message,
+        current,
+      } satisfies RaceVersionConflictError;
+    }
+    throw await parseError(
+      new Response(JSON.stringify(raw), {
+        status: response.status,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+  }
+  if (!response.ok) {
+    throw await parseError(response);
+  }
+  return parse(await response.json());
+}
+
+export function isRaceVersionConflict(error: unknown): error is RaceVersionConflictError {
+  return (
+    isApiError(error) &&
+    error.status === 409 &&
+    error.code === "version_conflict" &&
+    "current" in error &&
+    RaceResponseSchema.safeParse((error as RaceVersionConflictError).current).success
   );
 }
 
@@ -320,5 +383,89 @@ export async function generateOfficialToken(
     `/api/v1/meetings/${meetingId}/tokens/generate`,
     { method: "POST", body: JSON.stringify({ officialId }) },
     (data) => IssuedTokenResponseSchema.parse(data),
+  );
+}
+
+export async function fetchRaces(meetingId: string) {
+  return requestJson(`/api/v1/meetings/${meetingId}/races`, { method: "GET" }, (data) =>
+    RacesListResponseSchema.parse(data),
+  );
+}
+
+export async function createRace(
+  meetingId: string,
+  input: CreateRaceInput,
+  idempotencyKey: string,
+): Promise<RaceResponse> {
+  const body = CreateRaceInputSchema.parse(input);
+  return writeRaceJson(
+    `/api/v1/meetings/${meetingId}/races`,
+    {
+      method: "POST",
+      body: JSON.stringify(body),
+      headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey },
+    },
+    (data) => RaceResponseSchema.parse(data),
+  );
+}
+
+export async function updateRace(
+  raceId: string,
+  input: UpdateRaceInput,
+  idempotencyKey: string,
+  expectedVersion: number,
+): Promise<RaceResponse> {
+  const body = UpdateRaceInputSchema.parse({ ...input, version: expectedVersion });
+  return writeRaceJson(
+    `/api/v1/races/${raceId}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify(body),
+      headers: {
+        [IDEMPOTENCY_KEY_HEADER]: idempotencyKey,
+        [IF_MATCH_HEADER]: String(expectedVersion),
+      },
+    },
+    (data) => RaceResponseSchema.parse(data),
+  );
+}
+
+export async function updateRaceStatus(
+  raceId: string,
+  input: UpdateRaceStatusInput,
+  idempotencyKey: string,
+  expectedVersion: number,
+): Promise<RaceResponse> {
+  const body = UpdateRaceStatusInputSchema.parse({ ...input, version: expectedVersion });
+  return writeRaceJson(
+    `/api/v1/races/${raceId}/status`,
+    {
+      method: "PATCH",
+      body: JSON.stringify(body),
+      headers: {
+        [IDEMPOTENCY_KEY_HEADER]: idempotencyKey,
+        [IF_MATCH_HEADER]: String(expectedVersion),
+      },
+    },
+    (data) => RaceResponseSchema.parse(data),
+  );
+}
+
+export async function publishMeeting(
+  meetingId: string,
+  idempotencyKey: string,
+  expectedVersion: number,
+): Promise<MeetingResponse> {
+  return writeRaceJson(
+    `/api/v1/meetings/${meetingId}/publish`,
+    {
+      method: "POST",
+      body: JSON.stringify({ version: expectedVersion }),
+      headers: {
+        [IDEMPOTENCY_KEY_HEADER]: idempotencyKey,
+        [IF_MATCH_HEADER]: String(expectedVersion),
+      },
+    },
+    (data) => MeetingResponseSchema.parse(data),
   );
 }

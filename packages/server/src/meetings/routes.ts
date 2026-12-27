@@ -7,8 +7,10 @@ import {
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import {
   MeetingUpdateError,
+  PublishMeetingError,
   applyMeetingUpdate,
   getMeetingById,
+  publishMeeting,
   type MeetingRow,
   type ResolveAuth,
 } from "../auth/index.js";
@@ -146,6 +148,77 @@ export async function registerMeetingRoutes(
         return sendSafeWriteOutcome(reply, outcome);
       } catch (error) {
         if (error instanceof MeetingUpdateError) {
+          return sendApiError(reply, error.status, error.code, error.message);
+        }
+        throw error;
+      }
+    },
+  );
+
+  app.post(
+    "/api/v1/meetings/:meetingId/publish",
+    {
+      preHandler: [
+        attachAuth,
+        guards.requirePermission("build_programme_before_publication"),
+        guards.requireMeetingScope,
+      ],
+    },
+    async (request, reply) => {
+      const auth = request.auth!;
+      const params = validateRequest(MeetingIdParamsSchema, request.params, reply, "params");
+      if (!params.ok) {
+        return params.response;
+      }
+
+      const rawKey = readIdempotencyKey(request);
+      if (rawKey === undefined) {
+        return sendApiError(reply, 400, "bad_request", "Idempotency-Key header is required");
+      }
+
+      const db = options.getDb();
+      const meetingId = params.data.meetingId;
+      const current = getMeetingById(db, meetingId);
+      if (!current) {
+        return sendApiError(reply, 404, "not_found", "Meeting not found");
+      }
+
+      const bodyVersion =
+        typeof request.body === "object" &&
+        request.body !== null &&
+        "version" in request.body &&
+        typeof (request.body as { version: unknown }).version === "number"
+          ? (request.body as { version: number }).version
+          : undefined;
+      const expectedVersion = resolveExpectedVersion(request, bodyVersion);
+      const path = `/api/v1/meetings/${meetingId}/publish`;
+
+      try {
+        const outcome = executeVersionedWrite({
+          db,
+          sessionId: auth.sessionId,
+          idempotencyKey: rawKey,
+          method: "POST",
+          path,
+          body: request.body ?? {},
+          expectedVersion,
+          loadCurrent: () => getMeetingById(db, meetingId) ?? null,
+          apply: (before) => publishMeeting(db, meetingId, before.version),
+          buildAudit: (before, after) => ({
+            meetingId,
+            actor: auditActorFromOfficialRequest(request, "build_programme_before_publication"),
+            action: "meeting.publish",
+            entity: "meeting",
+            entityId: meetingId,
+            before: { publishedAt: before.publishedAt },
+            after: { publishedAt: after.publishedAt },
+          }),
+          toConflictCurrent: (row) => meetingToResponse(row),
+        });
+
+        return sendSafeWriteOutcome(reply, outcome);
+      } catch (error) {
+        if (error instanceof PublishMeetingError) {
           return sendApiError(reply, error.status, error.code, error.message);
         }
         throw error;
