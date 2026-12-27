@@ -76,9 +76,10 @@ export async function registerMeetingRoutes(
     let action: PermissionAction = "edit_meeting_before_publication";
     const parsed = UpdateMeetingInputSchema.safeParse(request.body ?? {});
     if (parsed.success) {
-      const { version: _version, ...fields } = parsed.data;
-      const keys = Object.keys(fields).filter(
-        (key) => fields[key as keyof typeof fields] !== undefined,
+      const keys = Object.keys(parsed.data).filter(
+        (key) =>
+          key !== "version" &&
+          parsed.data[key as keyof typeof parsed.data] !== undefined,
       );
       if (keys.length === 1 && keys[0] === "startListUseRailSides") {
         action = "manage_start_list";

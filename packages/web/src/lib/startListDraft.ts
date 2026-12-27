@@ -1,5 +1,5 @@
 import type { StartListEntryOfficial, StartListResponse, StartSide } from "@tcs/shared";
-import { isReadOnlyLineStatus, isScratchLineStatus } from "./startListPermissions.js";
+import { isScratchLineStatus } from "./startListPermissions.js";
 
 export type DraftState = {
   railOrder: string[];
@@ -136,7 +136,7 @@ export function moveActiveEntry(
   useRailSides: boolean,
 ): DraftState {
   const remove = (ids: string[]) => ids.filter((id) => id !== entryId);
-  let next: DraftState = {
+  const next: DraftState = {
     ...draft,
     railOrder: remove(draft.railOrder),
     blueOrder: remove(draft.blueOrder),
@@ -176,7 +176,7 @@ export function applyServerListToDraft(
 ): DraftState {
   const rows = officialRows(list);
   const byId = new Map(rows.map((row) => [row.entryId, row] as const));
-  let next: DraftState = {
+  const next: DraftState = {
     ...draft,
     railOrder: [...draft.railOrder],
     blueOrder: [...draft.blueOrder],

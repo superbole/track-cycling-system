@@ -138,7 +138,17 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
   }, [meetingId, raceId, syncDraftFromList]);
 
   useEffect(() => {
-    void load();
+    let cancelled = false;
+    const run = async () => {
+      await load();
+      if (cancelled) {
+        return;
+      }
+    };
+    void run();
+    return () => {
+      cancelled = true;
+    };
   }, [load]);
 
   const roles = useMemo(
