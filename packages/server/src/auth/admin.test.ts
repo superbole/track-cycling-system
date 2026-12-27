@@ -989,7 +989,10 @@ describe("admin route edge cases", () => {
         url: "/api/v1/admin/login",
         payload: { password: ADMIN_PASSWORD },
       });
-      const cookie = cookieHeader(readSetCookieSessionId(login.headers["set-cookie"], sessionSecret), sessionSecret);
+      const cookie = cookieHeader(
+        readSetCookieSessionId(login.headers["set-cookie"], sessionSecret),
+        sessionSecret,
+      );
 
       const invalid = await app.inject({
         method: "POST",
@@ -1037,7 +1040,10 @@ describe("admin route edge cases", () => {
         url: "/api/v1/admin/login",
         payload: { password: ADMIN_PASSWORD },
       });
-      const cookie = cookieHeader(readSetCookieSessionId(login.headers["set-cookie"], sessionSecret), sessionSecret);
+      const cookie = cookieHeader(
+        readSetCookieSessionId(login.headers["set-cookie"], sessionSecret),
+        sessionSecret,
+      );
       const meeting = createMeeting(db, {
         name: "Token Error Meeting",
         startDate: "2026-12-25",
@@ -1052,7 +1058,9 @@ describe("admin route edge cases", () => {
         roles: ["judge"],
       });
 
-      vi.spyOn(qrSvg, "renderQrSvg").mockRejectedValueOnce(new Error("synthetic qr renderer failure"));
+      vi.spyOn(qrSvg, "renderQrSvg").mockRejectedValueOnce(
+        new Error("synthetic qr renderer failure"),
+      );
 
       const response = await app.inject({
         method: "POST",

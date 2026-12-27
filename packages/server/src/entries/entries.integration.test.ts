@@ -510,9 +510,9 @@ describe("V0.2 categories, riders and entries", () => {
         .prepare(`SELECT first_name AS firstName, version FROM Rider WHERE id = ?`)
         .get(entry.riderId) as { firstName: string; version: number };
       expect(riderRow).toEqual({ firstName: "Updated", version: 1 });
-      const entryRow = db
-        .prepare(`SELECT version FROM Entry WHERE id = ?`)
-        .get(entry.id) as { version: number };
+      const entryRow = db.prepare(`SELECT version FROM Entry WHERE id = ?`).get(entry.id) as {
+        version: number;
+      };
       expect(entryRow.version).toBe(entry.version);
     } finally {
       await app.close();

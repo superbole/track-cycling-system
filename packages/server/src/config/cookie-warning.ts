@@ -25,13 +25,7 @@ function ipv4ToInt(host: string): number | undefined {
   if (parts.some((part) => !Number.isInteger(part) || part < 0 || part > 255)) {
     return undefined;
   }
-  return (
-    ((parts[0]! << 24) |
-      (parts[1]! << 16) |
-      (parts[2]! << 8) |
-      parts[3]!) >>>
-    0
-  );
+  return ((parts[0]! << 24) | (parts[1]! << 16) | (parts[2]! << 8) | parts[3]!) >>> 0;
 }
 
 /** True for localhost names and RFC1918 / link-local IPv4 (SPEC.md 5.2 venue LAN). */
@@ -40,7 +34,12 @@ export function isPrivateOrLocalhostHost(hostname: string): boolean {
   if (host === "localhost" || host.endsWith(".localhost")) {
     return true;
   }
-  if (host === "::1" || host.startsWith("fe80:") || host.startsWith("fc") || host.startsWith("fd")) {
+  if (
+    host === "::1" ||
+    host.startsWith("fe80:") ||
+    host.startsWith("fc") ||
+    host.startsWith("fd")
+  ) {
     return true;
   }
   const ipv4 = ipv4ToInt(host);
