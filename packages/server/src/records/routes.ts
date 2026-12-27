@@ -19,6 +19,8 @@ import { auditActorFromOfficialRequest } from "../audit/request-actor.js";
 import type { SqliteDatabase } from "../db/open.js";
 import { sendApiError, validateRequest } from "../http/index.js";
 import { createRbacGuards } from "../rbac/index.js";
+import { hashWriteRequest } from "../safe-write/hash.js";
+import { findIdempotencyRecord, parseStoredResponseBody } from "../safe-write/idempotency.js";
 import {
   executeIdempotentWrite,
   readIdempotencyKey,
@@ -31,6 +33,7 @@ import { parseRecordsFile } from "./workbook.js";
 import {
   allRecordsLocked,
   distinctRecordCategoriesByGender,
+  isMeetingRecordsLocked,
   listMeetingRecordMappings,
   listRecordsForMeeting,
   lockAllMeetingRecords,
@@ -248,6 +251,35 @@ export async function registerRecordRoutes(
       }
 
       const importPath = `/api/v1/meetings/${meeting.id}/records/import`;
+      const importBody = request.body ?? {};
+      if (rawKey !== undefined) {
+        const cached = findIdempotencyRecord(db, auth.sessionId, rawKey);
+        if (cached) {
+          const requestHash = hashWriteRequest("POST", importPath, importBody);
+          if (cached.requestHash === requestHash) {
+            return sendSafeWriteOutcome(reply, {
+              kind: "replay",
+              status: cached.responseStatus,
+              body: parseStoredResponseBody(cached.responseBody),
+            });
+          }
+          return sendApiError(
+            reply,
+            422,
+            "idempotency_key_reuse",
+            "Idempotency-Key was already used with a different request",
+          );
+        }
+      }
+
+      if (isMeetingRecordsLocked(db, meeting.id)) {
+        return sendApiError(
+          reply,
+          409,
+          "records_locked",
+          "Records are locked for this meeting; imports are frozen until a future unlock flow exists",
+        );
+      }
 
       try {
         const validation = await validateRecordsImport(db, importArgs);
@@ -274,7 +306,7 @@ export async function registerRecordRoutes(
           idempotencyKey: rawKey,
           method: "POST",
           path: importPath,
-          body: request.body ?? {},
+          body: importBody,
           apply: () =>
             commitParsedRecordsImport(db, {
               meetingId: importArgs.meetingId,
@@ -390,12 +422,12 @@ export async function registerRecordRoutes(
         }
       }
 
-      if (allRecordsLocked(db, meeting.id)) {
+      if (isMeetingRecordsLocked(db, meeting.id)) {
         return sendApiError(
           reply,
           409,
           "records_locked",
-          "Record category mapping is frozen while records are locked for this meeting",
+          "Record category mapping is frozen after the PC locks records for this meeting",
         );
       }
 

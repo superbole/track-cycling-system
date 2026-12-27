@@ -205,6 +205,7 @@ describe("migrations", () => {
         "004_idempotency_created_at.sql",
         "005_v02_entries.sql",
         "006_v02_records.sql",
+        "007_meeting_records_locked.sql",
       ]);
       expect(migrateResult.backedUp).toBe(false);
 

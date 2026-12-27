@@ -217,8 +217,24 @@ export function replaceMeetingRecordsImport(args: {
   return run();
 }
 
+export function isMeetingRecordsLocked(db: SqliteDatabase, meetingId: string): boolean {
+  const row = db
+    .prepare(`SELECT records_locked_at AS recordsLockedAt FROM Meeting WHERE id = ?`)
+    .get(meetingId) as { recordsLockedAt: string | null } | undefined;
+  return row?.recordsLockedAt != null;
+}
+
+export function setMeetingRecordsLocked(db: SqliteDatabase, meetingId: string): void {
+  const now = utcNowIso();
+  db.prepare(
+    `UPDATE Meeting SET records_locked_at = ?, updated_at = ?
+      WHERE id = ? AND records_locked_at IS NULL`,
+  ).run(now, now, meetingId);
+}
+
 export function lockAllMeetingRecords(db: SqliteDatabase, meetingId: string): number {
   const now = utcNowIso();
+  setMeetingRecordsLocked(db, meetingId);
   const result = db
     .prepare(
       `UPDATE Record SET locked = 1, updated_at = ?
@@ -229,6 +245,9 @@ export function lockAllMeetingRecords(db: SqliteDatabase, meetingId: string): nu
 }
 
 export function allRecordsLocked(db: SqliteDatabase, meetingId: string): boolean {
+  if (isMeetingRecordsLocked(db, meetingId)) {
+    return true;
+  }
   const row = db
     .prepare(
       `SELECT COUNT(*) AS total,
@@ -237,7 +256,10 @@ export function allRecordsLocked(db: SqliteDatabase, meetingId: string): boolean
         WHERE meeting_id = ?`,
     )
     .get(meetingId) as { total: number; locked_count: number | null };
-  return row.total === 0 || row.total === (row.locked_count ?? 0);
+  if (row.total === 0) {
+    return false;
+  }
+  return row.total === (row.locked_count ?? 0);
 }
 
 export type MappingRow = {

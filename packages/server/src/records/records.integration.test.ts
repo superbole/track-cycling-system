@@ -145,6 +145,37 @@ function createNationalMeeting(db: SqliteDatabase, name: string) {
 }
 
 describe("national records import", () => {
+  it("allows mapping before any records are imported", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = createNationalMeeting(db, "Empty mapping");
+      const secretaryCookie = await officialCookie(db, paths, sessionSecret, meeting.id, [
+        "race_secretary",
+      ]);
+      const mappingGet = await app.inject({
+        method: "GET",
+        url: `/api/v1/meetings/${meeting.id}/records/mapping`,
+        headers: { cookie: secretaryCookie },
+      });
+      const body = RecordsMappingResponseSchema.parse(JSON.parse(mappingGet.body));
+      expect(body.allLocked).toBe(false);
+      const eliteMen = body.mappings.find((m) => m.categoryId === "elite-men");
+      const put = await app.inject({
+        method: "PUT",
+        url: `/api/v1/meetings/${meeting.id}/records/mapping`,
+        headers: { cookie: secretaryCookie, [IDEMPOTENCY_KEY_HEADER]: "map-before-import" },
+        payload: {
+          mappings: [{ categoryId: eliteMen!.categoryId, recordCategory: "Elite" }],
+        },
+      });
+      expect(put.statusCode).toBe(200);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
   it("imports CSV with dry run, mapping, lock, mapping freeze, and locked re-import guard", async () => {
     const { db, paths, sessionSecret } = await openTestDb();
     const app = await buildTestApp(db, paths, sessionSecret);
@@ -288,10 +319,26 @@ describe("national records import", () => {
           ),
         },
       });
-      expect(commitConflict.statusCode).toBe(400);
-      expect(ApiErrorResponseSchema.parse(commitConflict.json()).error.code).toBe(
-        "records_invalid",
-      );
+      expect(commitConflict.statusCode).toBe(409);
+      expect(ApiErrorResponseSchema.parse(commitConflict.json()).error.code).toBe("records_locked");
+
+      const postLockImport = await app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meeting.id}/records/import`,
+        headers: { cookie: secretaryCookie, [IDEMPOTENCY_KEY_HEADER]: "post-lock-import" },
+        payload: womenBody,
+      });
+      expect(postLockImport.statusCode).toBe(409);
+      expect(ApiErrorResponseSchema.parse(postLockImport.json()).error.code).toBe("records_locked");
+
+      const replayMen = await app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meeting.id}/records/import`,
+        headers: { cookie: secretaryCookie, [IDEMPOTENCY_KEY_HEADER]: "rec-men-1" },
+        payload: menBody,
+      });
+      expect(replayMen.statusCode).toBe(200);
+      RecordsImportCommitResponseSchema.parse(JSON.parse(replayMen.body));
 
       const audits = listAuditEntries(db, { meetingId: meeting.id });
       expect(audits.entries.some((e) => e.action === "records.import")).toBe(true);
