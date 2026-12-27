@@ -424,7 +424,7 @@ describe("start lists (issue #14)", () => {
       const afterDns = StartListResponseSchema.parse(refereeDns.json()).entries[0]!;
       expect(afterDns.status).toBe("DNS");
 
-      const rsWd = await app.inject({
+      const rsReplaceDns = await app.inject({
         method: "PATCH",
         url: `/api/v1/races/${race.id}/riders/${entry.id}/status`,
         headers: {
@@ -434,7 +434,47 @@ describe("start lists (issue #14)", () => {
         },
         payload: { status: "WD", version: afterDns.version },
       });
+      expect(rsReplaceDns.statusCode).toBe(403);
+
+      const refereeClearDns = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/races/${race.id}/riders/${entry.id}/status`,
+        headers: {
+          cookie: refereeCookie,
+          [IDEMPOTENCY_KEY_HEADER]: "clear-dns",
+          [IF_MATCH_HEADER]: String(afterDns.version),
+        },
+        payload: { status: null, version: afterDns.version },
+      });
+      expect(refereeClearDns.statusCode).toBe(200);
+      const cleared = StartListResponseSchema.parse(refereeClearDns.json()).entries[0]!;
+
+      const rsWd = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/races/${race.id}/riders/${entry.id}/status`,
+        headers: {
+          cookie: rsCookie,
+          [IDEMPOTENCY_KEY_HEADER]: "wd-rs-fresh",
+          [IF_MATCH_HEADER]: String(cleared.version),
+        },
+        payload: { status: "WD", version: cleared.version },
+      });
       expect(rsWd.statusCode).toBe(200);
+
+      const jrReplaceWd = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/races/${race.id}/riders/${entry.id}/status`,
+        headers: {
+          cookie: refereeCookie,
+          [IDEMPOTENCY_KEY_HEADER]: "dns-over-wd",
+          [IF_MATCH_HEADER]: String(StartListResponseSchema.parse(rsWd.json()).entries[0]!.version),
+        },
+        payload: {
+          status: "DNS",
+          version: StartListResponseSchema.parse(rsWd.json()).entries[0]!.version,
+        },
+      });
+      expect(jrReplaceWd.statusCode).toBe(403);
 
       const rsDnfDenied = await app.inject({
         method: "PATCH",
@@ -451,12 +491,25 @@ describe("start lists (issue #14)", () => {
       });
       expect(rsDnfDenied.statusCode).toBe(403);
 
+      const wdRow = StartListResponseSchema.parse(rsWd.json()).entries[0]!;
+      const rsClearWd = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/races/${race.id}/riders/${entry.id}/status`,
+        headers: {
+          cookie: rsCookie,
+          [IDEMPOTENCY_KEY_HEADER]: "clear-wd-rs",
+          [IF_MATCH_HEADER]: String(wdRow.version),
+        },
+        payload: { status: null, version: wdRow.version },
+      });
+      expect(rsClearWd.statusCode).toBe(200);
+
       const now = utcNowIso();
       db.prepare(`UPDATE Race SET status = 'racing', updated_at = ? WHERE id = ?`).run(
         now,
         race.id,
       );
-      const listRow = StartListResponseSchema.parse(rsWd.json()).entries[0]!;
+      const listRow = StartListResponseSchema.parse(rsClearWd.json()).entries[0]!;
       const refereeDnf = await app.inject({
         method: "PATCH",
         url: `/api/v1/races/${race.id}/riders/${entry.id}/status`,
@@ -493,6 +546,88 @@ describe("start lists (issue #14)", () => {
         payload: { status: "REL", relToPlace: 2, version: dnfRow.version },
       });
       expect(rsRelDenied.statusCode).toBe(403);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("lets PC replace a rider status when the primary role could not", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const dates = meetingDatesFromNow();
+      const meeting = createMeeting(db, {
+        name: "PC overwrite meeting",
+        ...dates,
+        venue: "Synthetic Velodrome",
+        trackLengthM: 250,
+        level: "national",
+      });
+      const rsCookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["race_secretary"],
+        "Synthetic Secretary",
+      );
+      const refereeCookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["judge_referee"],
+        "Synthetic Referee",
+      );
+      const pcCookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["pc"],
+        "Synthetic PC",
+      );
+      const race = await createRace(app, meeting.id, rsCookie);
+      const entry = await createEntry(app, meeting.id, rsCookie, "2201");
+      const put = await app.inject({
+        method: "PUT",
+        url: `/api/v1/races/${race.id}/start-list`,
+        headers: {
+          cookie: rsCookie,
+          [IDEMPOTENCY_KEY_HEADER]: "pc-replace-setup",
+          [IF_MATCH_HEADER]: String(race.version),
+        },
+        payload: {
+          entries: [{ entryId: entry.id, startPosition: 1 }],
+          version: race.version,
+        },
+      });
+      const row = StartListResponseSchema.parse(put.json()).entries[0]!;
+      const refereeDns = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/races/${race.id}/riders/${entry.id}/status`,
+        headers: {
+          cookie: refereeCookie,
+          [IDEMPOTENCY_KEY_HEADER]: "pc-replace-dns",
+          [IF_MATCH_HEADER]: String(row.version),
+        },
+        payload: { status: "DNS", version: row.version },
+      });
+      expect(refereeDns.statusCode).toBe(200);
+      const dnsRow = StartListResponseSchema.parse(refereeDns.json()).entries[0]!;
+      const pcWd = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/races/${race.id}/riders/${entry.id}/status`,
+        headers: {
+          cookie: pcCookie,
+          [IDEMPOTENCY_KEY_HEADER]: "pc-replace-wd",
+          [IF_MATCH_HEADER]: String(dnsRow.version),
+        },
+        payload: { status: "WD", version: dnsRow.version },
+      });
+      expect(pcWd.statusCode).toBe(200);
+      expect(StartListResponseSchema.parse(pcWd.json()).entries[0]!.status).toBe("WD");
     } finally {
       await app.close();
       db.close();

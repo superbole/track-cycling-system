@@ -439,6 +439,10 @@ export function applyStartListRiderStatus(
     throw new RaceWriteError("start_list_row_missing", 404, "Rider is not on the start list");
   }
 
+  if (targetStatus !== null && row.status !== null && targetStatus !== row.status) {
+    assertStatusContext(race.status, row.status, roles);
+  }
+
   if (targetStatus === null && row.status !== null) {
     assertStatusContext(race.status, row.status, roles);
     const clearAction = permissionForRiderStatus(row.status);

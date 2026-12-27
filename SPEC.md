@@ -613,6 +613,9 @@ Legend: **Yes** = allowed; **No** = not allowed; **Override** = allowed as PC ov
 | Set REL (proposed) | No | No | Yes | Yes | No | No | No |
 | Set DNS (start list before start; PC while racing/provisional) | No | No | Yes | Yes | No | No | No |
 | Set WD or DNQ on the start list **until the race starts** (including after the list is closed; distinct from add/scratch after close) | Yes | No | No | Yes | No | No | No |
+
+**Replacing a status** (decided PR #191): swapping one start-list rider status for another requires permission to clear the existing code and to set the new one. For example, Race Secretary cannot overwrite Judge Referee DNS with WD or DNQ; Judge Referee cannot overwrite WD or DNQ with DNS. PC may replace any status. An official with multiple roles may replace between statuses their combined roles allow. Setting a status when none is set, and clearing a status, are unchanged.
+
 | Open/close start list, seed/reorder start list, assign start positions | Yes | No | No | Override | No | No | No |
 | Add/scratch a rider **before** start list closes | Yes | No | No | Yes | No | No | No |
 | Add/scratch a rider **after** start list closes | No | No | No | Yes | No | No | No |

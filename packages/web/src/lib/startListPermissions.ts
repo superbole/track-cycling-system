@@ -89,6 +89,9 @@ export function canChangeRiderStatus(
   to: RiderStatusCode | null,
   raceStatus: string,
 ): boolean {
+  if (to !== null && from !== null && from !== to) {
+    return canSetRiderStatus(roles, from, raceStatus) && canSetRiderStatus(roles, to, raceStatus);
+  }
   if (to !== null) {
     return canSetRiderStatus(roles, to, raceStatus);
   }

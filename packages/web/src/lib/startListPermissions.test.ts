@@ -20,6 +20,18 @@ describe("startListPermissions", () => {
     expect(canSetRiderStatus(["pc"], "WD", "racing")).toBe(true);
   });
 
+  it("requires clear permission when replacing one rider status with another", () => {
+    expect(canChangeRiderStatus(["race_secretary"], "DNS", "WD", "scheduled")).toBe(false);
+    expect(canChangeRiderStatus(["judge_referee"], "WD", "DNS", "scheduled")).toBe(false);
+    expect(canChangeRiderStatus(["pc"], "DNS", "WD", "scheduled")).toBe(true);
+    expect(canChangeRiderStatus(["pc"], "WD", "DNQ", "start_list")).toBe(true);
+    expect(
+      canChangeRiderStatus(["race_secretary", "judge_referee"], "DNS", "WD", "scheduled"),
+    ).toBe(true);
+    expect(canChangeRiderStatus(["race_secretary"], null, "WD", "scheduled")).toBe(true);
+    expect(canChangeRiderStatus(["judge_referee"], "DNS", null, "scheduled")).toBe(true);
+  });
+
   it("blocks Race Secretary close/open while racing", () => {
     expect(canCloseOrOpenStartList(["race_secretary"], "racing")).toBe(false);
     expect(canCloseOrOpenStartList(["pc"], "racing")).toBe(true);
