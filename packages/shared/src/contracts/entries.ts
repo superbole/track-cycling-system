@@ -70,6 +70,8 @@ export const UpdateEntryInputSchema = z
     gender: CategoryGenderSchema.optional(),
     csaId: CsaIdSchema.nullable().optional(),
     version: z.number().int().nonnegative().optional(),
+    /** Rider row version the client last saw when editing embedded rider fields. */
+    riderVersion: z.number().int().nonnegative().optional(),
   })
   .refine(
     (value) =>

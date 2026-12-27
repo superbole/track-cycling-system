@@ -496,7 +496,7 @@ describe("V0.2 categories, riders and entries", () => {
           [IDEMPOTENCY_KEY_HEADER]: "rider-version-patch",
           [IF_MATCH_HEADER]: String(entry.version),
         },
-        payload: { firstName: "Should Not Apply" },
+        payload: { firstName: "Should Not Apply", riderVersion: entry.riderVersion },
       });
       expect(conflict.statusCode).toBe(409);
       const body = VersionConflictResponseSchema.parse(conflict.json());

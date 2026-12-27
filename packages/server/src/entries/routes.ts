@@ -285,7 +285,7 @@ export async function registerEntryRoutes(
           expectedVersion,
           loadCurrent: () => getEntryJoin(db, meeting.id, params.data.entryId) ?? null,
           apply: (current) => {
-            const updated = applyEntryUpdate(db, meeting, current.id, current.version, fields);
+            const updated = applyEntryUpdate(db, meeting, current, expectedVersion, fields);
             return updated ? toEntryResponse(updated, showCsaId) : null;
           },
           buildAudit: (before, after) => ({
