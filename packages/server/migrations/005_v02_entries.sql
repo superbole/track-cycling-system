@@ -47,21 +47,22 @@ CREATE INDEX idx_entry_category ON Entry (category_id);
 CREATE INDEX idx_category_parent ON Category (parent_category_id);
 
 -- Canonical seed categories. U23 rows point at Elite via parent_category_id.
+-- Seed timestamps use a fixed epoch (not deployment date).
 INSERT INTO Category (
   id, name, gender, age_band, parent_category_id, is_sub_classification, record_category,
   created_at, updated_at
 ) VALUES
-  ('elite-men', 'Elite Men', 'M', 'Elite', NULL, 0, 'Elite', '2026-12-26T00:00:00.000Z', '2026-12-26T00:00:00.000Z'),
-  ('elite-women', 'Elite Women', 'W', 'Elite', NULL, 0, 'Elite', '2026-12-26T00:00:00.000Z', '2026-12-26T00:00:00.000Z'),
-  ('u23-men', 'U23 Men', 'M', 'U23', 'elite-men', 1, 'Elite', '2026-12-26T00:00:00.000Z', '2026-12-26T00:00:00.000Z'),
-  ('u23-women', 'U23 Women', 'W', 'U23', 'elite-women', 1, 'Elite', '2026-12-26T00:00:00.000Z', '2026-12-26T00:00:00.000Z'),
-  ('junior-men', 'Junior Men', 'M', 'Junior', NULL, 0, 'Junior', '2026-12-26T00:00:00.000Z', '2026-12-26T00:00:00.000Z'),
-  ('junior-women', 'Junior Women', 'W', 'Junior', NULL, 0, 'Junior', '2026-12-26T00:00:00.000Z', '2026-12-26T00:00:00.000Z'),
-  ('u17-boys', 'U17 Boys', 'M', 'U17', NULL, 0, 'U17', '2026-12-26T00:00:00.000Z', '2026-12-26T00:00:00.000Z'),
-  ('u17-girls', 'U17 Girls', 'W', 'U17', NULL, 0, 'U17', '2026-12-26T00:00:00.000Z', '2026-12-26T00:00:00.000Z'),
-  ('u15-boys', 'U15 Boys', 'M', 'U15', NULL, 0, 'U15', '2026-12-26T00:00:00.000Z', '2026-12-26T00:00:00.000Z'),
-  ('u15-girls', 'U15 Girls', 'W', 'U15', NULL, 0, 'U15', '2026-12-26T00:00:00.000Z', '2026-12-26T00:00:00.000Z'),
-  ('u13-boys', 'U13 Boys', 'M', 'U13', NULL, 0, 'U13', '2026-12-26T00:00:00.000Z', '2026-12-26T00:00:00.000Z'),
-  ('u13-girls', 'U13 Girls', 'W', 'U13', NULL, 0, 'U13', '2026-12-26T00:00:00.000Z', '2026-12-26T00:00:00.000Z'),
-  ('masters-men-45-49', 'Masters Men 45-49', 'M', '45-49', NULL, 0, '45-49', '2026-12-26T00:00:00.000Z', '2026-12-26T00:00:00.000Z'),
-  ('masters-women-open', 'Masters Women Open', 'W', 'Open Masters', NULL, 0, 'Open Masters', '2026-12-26T00:00:00.000Z', '2026-12-26T00:00:00.000Z');
+  ('elite-men', 'Elite Men', 'M', 'Elite', NULL, 0, 'Elite', strftime('%Y-%m-%dT%H:%M:%S.000Z', '1970-01-01'), strftime('%Y-%m-%dT%H:%M:%S.000Z', '1970-01-01')),
+  ('elite-women', 'Elite Women', 'W', 'Elite', NULL, 0, 'Elite', strftime('%Y-%m-%dT%H:%M:%S.000Z', '1970-01-01'), strftime('%Y-%m-%dT%H:%M:%S.000Z', '1970-01-01')),
+  ('u23-men', 'U23 Men', 'M', 'U23', 'elite-men', 1, 'Elite', strftime('%Y-%m-%dT%H:%M:%S.000Z', '1970-01-01'), strftime('%Y-%m-%dT%H:%M:%S.000Z', '1970-01-01')),
+  ('u23-women', 'U23 Women', 'W', 'U23', 'elite-women', 1, 'Elite', strftime('%Y-%m-%dT%H:%M:%S.000Z', '1970-01-01'), strftime('%Y-%m-%dT%H:%M:%S.000Z', '1970-01-01')),
+  ('junior-men', 'Junior Men', 'M', 'Junior', NULL, 0, 'Junior', strftime('%Y-%m-%dT%H:%M:%S.000Z', '1970-01-01'), strftime('%Y-%m-%dT%H:%M:%S.000Z', '1970-01-01')),
+  ('junior-women', 'Junior Women', 'W', 'Junior', NULL, 0, 'Junior', strftime('%Y-%m-%dT%H:%M:%S.000Z', '1970-01-01'), strftime('%Y-%m-%dT%H:%M:%S.000Z', '1970-01-01')),
+  ('u17-boys', 'U17 Boys', 'M', 'U17', NULL, 0, 'U17', strftime('%Y-%m-%dT%H:%M:%S.000Z', '1970-01-01'), strftime('%Y-%m-%dT%H:%M:%S.000Z', '1970-01-01')),
+  ('u17-girls', 'U17 Girls', 'W', 'U17', NULL, 0, 'U17', strftime('%Y-%m-%dT%H:%M:%S.000Z', '1970-01-01'), strftime('%Y-%m-%dT%H:%M:%S.000Z', '1970-01-01')),
+  ('u15-boys', 'U15 Boys', 'M', 'U15', NULL, 0, 'U15', strftime('%Y-%m-%dT%H:%M:%S.000Z', '1970-01-01'), strftime('%Y-%m-%dT%H:%M:%S.000Z', '1970-01-01')),
+  ('u15-girls', 'U15 Girls', 'W', 'U15', NULL, 0, 'U15', strftime('%Y-%m-%dT%H:%M:%S.000Z', '1970-01-01'), strftime('%Y-%m-%dT%H:%M:%S.000Z', '1970-01-01')),
+  ('u13-boys', 'U13 Boys', 'M', 'U13', NULL, 0, 'U13', strftime('%Y-%m-%dT%H:%M:%S.000Z', '1970-01-01'), strftime('%Y-%m-%dT%H:%M:%S.000Z', '1970-01-01')),
+  ('u13-girls', 'U13 Girls', 'W', 'U13', NULL, 0, 'U13', strftime('%Y-%m-%dT%H:%M:%S.000Z', '1970-01-01'), strftime('%Y-%m-%dT%H:%M:%S.000Z', '1970-01-01')),
+  ('masters-men-45-49', 'Masters Men 45-49', 'M', '45-49', NULL, 0, '45-49', strftime('%Y-%m-%dT%H:%M:%S.000Z', '1970-01-01'), strftime('%Y-%m-%dT%H:%M:%S.000Z', '1970-01-01')),
+  ('masters-women-open', 'Masters Women Open', 'W', 'Open Masters', NULL, 0, 'Open Masters', strftime('%Y-%m-%dT%H:%M:%S.000Z', '1970-01-01'), strftime('%Y-%m-%dT%H:%M:%S.000Z', '1970-01-01'));
