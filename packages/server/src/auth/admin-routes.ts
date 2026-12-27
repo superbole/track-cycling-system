@@ -46,6 +46,70 @@ class AdminLoginBusyError extends Error {
   }
 }
 
+type MappedAdminWriteError = {
+  status: number;
+  code: string;
+  message: string;
+  logMessage?: string;
+};
+
+function mapAdminWriteError(error: unknown): MappedAdminWriteError | undefined {
+  if (!(error instanceof Error)) {
+    return undefined;
+  }
+  switch (error.message) {
+    case "endDate must be on or after startDate":
+      return {
+        status: 400,
+        code: "bad_request",
+        message: "End date must be on or after start date",
+      };
+    case "province is required for provincial meetings":
+      return {
+        status: 400,
+        code: "bad_request",
+        message: "Province is required for provincial meetings",
+      };
+    case "Meeting not found":
+      return { status: 404, code: "not_found", message: "Meeting not found" };
+    case "At least one role is required":
+      return {
+        status: 400,
+        code: "bad_request",
+        message: "At least one role is required",
+      };
+    case "Official not found":
+      return { status: 404, code: "not_found", message: "Official not found" };
+    case "Official has no roles":
+      return {
+        status: 400,
+        code: "bad_request",
+        message: "Official has no assigned roles",
+      };
+    case "expiresAt must be after issuedAt":
+      return {
+        status: 400,
+        code: "bad_request",
+        message: "Token expiry must be after issue time",
+      };
+    default:
+      return undefined;
+  }
+}
+
+function handleAdminWriteFailure(
+  reply: FastifyReply,
+  error: unknown,
+  log: (message: string, cause: unknown) => void,
+): FastifyReply {
+  const mapped = mapAdminWriteError(error);
+  if (mapped) {
+    return sendApiError(reply, mapped.status, mapped.code, mapped.message);
+  }
+  log("Unexpected System Admin write failure", error);
+  return sendApiError(reply, 500, "internal_error", "Internal server error");
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
@@ -324,12 +388,9 @@ export async function registerAdminRoutes(
       });
       return reply.status(201).send(meetingToResponse(meeting));
     } catch (error) {
-      return sendApiError(
-        reply,
-        400,
-        "bad_request",
-        error instanceof Error ? error.message : "Unable to create meeting",
-      );
+      return handleAdminWriteFailure(reply, error, (_message, cause) => {
+        console.error(_message, cause);
+      });
     }
   });
 
@@ -370,9 +431,9 @@ export async function registerAdminRoutes(
         }),
       );
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Unable to create official";
-      const status = message === "Meeting not found" ? 404 : 400;
-      return sendApiError(reply, status, status === 404 ? "not_found" : "bad_request", message);
+      return handleAdminWriteFailure(reply, error, (_message, cause) => {
+        console.error(_message, cause);
+      });
     }
   });
 
@@ -433,12 +494,9 @@ export async function registerAdminRoutes(
         }),
       );
     } catch (error) {
-      return sendApiError(
-        reply,
-        400,
-        "bad_request",
-        error instanceof Error ? error.message : "Unable to generate token",
-      );
+      return handleAdminWriteFailure(reply, error, (_message, cause) => {
+        console.error(_message, cause);
+      });
     }
   });
 }

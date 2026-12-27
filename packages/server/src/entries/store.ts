@@ -104,6 +104,7 @@ export function toEntryResponse(
     lastName: row.lastName,
     gender: row.gender,
     version: row.version,
+    riderVersion: row.riderVersion,
   };
   if (!includeCsaId) {
     return base;
@@ -402,17 +403,14 @@ export function applyRiderUpdate(
 export function applyEntryUpdate(
   db: SqliteDatabase,
   meeting: { id: string; level: "national" | "provincial" },
-  entryId: string,
+  current: EntryJoinRow,
   expectedVersion: number,
   patch: UpdateEntryInput,
 ): EntryJoinRow | null {
-  const current = getEntryJoin(db, meeting.id, entryId);
-  if (!current) {
-    return null;
-  }
   if (current.version !== expectedVersion) {
     return null;
   }
+  const entryId = current.id;
 
   const nextGender = patch.gender ?? current.gender;
   const nextCategoryId = patch.categoryId ?? current.categoryId;
@@ -438,7 +436,11 @@ export function applyEntryUpdate(
     patch.gender !== undefined ||
     patch.csaId !== undefined;
   if (riderPatchNeeded) {
-    const updatedRider = applyRiderPatch(db, rider, patch);
+    const expectedRiderVersion = patch.riderVersion ?? current.riderVersion;
+    if (rider.version !== expectedRiderVersion) {
+      return null;
+    }
+    const updatedRider = applyRiderPatch(db, { ...rider, version: expectedRiderVersion }, patch);
     if (!updatedRider) {
       return null;
     }

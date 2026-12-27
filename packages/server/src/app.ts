@@ -16,6 +16,7 @@ import {
 import type { SqliteDatabase } from "./db/open.js";
 import { registerEntryRoutes } from "./entries/index.js";
 import { registerMeetingRoutes } from "./meetings/index.js";
+import { logMissingAuthConfiguration } from "./app-auth-warnings.js";
 import { registerSecurityHeaders } from "./security-headers.js";
 
 export type BuildAppOptions = {
@@ -68,7 +69,7 @@ function looksLikeStaticAsset(pathname: string): boolean {
 export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyInstance> {
   const startedAtMs = options.startedAtMs ?? Date.now();
   const resolveAuth = options.resolveAuth ?? (() => null);
-  const cookieSecure = options.cookieSecure ?? false;
+  const cookieSecure = options.cookieSecure ?? true;
   const app = Fastify({
     logger: false,
     ...(options.trustProxy ? { trustProxy: options.trustProxy } : {}),
@@ -92,6 +93,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const qrPublicKey = options.qrPublicKey;
     const qrPrivateKey = options.qrPrivateKey;
     const demoMode = options.demoMode === true;
+
+    logMissingAuthConfiguration({ db, sessionSecret, qrPublicKey });
 
     // Per-route only: SPEC.md 5.4 / 8.1 — never a global IP lockout on venue Wi-Fi.
     await app.register(rateLimit, {

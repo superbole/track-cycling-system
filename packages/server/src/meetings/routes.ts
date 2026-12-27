@@ -1,9 +1,7 @@
 import {
-  IdempotencyKeySchema,
   MeetingIdParamsSchema,
   MeetingResponseSchema,
   UpdateMeetingInputSchema,
-  decidePermission,
   type MeetingResponse,
 } from "@tcs/shared";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
@@ -14,6 +12,7 @@ import {
   type MeetingRow,
   type ResolveAuth,
 } from "../auth/index.js";
+import { auditActorFromOfficialRequest } from "../audit/request-actor.js";
 import type { SqliteDatabase } from "../db/open.js";
 import { sendApiError, validateRequest } from "../http/index.js";
 import { createRbacGuards } from "../rbac/index.js";
@@ -43,27 +42,6 @@ function meetingToResponse(meeting: MeetingRow): MeetingResponse {
     closedAt: meeting.closedAt,
     version: meeting.version,
   });
-}
-
-function auditActorFromRequest(
-  request: FastifyRequest,
-  action: "view_races" | "edit_meeting_before_publication",
-): {
-  tokenId?: string | null;
-  role: string;
-  name?: string | null;
-} {
-  const auth = request.auth;
-  const rbac = request.rbac;
-  if (!auth) {
-    return { role: "unknown" };
-  }
-  if (auth.kind === "system_admin") {
-    return { role: "system_admin", tokenId: null };
-  }
-  const decision = rbac ? decidePermission(rbac.roles, action) : { allowed: false as const };
-  const role = decision.allowed ? decision.via : (rbac?.roles[0] ?? "official");
-  return { role, tokenId: auth.tokenId };
 }
 
 /**
@@ -133,17 +111,6 @@ export async function registerMeetingRoutes(
       }
 
       const rawKey = readIdempotencyKey(request);
-      if (rawKey !== undefined) {
-        const keyParsed = IdempotencyKeySchema.safeParse(rawKey);
-        if (!keyParsed.success) {
-          return sendApiError(
-            reply,
-            400,
-            "bad_request",
-            "Idempotency-Key must be 1–128 printable ASCII characters without spaces",
-          );
-        }
-      }
 
       const db = options.getDb();
       const meetingId = params.data.meetingId;
@@ -166,7 +133,7 @@ export async function registerMeetingRoutes(
           },
           buildAudit: (before, after) => ({
             meetingId,
-            actor: auditActorFromRequest(request, "edit_meeting_before_publication"),
+            actor: auditActorFromOfficialRequest(request, "edit_meeting_before_publication"),
             action: "meeting.update",
             entity: "meeting",
             entityId: meetingId,
