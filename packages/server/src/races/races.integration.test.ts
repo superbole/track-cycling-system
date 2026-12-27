@@ -174,6 +174,19 @@ async function cancelRaceHttp(
   idempotencyKey: string,
   cancelReason: string,
 ) {
+  return updateRaceStatusHttp(app, race, cookie, idempotencyKey, {
+    status: "cancelled",
+    cancelReason,
+  });
+}
+
+async function updateRaceStatusHttp(
+  app: Awaited<ReturnType<typeof buildTestApp>>,
+  race: RaceResponse,
+  cookie: string,
+  idempotencyKey: string,
+  body: { status: RaceStatus; cancelReason?: string },
+) {
   return app.inject({
     method: "PATCH",
     url: `/api/v1/races/${race.id}/status`,
@@ -183,8 +196,7 @@ async function cancelRaceHttp(
       [IF_MATCH_HEADER]: String(race.version),
     },
     payload: {
-      status: "cancelled",
-      cancelReason,
+      ...body,
       version: race.version,
     },
   });
@@ -584,6 +596,126 @@ describe("cancel permissions (SPEC.md 5.6)", () => {
       const response = await cancelRaceHttp(app, race, cookie, "judge-cancel", "Should fail");
       expect(response.statusCode).toBe(403);
       expect(ApiErrorResponseSchema.parse(response.json()).error.code).toBe("forbidden");
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("denies Race Secretary rolling racing or provisional back to scheduled or start_list", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = sampleMeeting(db);
+      const cookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["race_secretary"],
+        "Synthetic Secretary",
+      );
+      const race = await createRaceHttp(app, meeting.id, cookie, "rollback-rs-1", {
+        eventNo: 30,
+      });
+
+      setRaceStatus(db, race.id, "racing");
+      let version = getRaceVersion(db, race.id);
+      const fromRacing = await updateRaceStatusHttp(
+        app,
+        { ...race, version },
+        cookie,
+        "rs-racing-scheduled",
+        {
+          status: "scheduled",
+        },
+      );
+      expect(fromRacing.statusCode).toBe(403);
+      expect(ApiErrorResponseSchema.parse(fromRacing.json()).error.code).toBe("status_not_allowed");
+
+      setRaceStatus(db, race.id, "provisional");
+      version = getRaceVersion(db, race.id);
+      const fromProvisional = await updateRaceStatusHttp(
+        app,
+        { ...race, status: "provisional", version },
+        cookie,
+        "rs-prov-start-list",
+        { status: "start_list" },
+      );
+      expect(fromProvisional.statusCode).toBe(403);
+      expect(ApiErrorResponseSchema.parse(fromProvisional.json()).error.code).toBe(
+        "status_not_allowed",
+      );
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("allows Race Secretary to move between scheduled and start_list", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = sampleMeeting(db);
+      const cookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["race_secretary"],
+        "Synthetic Secretary",
+      );
+      const race = await createRaceHttp(app, meeting.id, cookie, "rs-sched-list-1", {
+        eventNo: 31,
+      });
+
+      const toStartList = await updateRaceStatusHttp(app, race, cookie, "rs-to-start-list", {
+        status: "start_list",
+      });
+      expect(toStartList.statusCode).toBe(200);
+      const onStartList = RaceResponseSchema.parse(toStartList.json());
+
+      const backToScheduled = await updateRaceStatusHttp(
+        app,
+        onStartList,
+        cookie,
+        "rs-to-scheduled",
+        { status: "scheduled" },
+      );
+      expect(backToScheduled.statusCode).toBe(200);
+      expect(RaceResponseSchema.parse(backToScheduled.json()).status).toBe("scheduled");
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("allows PC to roll racing or provisional back to scheduled or start_list", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = sampleMeeting(db);
+      const cookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["pc"],
+        "Synthetic PC",
+      );
+      const race = await createRaceHttp(app, meeting.id, cookie, "pc-rollback-1", { eventNo: 32 });
+
+      setRaceStatus(db, race.id, "racing");
+      const versionRacing = getRaceVersion(db, race.id);
+      const rollback = await updateRaceStatusHttp(
+        app,
+        { ...race, status: "racing", version: versionRacing },
+        cookie,
+        "pc-racing-scheduled",
+        { status: "scheduled" },
+      );
+      expect(rollback.statusCode).toBe(200);
+      expect(RaceResponseSchema.parse(rollback.json()).status).toBe("scheduled");
     } finally {
       await app.close();
       db.close();

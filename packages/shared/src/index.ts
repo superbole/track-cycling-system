@@ -51,6 +51,7 @@ export {
   RaceNumberSchema,
   RACE_STATUSES,
   RACE_STATUS_API_SETTABLE,
+  isRacingRollbackToSchedule,
   RaceIdParamsSchema,
   RaceResponseSchema,
   RaceStatusSchema,

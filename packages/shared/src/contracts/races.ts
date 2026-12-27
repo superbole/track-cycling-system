@@ -28,6 +28,13 @@ export const RACE_STATUS_API_SETTABLE = [
 
 export const RaceStatusSettableSchema = z.enum(RACE_STATUS_API_SETTABLE);
 
+/** Moving from racing/provisional back to scheduled/start_list (SPEC.md 5.6, PC override only). */
+export function isRacingRollbackToSchedule(from: RaceStatus, to: RaceStatus): boolean {
+  return (
+    (from === "racing" || from === "provisional") && (to === "scheduled" || to === "start_list")
+  );
+}
+
 export const DistanceUnitSchema = z.enum(["m", "km", "laps"]);
 export type RaceDistanceUnit = z.infer<typeof DistanceUnitSchema>;
 

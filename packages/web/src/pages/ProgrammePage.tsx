@@ -23,7 +23,11 @@ import {
   updateRaceStatus,
 } from "../api";
 import { DemoRoleBanner } from "../components/DemoRoleBanner";
-import { canBuildProgramme, canChangeRaceStatus } from "../lib/racePermissions";
+import {
+  canBuildProgramme,
+  canChangeRaceStatus,
+  canSelectRaceStatusTarget,
+} from "../lib/racePermissions";
 import { effectiveOfficialRoles } from "../lib/entryPermissions";
 import {
   clearIdempotentWriteBinding,
@@ -494,7 +498,10 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                           <option
                             key={status}
                             value={status}
-                            disabled={status === "official" || status === "corrected"}
+                            disabled={
+                              !canSelectRaceStatusTarget(roles, race.status, status) ||
+                              status === race.status
+                            }
                           >
                             {status}
                           </option>

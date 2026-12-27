@@ -5,6 +5,7 @@ import {
   type RaceStatus,
   type UpdateRaceInput,
   type UpdateRaceStatusInput,
+  isRacingRollbackToSchedule,
   resolveDistanceFields,
 } from "@tcs/shared";
 import type { SqliteDatabase } from "../db/open.js";
@@ -404,6 +405,14 @@ export function applyRaceStatusUpdate(
 
   if (input.status === "cancelled") {
     assertCancelContextAllowed(options.roles, current.status, options.meeting);
+  }
+
+  if (isRacingRollbackToSchedule(current.status, input.status) && !options.roles.includes("pc")) {
+    throw new RaceWriteError(
+      "status_not_allowed",
+      403,
+      "Not permitted to change race status",
+    );
   }
 
   const now = utcNowIso();
