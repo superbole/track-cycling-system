@@ -53,11 +53,11 @@ _TODO: screenshots and step-by-step UI once meeting/programme screens land._
 - Race numbers are unique within a meeting.
 - Optional CSA ID is stored for official use and is never shown on the live screen. National ID numbers are never stored.
 - API: `GET/POST /api/v1/meetings/{id}/entries`, `PATCH /api/v1/meetings/{id}/entries/{entryId}`, and rider read/edit under `/riders`. Writes need Race Secretary (or PC) permission, meeting scope, `Idempotency-Key`, and a version on edits.
-- [ ] Download the sample CSV (`docs/sample-entries.csv`) and prepare the entries file (synthetic data in demos).
-- [ ] Import with dry-run; fix row errors; commit.
-- [ ] Add or edit day entries; attach CSA ID when available (never shown publicly).
-
-_TODO: fill when CSV import and day-entry forms land._
+- Download the sample CSV from **Import entries** (`/entries/import`) or `GET /api/v1/entries/sample.csv` (same file as `docs/sample-entries.csv`). Use synthetic data only in demos.
+- Prepare your file with the exact header row from SPEC.md 7.1.
+- Open **Import entries**, choose the file, run **Dry run**, fix every listed row/column error, then **Import entries** to commit (writes are idempotent and audited).
+- API: `POST /api/v1/meetings/{id}/entries/import?dry_run=true` then `POST .../import` with `Idempotency-Key` and `{ "csv": "..." }` body. Race Secretary, Race Director and PC override may import.
+- [ ] Add or edit day entries in the form UI when that lands (#11); attach CSA ID when available (never shown publicly).
 
 ### Start lists
 

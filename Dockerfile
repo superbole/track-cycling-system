@@ -84,6 +84,7 @@ COPY --from=build --chown=tcs:tcs /app/packages/server/dist ./packages/server/di
 COPY --from=build --chown=tcs:tcs /app/packages/web/dist ./packages/web/dist
 # Present after issue #3; empty directory is fine until then.
 COPY --from=build --chown=tcs:tcs /app/packages/server/migrations ./packages/server/migrations
+COPY docs/sample-entries.csv ./docs/sample-entries.csv
 
 USER tcs
 

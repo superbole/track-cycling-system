@@ -5,6 +5,8 @@ import { AdminHomePage } from "./pages/AdminHomePage";
 import { AdminLoginPage } from "./pages/AdminLoginPage";
 import { AdminSetupPage } from "./pages/AdminSetupPage";
 import { AuditLogPage } from "./pages/AuditLogPage";
+import { EntriesImportPage } from "./pages/EntriesImportPage";
+import { LoginPage } from "./pages/LoginPage";
 
 type ConnectionState =
   { kind: "loading" } | { kind: "ok"; health: HealthResponse } | { kind: "error"; message: string };
@@ -97,6 +99,12 @@ function currentPathname(): string {
 
 export function App() {
   const pathname = currentPathname();
+  if (pathname === "/login" || pathname.startsWith("/login/")) {
+    return <LoginPage />;
+  }
+  if (pathname === "/entries/import" || pathname.startsWith("/entries/import/")) {
+    return <EntriesImportPage />;
+  }
   if (pathname === "/admin/login" || pathname.startsWith("/admin/login/")) {
     return <AdminLoginPage />;
   }

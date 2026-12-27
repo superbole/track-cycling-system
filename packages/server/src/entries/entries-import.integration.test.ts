@@ -1,0 +1,205 @@
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  EntriesImportCommitResponseSchema,
+  EntriesImportDryRunResponseSchema,
+  EntriesListResponseSchema,
+  IDEMPOTENCY_KEY_HEADER,
+} from "@tcs/shared";
+import { afterEach, describe, expect, it } from "vitest";
+import { listAuditEntries } from "../audit/index.js";
+import { buildApp } from "../app.js";
+import {
+  SESSION_COOKIE_NAME,
+  createMeeting,
+  createOfficialSession,
+  createOfficialWithRoles,
+  createResolveAuth,
+  issueQrToken,
+  loadQrSigningKey,
+  signSessionCookieValue,
+} from "../auth/index.js";
+import { initDatabase, resolveDataPaths, type SqliteDatabase } from "../db/index.js";
+
+const PUBLIC_URL = "https://tcs.example.local";
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
+const sampleCsv = () => readFileSync(path.join(repoRoot, "docs/sample-entries.csv"), "utf8");
+
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop();
+    if (dir) {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+async function openTestDb(): Promise<{
+  db: SqliteDatabase;
+  sessionSecret: string;
+  paths: ReturnType<typeof resolveDataPaths>;
+}> {
+  const root = mkdtempSync(path.join(tmpdir(), "tcs-entries-import-"));
+  tempDirs.push(root);
+  const paths = resolveDataPaths({ TCS_DATA_DIR: root, TCS_MODE: "local" });
+  const { db } = await initDatabase({
+    paths,
+    env: {
+      TCS_DATA_DIR: root,
+      TCS_MODE: "local",
+      TCS_SESSION_SECRET: "entries-import-test-secret",
+    },
+  });
+  return { db, sessionSecret: "entries-import-test-secret", paths };
+}
+
+function cookieHeader(sessionId: string, secret: string): string {
+  return `${SESSION_COOKIE_NAME}=${signSessionCookieValue(sessionId, secret)}`;
+}
+
+async function buildTestApp(
+  db: SqliteDatabase,
+  paths: ReturnType<typeof resolveDataPaths>,
+  sessionSecret: string,
+) {
+  const keys = loadQrSigningKey(paths);
+  return buildApp({
+    db,
+    resolveAuth: createResolveAuth({ getDb: () => db, sessionSecret }),
+    sessionSecret,
+    qrPublicKey: keys.publicKey,
+    qrPrivateKey: keys.privateKey,
+    cookieSecure: false,
+    publicUrl: PUBLIC_URL,
+  });
+}
+
+async function raceSecretaryCookie(
+  db: SqliteDatabase,
+  paths: ReturnType<typeof resolveDataPaths>,
+  sessionSecret: string,
+  meetingId: string,
+): Promise<string> {
+  const keys = loadQrSigningKey(paths);
+  const official = createOfficialWithRoles(db, {
+    meetingId,
+    personName: "Synthetic Secretary",
+    roles: ["race_secretary"],
+  });
+  const token = await issueQrToken(db, keys.privateKey, {
+    officialId: official.id,
+    publicUrl: PUBLIC_URL,
+    actor: { role: "system_admin" },
+  });
+  const session = createOfficialSession(db, {
+    tokenId: token.id,
+    expiresAt: token.expiresAt,
+  });
+  return cookieHeader(session.id, sessionSecret);
+}
+
+describe("entries CSV import", () => {
+  it("serves sample.csv and imports docs/sample-entries.csv with dry run then commit", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = createMeeting(db, {
+        name: "CSV Import Meeting",
+        startDate: "2026-12-25",
+        endDate: "2026-12-26",
+        venue: "Synthetic Velodrome",
+        trackLengthM: 250,
+        level: "national",
+      });
+      const cookie = await raceSecretaryCookie(db, paths, sessionSecret, meeting.id);
+
+      const sample = await app.inject({
+        method: "GET",
+        url: "/api/v1/entries/sample.csv",
+        headers: { cookie },
+      });
+      expect(sample.statusCode).toBe(200);
+      expect(sample.headers["content-type"]).toContain("text/csv");
+      expect(sample.body).toBe(sampleCsv());
+
+      const dryRun = await app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meeting.id}/entries/import?dry_run=true`,
+        headers: { cookie },
+        payload: { csv: sampleCsv() },
+      });
+      expect(dryRun.statusCode).toBe(200);
+      const preview = EntriesImportDryRunResponseSchema.parse(dryRun.json());
+      expect(preview.valid).toBe(true);
+      expect(preview.rowCount).toBe(13);
+      expect(preview.errors).toEqual([]);
+
+      const commit = await app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meeting.id}/entries/import`,
+        headers: { cookie, [IDEMPOTENCY_KEY_HEADER]: "import-sample-1" },
+        payload: { csv: sampleCsv() },
+      });
+      expect(commit.statusCode).toBe(200);
+      const result = EntriesImportCommitResponseSchema.parse(commit.json());
+      expect(result.importedCount).toBe(13);
+
+      const listed = await app.inject({
+        method: "GET",
+        url: `/api/v1/meetings/${meeting.id}/entries`,
+        headers: { cookie },
+      });
+      const entries = EntriesListResponseSchema.parse(listed.json()).entries;
+      expect(entries).toHaveLength(13);
+
+      const audits = listAuditEntries(db, { action: "entries.import", meetingId: meeting.id });
+      expect(audits.total).toBe(1);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("reports row errors on dry run without writing", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = createMeeting(db, {
+        name: "CSV Errors Meeting",
+        startDate: "2026-12-25",
+        endDate: "2026-12-26",
+        venue: "Synthetic Velodrome",
+        trackLengthM: 250,
+        level: "national",
+      });
+      const cookie = await raceSecretaryCookie(db, paths, sessionSecret, meeting.id);
+      const header =
+        "race_number,first_name,last_name,gender,category,province_or_club,csa_id,events\n";
+      const badRow = "1,Alex,Test,M,Not A Category,Club,,points\n";
+
+      const dryRun = await app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meeting.id}/entries/import?dry_run=true`,
+        headers: { cookie },
+        payload: { csv: header + badRow },
+      });
+      const preview = EntriesImportDryRunResponseSchema.parse(dryRun.json());
+      expect(preview.valid).toBe(false);
+      expect(preview.errors.some((error) => error.column === "category")).toBe(true);
+
+      const listed = await app.inject({
+        method: "GET",
+        url: `/api/v1/meetings/${meeting.id}/entries`,
+        headers: { cookie },
+      });
+      expect(EntriesListResponseSchema.parse(listed.json()).entries).toHaveLength(0);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+});

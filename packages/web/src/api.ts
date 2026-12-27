@@ -2,15 +2,23 @@ import {
   AdminSetupStatusSchema,
   ApiErrorResponseSchema,
   AuthMeResponseSchema,
+  EntriesImportDryRunResponseSchema,
+  EntriesImportResponseSchema,
+  EntriesListResponseSchema,
   HealthResponseSchema,
+  IDEMPOTENCY_KEY_HEADER,
   IssuedTokenResponseSchema,
   MeetingResponseSchema,
   OfficialResponseSchema,
+  QrLoginRequestSchema,
   type AdminSetupStatus,
   type ApiError as SharedApiError,
   type AuthMeResponse,
   type CreateMeetingInput,
   type CreateMeetingOfficialBody,
+  type EntriesImportDryRunResponse,
+  type EntriesImportResponse,
+  type EntriesListResponse,
   type HealthResponse,
   type IssuedTokenResponse,
   type MeetingResponse,
@@ -86,6 +94,63 @@ export async function fetchHealth(): Promise<HealthResponse> {
 export async function fetchAuthMe(): Promise<AuthMeResponse> {
   return requestJson("/api/v1/auth/me", { method: "GET" }, (data) =>
     AuthMeResponseSchema.parse(data),
+  );
+}
+
+export async function loginWithQrToken(token: string): Promise<AuthMeResponse> {
+  const body = QrLoginRequestSchema.parse({ token });
+  return requestJson("/api/v1/auth/qr", { method: "POST", body: JSON.stringify(body) }, (data) =>
+    AuthMeResponseSchema.parse(data),
+  );
+}
+
+export async function downloadSampleEntriesCsv(): Promise<Blob> {
+  const response = await fetch("/api/v1/entries/sample.csv", {
+    method: "GET",
+    credentials: "same-origin",
+  });
+  if (!response.ok) {
+    throw await parseError(response);
+  }
+  return response.blob();
+}
+
+export async function dryRunEntriesImport(
+  meetingId: string,
+  csv: string,
+): Promise<EntriesImportDryRunResponse> {
+  return requestJson(
+    `/api/v1/meetings/${meetingId}/entries/import?dry_run=true`,
+    { method: "POST", body: JSON.stringify({ csv }) },
+    (data) => EntriesImportDryRunResponseSchema.parse(data),
+  );
+}
+
+export async function commitEntriesImport(
+  meetingId: string,
+  csv: string,
+  idempotencyKey: string,
+): Promise<EntriesImportResponse> {
+  return requestJson(
+    `/api/v1/meetings/${meetingId}/entries/import`,
+    {
+      method: "POST",
+      body: JSON.stringify({ csv }),
+      headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey },
+    },
+    (data) => EntriesImportResponseSchema.parse(data),
+  );
+}
+
+export async function fetchMeetingEntries(meetingId: string): Promise<EntriesListResponse> {
+  return requestJson(`/api/v1/meetings/${meetingId}/entries`, { method: "GET" }, (data) =>
+    EntriesListResponseSchema.parse(data),
+  );
+}
+
+export async function fetchMeeting(meetingId: string): Promise<MeetingResponse> {
+  return requestJson(`/api/v1/meetings/${meetingId}`, { method: "GET" }, (data) =>
+    MeetingResponseSchema.parse(data),
   );
 }
 

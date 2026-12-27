@@ -76,6 +76,19 @@ export {
 } from "./categories.js";
 
 export {
+  EntriesCsvRowErrorSchema,
+  EntriesImportBodySchema,
+  EntriesImportCommitResponseSchema,
+  EntriesImportDryRunResponseSchema,
+  EntriesImportResponseSchema,
+  type EntriesCsvRowError,
+  type EntriesImportBody,
+  type EntriesImportCommitResponse,
+  type EntriesImportDryRunResponse,
+  type EntriesImportResponse,
+} from "./entries-import.js";
+
+export {
   CreateEntryInputSchema,
   CsaIdSchema,
   DisciplineSchema,
