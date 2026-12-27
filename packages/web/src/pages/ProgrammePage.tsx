@@ -1,6 +1,7 @@
 import {
   RACE_STATUSES,
   RACE_STATUS_API_SETTABLE,
+  canPerform,
   computeLaps,
   defaultSprintIntervalLaps,
   suggestCombinedDistance,
@@ -459,6 +460,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                   <th>Discipline</th>
                   <th>Distance</th>
                   <th>Status</th>
+                  <th>Start list</th>
                   <th />
                 </tr>
               </thead>
@@ -508,6 +510,16 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                         ))}
                       </select>
                       {race.cancelReason ? <small>{race.cancelReason}</small> : null}
+                    </td>
+                    <td>
+                      {canPerform(roles, "view_races") ? (
+                        <a
+                          href={`/meetings/${page.meeting.id}/races/${race.id}/start-list`}
+                          className="button button--ghost"
+                        >
+                          Open
+                        </a>
+                      ) : null}
                     </td>
                     <td>
                       {canEdit && !isRaceSetupLocked(race) ? (

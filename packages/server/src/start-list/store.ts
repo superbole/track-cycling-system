@@ -1,0 +1,397 @@
+import { randomUUID } from "node:crypto";
+import {
+  type PutStartListInput,
+  type RaceStatus,
+  type RiderStatusCode,
+  type StartListResponse,
+  type UpdateStartListRiderStatusInput,
+  canPerform,
+  permissionForRiderStatus,
+  type Role,
+} from "@tcs/shared";
+import type { SqliteDatabase } from "../db/open.js";
+import { utcNowIso } from "../db/time.js";
+import { getEntryJoin, toEntryResponse, type EntryJoinRow } from "../entries/store.js";
+import { RaceWriteError } from "../races/errors.js";
+import { getRaceById, toRaceResponse } from "../races/store.js";
+
+type StartListRow = {
+  id: string;
+  raceId: string;
+  entryId: string;
+  startPosition: number;
+  startSide: "rail" | "blue_band" | null;
+  status: RiderStatusCode | null;
+  statusNote: string | null;
+  relToPlace: number | null;
+  version: number;
+};
+
+const START_LIST_SELECT = `SELECT id, race_id AS raceId, entry_id AS entryId,
+         start_position AS startPosition, start_side AS startSide,
+         status, status_note AS statusNote, rel_to_place AS relToPlace, version
+  FROM StartListEntry`;
+
+function assertNotRaceLocked(status: RaceStatus): void {
+  if (status === "official" || status === "corrected" || status === "cancelled") {
+    throw new RaceWriteError("race_locked", 409, "Race is locked");
+  }
+}
+
+function assertStartListEditable(startListClosedAt: string | null, roles: readonly Role[]): void {
+  if (startListClosedAt == null) {
+    return;
+  }
+  if (roles.includes("pc")) {
+    return;
+  }
+  throw new RaceWriteError("start_list_closed", 409, "Start list is closed");
+}
+
+function entryEligibleForRace(
+  entry: EntryJoinRow,
+  meetingId: string,
+  categoryIds: Set<string>,
+  discipline: string,
+): boolean {
+  if (entry.meetingId !== meetingId) {
+    return false;
+  }
+  if (!categoryIds.has(entry.categoryId)) {
+    return false;
+  }
+  const events: unknown = JSON.parse(entry.events);
+  return Array.isArray(events) && (events as string[]).includes(discipline);
+}
+
+export function listEligibleEntries(
+  db: SqliteDatabase,
+  raceId: string,
+): { meetingId: string; categoryIds: string[]; discipline: string; entries: EntryJoinRow[] } {
+  const race = getRaceById(db, raceId);
+  if (!race) {
+    throw new RaceWriteError("not_found", 404, "Race not found");
+  }
+  const set = new Set(toRaceResponse(race).categories);
+  const rows = db
+    .prepare(
+      `SELECT e.id, e.meeting_id AS meetingId, e.rider_id AS riderId,
+              e.race_number AS raceNumber, e.category_id AS categoryId,
+              e.province_or_club AS provinceOrClub, e.events, e.version,
+              r.first_name AS firstName, r.last_name AS lastName, r.gender,
+              r.csa_id AS csaId, r.version AS riderVersion
+       FROM Entry e
+       JOIN Rider r ON r.id = e.rider_id
+       WHERE e.meeting_id = ?`,
+    )
+    .all(race.meetingId) as EntryJoinRow[];
+  const eligible = rows.filter((row) =>
+    entryEligibleForRace(row, race.meetingId, set, race.discipline),
+  );
+  return {
+    meetingId: race.meetingId,
+    categoryIds: [...set],
+    discipline: race.discipline,
+    entries: eligible,
+  };
+}
+
+export function listStartListRows(db: SqliteDatabase, raceId: string): StartListRow[] {
+  return db
+    .prepare(`${START_LIST_SELECT} WHERE race_id = ? ORDER BY start_position ASC`)
+    .all(raceId) as StartListRow[];
+}
+
+export function getStartListRow(
+  db: SqliteDatabase,
+  raceId: string,
+  entryId: string,
+): StartListRow | undefined {
+  return db
+    .prepare(`${START_LIST_SELECT} WHERE race_id = ? AND entry_id = ?`)
+    .get(raceId, entryId) as StartListRow | undefined;
+}
+
+export function toStartListResponse(
+  db: SqliteDatabase,
+  raceId: string,
+  includeCsaId: boolean,
+): StartListResponse {
+  const race = getRaceById(db, raceId);
+  if (!race) {
+    throw new RaceWriteError("not_found", 404, "Race not found");
+  }
+  const eligible = listEligibleEntries(db, raceId).entries;
+  const rows = listStartListRows(db, raceId);
+  const entries = rows.map((row) => {
+    const entryJoin = getEntryJoin(db, race.meetingId, row.entryId);
+    if (!entryJoin) {
+      throw new RaceWriteError("not_found", 404, "Entry not found for start list row");
+    }
+    const entry = toEntryResponse(entryJoin, includeCsaId);
+    return {
+      id: row.id,
+      entryId: row.entryId,
+      startPosition: row.startPosition,
+      startSide: row.startSide,
+      status: row.status,
+      statusNote: row.statusNote,
+      relToPlace: row.relToPlace,
+      version: row.version,
+      entry,
+    };
+  });
+  return {
+    raceId,
+    startListClosedAt: race.startListClosedAt,
+    eligibleEntryCount: eligible.length,
+    entries,
+  };
+}
+
+function mergeSeedEntries(
+  db: SqliteDatabase,
+  raceId: string,
+  input: PutStartListInput,
+): PutStartListInput["entries"] {
+  if (!input.seed) {
+    return input.entries;
+  }
+  const eligible = listEligibleEntries(db, raceId).entries;
+  const present = new Set(input.entries.map((row) => row.entryId));
+  let maxPos = input.entries.reduce((max, row) => Math.max(max, row.startPosition), 0);
+  const extra = eligible
+    .filter((entry) => !present.has(entry.id))
+    .sort((a, b) => a.raceNumber.localeCompare(b.raceNumber, undefined, { numeric: true }))
+    .map((entry) => ({
+      entryId: entry.id,
+      startPosition: ++maxPos,
+    }));
+  return [...input.entries, ...extra];
+}
+
+export function applyStartListPut(
+  db: SqliteDatabase,
+  raceId: string,
+  expectedRaceVersion: number,
+  input: PutStartListInput,
+  roles: readonly Role[],
+): StartListResponse | null {
+  const race = getRaceById(db, raceId);
+  if (!race) {
+    throw new RaceWriteError("not_found", 404, "Race not found");
+  }
+  assertNotRaceLocked(race.status);
+  assertStartListEditable(race.startListClosedAt, roles);
+
+  if (race.version !== expectedRaceVersion) {
+    return null;
+  }
+
+  if (!canPerform(roles, "manage_start_list")) {
+    throw new RaceWriteError("status_not_allowed", 403, "Not permitted to manage the start list");
+  }
+
+  const categoryIds = new Set(toRaceResponse(race).categories);
+  const merged = mergeSeedEntries(db, raceId, input);
+  const existingByEntry = new Map(
+    listStartListRows(db, raceId).map((row) => [row.entryId, row] as const),
+  );
+
+  for (const row of merged) {
+    const entryJoin = getEntryJoin(db, race.meetingId, row.entryId);
+    if (
+      !entryJoin ||
+      !entryEligibleForRace(entryJoin, race.meetingId, categoryIds, race.discipline)
+    ) {
+      throw new RaceWriteError("entry_not_eligible", 400, "Entry is not eligible for this race");
+    }
+    const existing = existingByEntry.get(row.entryId);
+    if (existing && row.version !== undefined && existing.version !== row.version) {
+      return null;
+    }
+  }
+
+  const now = utcNowIso();
+  const applyTx = db.transaction(() => {
+    db.prepare(`DELETE FROM StartListEntry WHERE race_id = ?`).run(raceId);
+    const insert = db.prepare(
+      `INSERT INTO StartListEntry (
+         id, race_id, entry_id, start_position, start_side,
+         status, status_note, rel_to_place, version, created_at, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    for (const row of merged) {
+      const prior = existingByEntry.get(row.entryId);
+      insert.run(
+        prior?.id ?? randomUUID(),
+        raceId,
+        row.entryId,
+        row.startPosition,
+        row.startSide ?? prior?.startSide ?? null,
+        prior?.status ?? null,
+        prior?.statusNote ?? null,
+        prior?.relToPlace ?? null,
+        (prior?.version ?? 0) + 1,
+        now,
+        now,
+      );
+    }
+    const raceUpdate = db
+      .prepare(
+        `UPDATE Race SET
+           version = version + 1,
+           results_version = results_version + 1,
+           updated_at = ?
+         WHERE id = ? AND version = ?`,
+      )
+      .run(now, raceId, expectedRaceVersion);
+    if (raceUpdate.changes === 0) {
+      throw new RaceWriteError("not_found", 404, "Race version conflict");
+    }
+  });
+
+  applyTx();
+  return toStartListResponse(db, raceId, true);
+}
+
+export function applyStartListClose(
+  db: SqliteDatabase,
+  raceId: string,
+  expectedRaceVersion: number,
+  close: boolean,
+  roles: readonly Role[],
+): ReturnType<typeof toRaceResponse> | null {
+  const race = getRaceById(db, raceId);
+  if (!race) {
+    throw new RaceWriteError("not_found", 404, "Race not found");
+  }
+  assertNotRaceLocked(race.status);
+  if (!canPerform(roles, "manage_start_list")) {
+    throw new RaceWriteError("status_not_allowed", 403, "Not permitted to manage the start list");
+  }
+  if (race.version !== expectedRaceVersion) {
+    return null;
+  }
+  const now = utcNowIso();
+  const closedAt = close ? now : null;
+  const result = db
+    .prepare(
+      `UPDATE Race SET start_list_closed_at = ?, version = version + 1, updated_at = ?
+       WHERE id = ? AND version = ?`,
+    )
+    .run(closedAt, now, raceId, expectedRaceVersion);
+  if (result.changes === 0) {
+    return null;
+  }
+  const updated = getRaceById(db, raceId);
+  return updated ? toRaceResponse(updated) : null;
+}
+
+function isBeforeRaceStart(status: RaceStatus): boolean {
+  return status === "scheduled" || status === "start_list";
+}
+
+function assertStatusContext(
+  raceStatus: RaceStatus,
+  status: RiderStatusCode | null,
+  roles: readonly Role[],
+): void {
+  if (status === null) {
+    return;
+  }
+  const action = permissionForRiderStatus(status);
+  if (!action || !canPerform(roles, action)) {
+    throw new RaceWriteError("status_not_allowed", 403, "Not permitted to set this rider status");
+  }
+  const beforeStartOnly = status === "DNS" || status === "WD" || status === "DNQ";
+  if (beforeStartOnly && !isBeforeRaceStart(raceStatus) && !roles.includes("pc")) {
+    throw new RaceWriteError(
+      "status_before_start_only",
+      403,
+      "This status may only be set before the race starts",
+    );
+  }
+  const duringRaceOnly =
+    status === "DNF" || status === "DSQ" || status === "WBC" || status === "REL";
+  if (duringRaceOnly && isBeforeRaceStart(raceStatus) && !roles.includes("pc")) {
+    throw new RaceWriteError(
+      "status_not_allowed",
+      403,
+      "This status cannot be set before the race is under way",
+    );
+  }
+}
+
+export function applyStartListRiderStatus(
+  db: SqliteDatabase,
+  raceId: string,
+  entryId: string,
+  expectedRowVersion: number,
+  input: UpdateStartListRiderStatusInput,
+  roles: readonly Role[],
+): StartListResponse | null {
+  const race = getRaceById(db, raceId);
+  if (!race) {
+    throw new RaceWriteError("not_found", 404, "Race not found");
+  }
+  assertNotRaceLocked(race.status);
+
+  const row = db
+    .prepare(`${START_LIST_SELECT} WHERE race_id = ? AND entry_id = ?`)
+    .get(raceId, entryId) as StartListRow | undefined;
+  if (!row) {
+    throw new RaceWriteError("start_list_row_missing", 404, "Rider is not on the start list");
+  }
+  const targetStatus = input.status;
+  if (targetStatus !== row.status) {
+    if (targetStatus !== null) {
+      assertStatusContext(race.status, targetStatus, roles);
+    } else if (row.status !== null) {
+      const clearAction = permissionForRiderStatus(row.status);
+      if (clearAction && !canPerform(roles, clearAction)) {
+        throw new RaceWriteError(
+          "status_not_allowed",
+          403,
+          "Not permitted to clear this rider status",
+        );
+      }
+    }
+  }
+
+  if (row.version !== expectedRowVersion) {
+    return null;
+  }
+
+  const now = utcNowIso();
+  const result = db
+    .prepare(
+      `UPDATE StartListEntry SET
+         status = ?, status_note = ?, rel_to_place = ?,
+         version = version + 1, updated_at = ?
+       WHERE race_id = ? AND entry_id = ? AND version = ?`,
+    )
+    .run(
+      input.status,
+      input.statusNote ?? null,
+      input.relToPlace ?? null,
+      now,
+      raceId,
+      entryId,
+      expectedRowVersion,
+    );
+  if (result.changes === 0) {
+    return null;
+  }
+  db.prepare(
+    `UPDATE Race SET results_version = results_version + 1, updated_at = ? WHERE id = ?`,
+  ).run(now, raceId);
+
+  return toStartListResponse(db, raceId, true);
+}
+
+/** Used by entry routes (#103) once start-list close is enforced on writes. */
+export function raceStartListClosedAt(db: SqliteDatabase, raceId: string): string | null {
+  const race = getRaceById(db, raceId);
+  return race?.startListClosedAt ?? null;
+}

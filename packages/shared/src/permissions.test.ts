@@ -20,6 +20,8 @@ const EXPECTED_GRANTS: Record<Role, readonly PermissionAction[]> = {
     "view_races",
     "enter_manual_1500m_times",
     "set_dns",
+    "set_wd",
+    "set_dnq",
     "manage_start_list",
     "add_scratch_before_close",
     "change_category_before_racing",
@@ -67,6 +69,8 @@ const EXPECTED_GRANTS: Record<Role, readonly PermissionAction[]> = {
     "set_dnf_dsq_wbc",
     "set_rel",
     "set_dns",
+    "set_wd",
+    "set_dnq",
     "manage_start_list",
     "add_scratch_before_close",
     "add_scratch_after_close",
@@ -127,7 +131,7 @@ const PC_BACKSTOP_ACTIONS: readonly PermissionAction[] = ["invalidate_qr_token"]
 
 describe("PERMISSION_MATRIX (SPEC.md 5.6)", () => {
   it("defines every action and every role cell", () => {
-    expect(PERMISSION_ACTIONS.length).toBe(34);
+    expect(PERMISSION_ACTIONS.length).toBe(36);
     for (const action of PERMISSION_ACTIONS) {
       const row = PERMISSION_MATRIX[action];
       expect(row).toBeDefined();

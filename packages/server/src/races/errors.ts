@@ -8,7 +8,11 @@ export type RaceWriteErrorCode =
   | "cancel_reason_required"
   | "cancel_not_allowed"
   | "status_not_allowed"
-  | "programme_locked";
+  | "programme_locked"
+  | "start_list_closed"
+  | "entry_not_eligible"
+  | "start_list_row_missing"
+  | "status_before_start_only";
 
 export class RaceWriteError extends Error {
   readonly code: RaceWriteErrorCode;

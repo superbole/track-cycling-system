@@ -96,11 +96,15 @@ API: `POST /api/v1/meetings/{id}/records/import`, `GET/PUT .../records/mapping`,
 
 ### Start lists
 
-- [ ] Build the start list; assign start positions (and rail / blue band if used).
-- [ ] Close the start list before racing.
-- [ ] Mark DNS / WD before the start when needed.
+Open **Programme**, then **Open** on a race (`/meetings/{meetingId}/races/{raceId}/start-list`). Eligible riders are entries whose category is on the race and whose `events` include that race's discipline (combined races: all listed categories, positions assigned manually).
 
-_TODO: fill when start-list screens land._
+- [ ] **Seed & save** adds any missing eligible riders and keeps your order; **Save order** writes positions without seeding.
+- [ ] Drag positions with ↑/↓ or edit the position number. Rail / blue band is API-supported; the screen focuses on positions for V1.
+- [ ] **Close start list** before racing. While closed, only the PC can reorder (override). **Reopen** if you need to fix the list before the start.
+- [ ] Set **DNS**, **WD** or **DNQ** from the row status dropdown before the race goes to **racing** (PC any time until the race is locked). Judges use other status codes from their workflows when those screens land.
+- [ ] After close, adding or scratching riders is **PC only** on **Entries** (enforcement on entry writes is issue #103).
+
+API: `GET/PUT /api/v1/races/{id}/start-list`, `POST .../start-list/close` and `.../open` (race `version` + `Idempotency-Key`), `PATCH .../riders/{entryId}/status` (row `version`). `Race.startListClosedAt` is set on close for downstream entry checks.
 
 ### Officials and QR
 
