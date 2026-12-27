@@ -1,6 +1,6 @@
 # Log server errors, and finish the scaffold review leftovers
 
-**Sonnet · medium · AFK/Auto**
+**Composer · medium · AFK/Auto** (model tiers: [AGENTS.md](../AGENTS.md#builder-model-tiers))
 **Prior decisions:** none
 **Backlog:** B25 · **Spec:** SPEC.md 2.3, 5.2, 6.1, 8.4
 

@@ -681,20 +681,30 @@ Pending TD notes:
 
 **Meetings, entries, records, officials**
 
-| Method | Path | Purpose |
-|---|---|---|
-| GET/POST/PATCH | `/api/v1/meetings`, `/api/v1/meetings/{id}` | Create (System Admin) and edit meetings |
-| POST | `/api/v1/meetings/{id}/publish` | Publish programme; locks distances |
-| GET | `/api/v1/entries/sample.csv` | Download sample entries CSV (decided) |
-| POST | `/api/v1/meetings/{id}/entries/import?dry_run=true` | Validate CSV, return row errors |
-| POST | `/api/v1/meetings/{id}/entries/import` | Commit import |
-| GET/POST/PATCH | `/api/v1/meetings/{id}/entries` | List, add day entry, edit rider |
-| POST | `/api/v1/meetings/{id}/records/import` | Import national (or provincial) records |
-| GET/PUT | `/api/v1/meetings/{id}/records/mapping` | Map event categories to record categories |
-| POST | `/api/v1/meetings/{id}/records/lock` | PC locks records |
-| GET/POST/PATCH | `/api/v1/meetings/{id}/officials` | Officials list and role assignments |
-| POST | `/api/v1/meetings/{id}/tokens/generate` | Generate QR tokens (printable sheet) |
-| POST | `/api/v1/tokens/{id}/revoke` | Revoke and optionally re-issue |
+| Method | Path | Permission | Purpose |
+|---|---|---|---|
+| GET/POST/PATCH | `/api/v1/meetings`, `/api/v1/meetings/{id}` | §5.6 | Create (System Admin) and edit meetings |
+| POST | `/api/v1/meetings/{id}/publish` | §5.6 | Publish programme; locks distances |
+| GET | `/api/v1/entries/sample.csv` | §5.6 | Download sample entries CSV (decided) |
+| POST | `/api/v1/meetings/{id}/entries/import?dry_run=true` | §5.6 | Validate CSV, return row errors |
+| POST | `/api/v1/meetings/{id}/entries/import` | §5.6 | Commit import |
+| GET | `/api/v1/categories` | `view_races` | List canonical category definitions |
+| GET | `/api/v1/meetings/{id}/categories` | `view_races` | List categories for the meeting's level |
+| GET | `/api/v1/meetings/{id}/entries` | `view_races` | List entries for the meeting |
+| GET | `/api/v1/meetings/{id}/entries/{entryId}` | `view_races` | Get one entry |
+| POST | `/api/v1/meetings/{id}/entries` | `add_scratch_before_close` | Create a day entry |
+| PATCH | `/api/v1/meetings/{id}/entries/{entryId}` | `add_scratch_before_close` | Update entry fields |
+| GET | `/api/v1/meetings/{id}/riders` | `view_races` | List riders entered in the meeting |
+| GET | `/api/v1/meetings/{id}/riders/{riderId}` | `view_races` | Get one rider (must be entered in this meeting) |
+| PATCH | `/api/v1/meetings/{id}/riders/{riderId}` | `add_scratch_before_close` | Update rider identity fields |
+| POST | `/api/v1/meetings/{id}/records/import` | §5.6 | Import national (or provincial) records |
+| GET/PUT | `/api/v1/meetings/{id}/records/mapping` | §5.6 | Map event categories to record categories |
+| POST | `/api/v1/meetings/{id}/records/lock` | §5.6 | PC locks records |
+| GET/POST/PATCH | `/api/v1/meetings/{id}/officials` | §5.6 | Officials list and role assignments |
+| POST | `/api/v1/meetings/{id}/tokens/generate` | §5.6 | Generate QR tokens (printable sheet) |
+| POST | `/api/v1/tokens/{id}/revoke` | §5.6 | Revoke and optionally re-issue |
+
+Entry and rider GET responses include **CSA ID only for official roles** (not Live Screen). Live SSE and live-screen payloads **never** include CSA ID (sections 6.3 and 6.5 D).
 
 **Races and start lists**
 

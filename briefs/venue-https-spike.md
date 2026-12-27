@@ -1,6 +1,6 @@
 # Test HTTPS and Wi-Fi with real phones and no internet
 
-**Opus · high · HITL/Plan**
+**Grok · high · HITL/Plan** (model tiers: [AGENTS.md](../AGENTS.md#builder-model-tiers))
 **Prior decisions:** D7
 **Issue:** #20 · **Spec:** SPEC.md 2.2, 2.5
 

@@ -1,7 +1,11 @@
 import type { OfficialRole, Role } from "@tcs/shared";
 
 /**
- * Authenticated principal attached to a request by session resolution.
+ * Authenticated principal attached to a request after session resolution.
+ * Token and session revocation/expiry are enforced by the auth layer before
+ * `request.auth` is set (`resolveAuthFromSessionId` in `../auth/sessions.ts`,
+ * called from `createResolveAuth` in `../auth/resolve.ts`). When resolution
+ * returns null, routes respond 401 before RBAC runs.
  * Official roles are never taken from the token; load them from OfficialAssignment.
  */
 export type RequestAuth =

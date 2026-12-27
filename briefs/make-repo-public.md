@@ -1,6 +1,6 @@
 # Make the repo public, then protect `main`
 
-**Sonnet · medium · HITL/Auto**
+**Composer · medium · HITL/Auto** (model tiers: [AGENTS.md](../AGENTS.md#builder-model-tiers))
 **Prior decisions:** D2, D15, D16
 **Issue:** #23 · **Spec:** SPEC.md 9.2
 
