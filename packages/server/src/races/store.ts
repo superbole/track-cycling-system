@@ -408,11 +408,7 @@ export function applyRaceStatusUpdate(
   }
 
   if (isRacingRollbackToSchedule(current.status, input.status) && !options.roles.includes("pc")) {
-    throw new RaceWriteError(
-      "status_not_allowed",
-      403,
-      "Not permitted to change race status",
-    );
+    throw new RaceWriteError("status_not_allowed", 403, "Not permitted to change race status");
   }
 
   const now = utcNowIso();
