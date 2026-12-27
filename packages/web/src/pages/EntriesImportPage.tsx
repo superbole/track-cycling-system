@@ -162,7 +162,9 @@ export function EntriesImportPage() {
       const listed = await fetchMeetingEntries(phase.meetingId);
       setEntryCount(listed.entries.length);
       setMessageTone("success");
-      setMessage(`Imported ${result.importedCount} entr${result.importedCount === 1 ? "y" : "ies"}.`);
+      setMessage(
+        `Imported ${result.importedCount} entr${result.importedCount === 1 ? "y" : "ies"}.`,
+      );
       setPreview(null);
       setCsvText(null);
       setFileName(null);
@@ -181,7 +183,8 @@ export function EntriesImportPage() {
         <p className="shell__eyebrow">Race Secretary</p>
         <h1 className="shell__title">Import entries</h1>
         <p className="shell__lede">
-          Download the sample CSV, run a dry run to check errors, then commit when the file is clean.
+          Download the sample CSV, run a dry run to check errors, then commit when the file is
+          clean.
         </p>
         <p className="shell__nav">
           <a href="/">Home</a>
@@ -203,7 +206,9 @@ export function EntriesImportPage() {
           <h2 className="status__heading">Meeting</h2>
           <p className="status__body">
             {phase.meetingName ? phase.meetingName : "Current meeting"} ·{" "}
-            {entryCount === null ? "…" : `${entryCount} entr${entryCount === 1 ? "y" : "ies"} loaded`}
+            {entryCount === null
+              ? "…"
+              : `${entryCount} entr${entryCount === 1 ? "y" : "ies"} loaded`}
           </p>
 
           <div className="import-actions">

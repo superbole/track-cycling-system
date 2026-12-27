@@ -3,10 +3,7 @@ import type { SqliteDatabase } from "../db/open.js";
 import { EntryWriteError } from "./errors.js";
 import { createEntry, listCategories, listEntriesForMeeting } from "./store.js";
 
-export function buildExistingRaceNumberSet(
-  db: SqliteDatabase,
-  meetingId: string,
-): Set<string> {
+export function buildExistingRaceNumberSet(db: SqliteDatabase, meetingId: string): Set<string> {
   return new Set(listEntriesForMeeting(db, meetingId).map((entry) => entry.raceNumber));
 }
 

@@ -121,7 +121,12 @@ export async function registerEntryRoutes(
       try {
         body = readFileSync(filePath, "utf8");
       } catch {
-        return sendApiError(reply, 500, "sample_unavailable", "Sample entries CSV is not available");
+        return sendApiError(
+          reply,
+          500,
+          "sample_unavailable",
+          "Sample entries CSV is not available",
+        );
       }
       return reply
         .header("Content-Type", "text/csv; charset=utf-8")
@@ -193,7 +198,11 @@ export async function registerEntryRoutes(
           path: importPath,
           body: request.body ?? {},
           apply: () =>
-            commitParsedEntriesImport(db, { id: meeting.id, level: meeting.level }, parsedBody.data.csv),
+            commitParsedEntriesImport(
+              db,
+              { id: meeting.id, level: meeting.level },
+              parsedBody.data.csv,
+            ),
           buildAudit: (after) => ({
             meetingId: meeting.id,
             actor: auditActorFromOfficialRequest(request, "import_entries_or_records"),

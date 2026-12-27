@@ -75,11 +75,7 @@ export function parseCsvRows(text: string): string[][] {
   }
 
   // Drop a single trailing empty row from a final newline.
-  if (
-    rows.length > 0 &&
-    rows[rows.length - 1]!.length === 1 &&
-    rows[rows.length - 1]![0] === ""
-  ) {
+  if (rows.length > 0 && rows[rows.length - 1]!.length === 1 && rows[rows.length - 1]![0] === "") {
     rows.pop();
   }
 

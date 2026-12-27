@@ -40,7 +40,7 @@ describe("parseEntriesCsv", () => {
     const header =
       "race_number,first_name,last_name,gender,category,province_or_club,csa_id,events\n";
     const row =
-      '1,Alex,Test,M,Elite Men,Club,,points|scratch|1500m\n1,Sam,Other,M,Elite Men,Club,,points\n';
+      "1,Alex,Test,M,Elite Men,Club,,points|scratch|1500m\n1,Sam,Other,M,Elite Men,Club,,points\n";
     const result = parseEntriesCsv(header + row, {
       categories: CANONICAL_CATEGORIES,
       meetingLevel: "national",
@@ -52,8 +52,7 @@ describe("parseEntriesCsv", () => {
   it("rejects a 13-digit national-ID-like CSA ID", () => {
     const header =
       "race_number,first_name,last_name,gender,category,province_or_club,csa_id,events\n";
-    const row =
-      "2,Alex,Test,M,Elite Men,Club,1234567890123,points\n"; // pii-allow: not-an-sa-id
+    const row = "2,Alex,Test,M,Elite Men,Club,1234567890123,points\n"; // pii-allow: not-an-sa-id
     const result = parseEntriesCsv(header + row, {
       categories: CANONICAL_CATEGORIES,
       meetingLevel: "national",

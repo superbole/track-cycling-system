@@ -1,4 +1,8 @@
-import { isU23CategoryId, type CategoryGender, type CategoryResponse } from "../contracts/categories.js";
+import {
+  isU23CategoryId,
+  type CategoryGender,
+  type CategoryResponse,
+} from "../contracts/categories.js";
 import {
   CsaIdSchema,
   DisciplineSchema,
@@ -54,9 +58,7 @@ function resolveCategoryId(
   return undefined;
 }
 
-function parseGender(
-  raw: string,
-): { gender?: CategoryGender; error?: string } {
+function parseGender(raw: string): { gender?: CategoryGender; error?: string } {
   const trimmed = raw.trim();
   const lower = trimmed.toLowerCase();
   if (trimmed === "M" || lower === "men" || lower === "man") {
@@ -71,9 +73,7 @@ function parseGender(
   return { error: "Gender must be M, W, Men or Women" };
 }
 
-function parseEventsColumn(
-  raw: string,
-): { events?: EntryDiscipline[]; error?: string } {
+function parseEventsColumn(raw: string): { events?: EntryDiscipline[]; error?: string } {
   const parts = raw
     .split(/[|;]/)
     .map((part) => part.trim())
@@ -120,7 +120,10 @@ export type ParseEntriesCsvOptions = {
 /**
  * Parse and validate an entries CSV (SPEC.md 7.1). Does not touch the database.
  */
-export function parseEntriesCsv(text: string, options: ParseEntriesCsvOptions): EntriesCsvParseResult {
+export function parseEntriesCsv(
+  text: string,
+  options: ParseEntriesCsvOptions,
+): EntriesCsvParseResult {
   const errors: EntriesCsvRowError[] = [];
   const rows: CreateEntryInput[] = [];
   const seenRaceNumbers = new Set<string>();
@@ -140,12 +143,7 @@ export function parseEntriesCsv(text: string, options: ParseEntriesCsvOptions): 
 
   const headerCells = rawRows[0]!.map((cell) => cell.trim());
   if (headerCells.join(",") !== ENTRIES_CSV_HEADER) {
-    pushError(
-      errors,
-      1,
-      "header",
-      `Header must be exactly: ${ENTRIES_CSV_HEADER}`,
-    );
+    pushError(errors, 1, "header", `Header must be exactly: ${ENTRIES_CSV_HEADER}`);
     return { valid: false, rowCount: 0, errors, rows };
   }
 
@@ -176,7 +174,13 @@ export function parseEntriesCsv(text: string, options: ParseEntriesCsvOptions): 
       ENTRIES_CSV_COLUMNS.map((column, colIndex) => [column, cells[colIndex] ?? ""]),
     ) as Record<EntriesCsvColumn, string>;
 
-    for (const column of ["first_name", "last_name", "province_or_club", "csa_id", "events"] as const) {
+    for (const column of [
+      "first_name",
+      "last_name",
+      "province_or_club",
+      "csa_id",
+      "events",
+    ] as const) {
       const nationalIdError = rejectNationalIdLike(record[column], column);
       if (nationalIdError) {
         pushError(errors, rowNumber, column, nationalIdError);
@@ -185,7 +189,12 @@ export function parseEntriesCsv(text: string, options: ParseEntriesCsvOptions): 
 
     const raceParsed = RaceNumberSchema.safeParse(record.race_number.trim());
     if (!raceParsed.success) {
-      pushError(errors, rowNumber, "race_number", raceParsed.error.issues[0]?.message ?? "Invalid race number");
+      pushError(
+        errors,
+        rowNumber,
+        "race_number",
+        raceParsed.error.issues[0]?.message ?? "Invalid race number",
+      );
     } else if (seenRaceNumbers.has(raceParsed.data)) {
       pushError(errors, rowNumber, "race_number", "Duplicate race number in this file");
     } else if (options.existingRaceNumbers?.has(raceParsed.data)) {
