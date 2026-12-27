@@ -46,7 +46,9 @@ Not allowed:
 - [ ] Set event number, group name, categories, distance (value + unit `m`, `km`, or `laps`). Laps and ridden distance are computed from the meeting track length.
 - [ ] For Points Race, sprint interval defaults from track length (10 laps on 250 m, 8 on 333.33 m, 5 on 457 m) and can be overridden per race.
 - [ ] For combined categories, use **Use shortest** when single-category races already exist in the programme (shortest ridden distance among those categories).
-- [ ] Change race state with the status dropdown (`scheduled` through `cancelled`). `official` and `corrected` are set only via sign-off/reopen (not this screen). Cancelling requires a reason; races are never deleted.
+- [ ] Change race state with the status dropdown (`scheduled` through `cancelled`). `official` and `corrected` are set only via sign-off/reopen (not this screen). Cancelling requires a reason; you cannot change the reason by cancelling again. Races are never deleted.
+- [ ] After a race is **cancelled**, its row is locked like an official result: the programme screen disables **Edit** and the status dropdown, and the API rejects further setup or status changes with `race_locked`.
+- [ ] **Who may cancel (SPEC.md 5.6):** Race Secretary before racing starts; Race Director before the programme is published; PC in any state. If you hold more than one of those roles, you may cancel when any of them allows it.
 - [ ] **Publish programme** when ready (`POST /api/v1/meetings/{id}/publish` with `Idempotency-Key` and meeting `version`). After publication, distance fields are locked for every role.
 
 API: `GET/POST /api/v1/meetings/{id}/races`, `GET/PATCH /api/v1/races/{id}`, `PATCH /api/v1/races/{id}/status`. Programme edits need Race Secretary (or PC/Race Director) permission before publication; writes use optimistic locking and idempotency like entries.

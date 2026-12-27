@@ -385,6 +385,9 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
   const canPublish = canBuildProgramme(roles) && !page.meeting.publishedAt;
   const canStatus = canChangeRaceStatus(roles);
 
+  const isRaceSetupLocked = (race: RaceResponse): boolean =>
+    race.status === "cancelled" || race.status === "official" || race.status === "corrected";
+
   const demoBanner =
     page.auth.kind === "system_admin" && page.auth.demoMode ? (
       <DemoRoleBanner
@@ -472,7 +475,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                       <select
                         className="input programme-status-select"
                         value={race.status}
-                        disabled={!canStatus || pending}
+                        disabled={!canStatus || pending || race.status === "cancelled"}
                         onChange={(event) => {
                           const next = event.target.value;
                           if (
@@ -500,7 +503,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                       {race.cancelReason ? <small>{race.cancelReason}</small> : null}
                     </td>
                     <td>
-                      {canEdit ? (
+                      {canEdit && !isRaceSetupLocked(race) ? (
                         <button
                           type="button"
                           className="button button--ghost"

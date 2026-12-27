@@ -106,8 +106,8 @@ function assertProgrammeEditable(meeting: MeetingRow): void {
 }
 
 function assertNotRaceLocked(row: RaceRow): void {
-  if (row.status === "official" || row.status === "corrected") {
-    throw new RaceWriteError("race_locked", 409, "Race is locked for scoring changes");
+  if (row.status === "official" || row.status === "corrected" || row.status === "cancelled") {
+    throw new RaceWriteError("race_locked", 409, "Race is locked");
   }
 }
 
@@ -146,6 +146,36 @@ function assertDistancesEditable(
 }
 
 const RACING_STATUSES = new Set<RaceStatus>(["racing", "provisional", "official", "corrected"]);
+
+function assertCancelContextAllowed(
+  roles: string[],
+  currentStatus: RaceStatus,
+  meeting: MeetingRow,
+): void {
+  if (roles.includes("pc")) {
+    return;
+  }
+  const raceSecretaryOk = roles.includes("race_secretary") && !RACING_STATUSES.has(currentStatus);
+  const raceDirectorOk = roles.includes("race_director") && !meeting.publishedAt;
+  if (raceSecretaryOk || raceDirectorOk) {
+    return;
+  }
+  if (roles.includes("race_secretary") && RACING_STATUSES.has(currentStatus)) {
+    throw new RaceWriteError(
+      "cancel_not_allowed",
+      403,
+      "Race Secretary cannot cancel after racing has started",
+    );
+  }
+  if (roles.includes("race_director") && meeting.publishedAt) {
+    throw new RaceWriteError(
+      "cancel_not_allowed",
+      403,
+      "Race Director cannot cancel after publication",
+    );
+  }
+  throw new RaceWriteError("cancel_not_allowed", 403, "Not permitted to cancel this race");
+}
 
 export function createRace(
   db: SqliteDatabase,
@@ -368,31 +398,12 @@ export function applyRaceStatusUpdate(
   if (current.status === "official" || current.status === "corrected") {
     throw new RaceWriteError("race_locked", 409, "Official results cannot be changed here");
   }
-  if (current.status === "cancelled" && input.status !== "cancelled") {
-    throw new RaceWriteError("race_locked", 409, "Cancelled races cannot change state here");
+  if (current.status === "cancelled") {
+    throw new RaceWriteError("race_locked", 409, "Race is locked");
   }
 
   if (input.status === "cancelled") {
-    const { roles } = options;
-    const isPc = roles.includes("pc");
-    const isRs = roles.includes("race_secretary");
-    const isRd = roles.includes("race_director");
-    if (!isPc) {
-      if (isRs && RACING_STATUSES.has(current.status)) {
-        throw new RaceWriteError(
-          "cancel_not_allowed",
-          403,
-          "Race Secretary cannot cancel after racing has started",
-        );
-      }
-      if (isRd && options.meeting.publishedAt) {
-        throw new RaceWriteError(
-          "cancel_not_allowed",
-          403,
-          "Race Director cannot cancel after publication",
-        );
-      }
-    }
+    assertCancelContextAllowed(options.roles, current.status, options.meeting);
   }
 
   const now = utcNowIso();
