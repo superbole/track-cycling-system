@@ -147,6 +147,7 @@ export async function registerStartListRoutes(
               current.version,
               { ...listBody, version: bodyVersion },
               roles,
+              canViewCsaId(roles),
             );
           },
           buildAudit: () => ({
@@ -282,7 +283,15 @@ export async function registerStartListRoutes(
           expectedVersion: rowVersion,
           loadCurrent: () => getStartListRow(db, raceId, entryId) ?? null,
           apply: (current) =>
-            applyStartListRiderStatus(db, raceId, entryId, current.version, statusBody, roles),
+            applyStartListRiderStatus(
+              db,
+              raceId,
+              entryId,
+              current.version,
+              statusBody,
+              roles,
+              canViewCsaId(roles),
+            ),
           buildAudit: (before, after) => {
             const row = after.entries.find((entry) => entry.entryId === entryId);
             const permission =
@@ -297,6 +306,11 @@ export async function registerStartListRoutes(
               action: "start_list.rider_status",
               entity: "start_list_entry",
               entityId: row?.id ?? entryId,
+              before: {
+                status: before.status,
+                statusNote: before.statusNote,
+                relToPlace: before.relToPlace,
+              },
               after: row
                 ? {
                     status: row.status,

@@ -357,6 +357,14 @@ describe("start lists (issue #14)", () => {
         ["judge"],
         "Synthetic Judge",
       );
+      const refereeCookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["judge_referee"],
+        "Synthetic Referee",
+      );
       const race = await createRace(app, meeting.id, rsCookie);
       const entry = await createEntry(app, meeting.id, rsCookie, "201");
 
@@ -428,6 +436,49 @@ describe("start lists (issue #14)", () => {
         },
       });
       expect(rsDnfDenied.statusCode).toBe(403);
+
+      const now = utcNowIso();
+      db.prepare(`UPDATE Race SET status = 'racing', updated_at = ? WHERE id = ?`).run(
+        now,
+        race.id,
+      );
+      const listRow = StartListResponseSchema.parse(rsWd.json()).entries[0]!;
+      const refereeDnf = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/races/${race.id}/riders/${entry.id}/status`,
+        headers: {
+          cookie: refereeCookie,
+          [IDEMPOTENCY_KEY_HEADER]: "dnf-referee",
+          [IF_MATCH_HEADER]: String(listRow.version),
+        },
+        payload: { status: "DNF", version: listRow.version },
+      });
+      expect(refereeDnf.statusCode).toBe(200);
+      const dnfRow = StartListResponseSchema.parse(refereeDnf.json()).entries[0]!;
+
+      const rsNoteOnDnf = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/races/${race.id}/riders/${entry.id}/status`,
+        headers: {
+          cookie: rsCookie,
+          [IDEMPOTENCY_KEY_HEADER]: "dnf-note-rs",
+          [IF_MATCH_HEADER]: String(dnfRow.version),
+        },
+        payload: { status: "DNF", statusNote: "should not stick", version: dnfRow.version },
+      });
+      expect(rsNoteOnDnf.statusCode).toBe(403);
+
+      const rsRelDenied = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/races/${race.id}/riders/${entry.id}/status`,
+        headers: {
+          cookie: rsCookie,
+          [IDEMPOTENCY_KEY_HEADER]: "rel-rs",
+          [IF_MATCH_HEADER]: String(dnfRow.version),
+        },
+        payload: { status: "REL", relToPlace: 2, version: dnfRow.version },
+      });
+      expect(rsRelDenied.statusCode).toBe(403);
     } finally {
       await app.close();
       db.close();

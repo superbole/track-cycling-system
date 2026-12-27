@@ -204,6 +204,7 @@ export function applyStartListPut(
   expectedRaceVersion: number,
   input: PutStartListInput,
   roles: readonly Role[],
+  includeCsaId: boolean,
 ): StartListResponse | null {
   const race = getRaceById(db, raceId);
   if (!race) {
@@ -251,6 +252,7 @@ export function applyStartListPut(
 
   const now = utcNowIso();
   let versionConflict = false;
+  // Full replace bumps every row version; concurrent per-row status PATCHes will 409 until retried.
   const applyTx = db.transaction(() => {
     db.prepare(`DELETE FROM StartListEntry WHERE race_id = ?`).run(raceId);
     const insert = db.prepare(
@@ -293,7 +295,7 @@ export function applyStartListPut(
   if (versionConflict) {
     return null;
   }
-  return toStartListResponse(db, raceId, true);
+  return toStartListResponse(db, raceId, includeCsaId);
 }
 
 export function applyStartListClose(
@@ -331,6 +333,24 @@ export function applyStartListClose(
 
 function isBeforeRaceStart(status: RaceStatus): boolean {
   return status === "scheduled" || status === "start_list";
+}
+
+const RIDER_STATUS_ACTIONS = [
+  "set_dns",
+  "set_wd",
+  "set_dnq",
+  "set_dnf_dsq_wbc",
+  "set_rel",
+] as const;
+
+function canTouchRiderStatusFields(roles: readonly Role[]): boolean {
+  if (roles.includes("pc")) {
+    return true;
+  }
+  if (canPerform(roles, "manage_start_list")) {
+    return true;
+  }
+  return RIDER_STATUS_ACTIONS.some((action) => canPerform(roles, action));
 }
 
 function assertStatusContext(
@@ -371,6 +391,7 @@ export function applyStartListRiderStatus(
   expectedRowVersion: number,
   input: UpdateStartListRiderStatusInput,
   roles: readonly Role[],
+  includeCsaId: boolean,
 ): StartListResponse | null {
   const race = getRaceById(db, raceId);
   if (!race) {
@@ -391,24 +412,48 @@ export function applyStartListRiderStatus(
     );
   }
 
+  if (targetStatus !== null) {
+    assertStatusContext(race.status, targetStatus, roles);
+  } else if (!canTouchRiderStatusFields(roles)) {
+    throw new RaceWriteError(
+      "status_not_allowed",
+      403,
+      "Not permitted to change rider status fields",
+    );
+  }
+
   const row = db
     .prepare(`${START_LIST_SELECT} WHERE race_id = ? AND entry_id = ?`)
     .get(raceId, entryId) as StartListRow | undefined;
   if (!row) {
     throw new RaceWriteError("start_list_row_missing", 404, "Rider is not on the start list");
   }
-  if (targetStatus !== row.status && targetStatus !== undefined) {
-    if (targetStatus !== null) {
-      assertStatusContext(race.status, targetStatus, roles);
-    } else if (row.status !== null) {
-      const clearAction = permissionForRiderStatus(row.status);
-      if (clearAction && !canPerform(roles, clearAction)) {
-        throw new RaceWriteError(
-          "status_not_allowed",
-          403,
-          "Not permitted to clear this rider status",
-        );
-      }
+
+  if (targetStatus === null && row.status !== null) {
+    const clearAction = permissionForRiderStatus(row.status);
+    if (clearAction && !canPerform(roles, clearAction)) {
+      throw new RaceWriteError(
+        "status_not_allowed",
+        403,
+        "Not permitted to clear this rider status",
+      );
+    }
+  }
+
+  const statusAfter = targetStatus;
+  const permissionStatus = statusAfter ?? row.status;
+  if (permissionStatus !== null) {
+    assertStatusContext(race.status, permissionStatus, roles);
+  } else {
+    const touchesNoteOrRel =
+      (input.statusNote !== undefined && input.statusNote !== row.statusNote) ||
+      (input.relToPlace !== undefined && input.relToPlace !== row.relToPlace);
+    if (touchesNoteOrRel && !canPerform(roles, "manage_start_list") && !roles.includes("pc")) {
+      throw new RaceWriteError(
+        "status_not_allowed",
+        403,
+        "Not permitted to edit this start-list row",
+      );
     }
   }
 
@@ -440,5 +485,5 @@ export function applyStartListRiderStatus(
     `UPDATE Race SET results_version = results_version + 1, updated_at = ? WHERE id = ?`,
   ).run(now, raceId);
 
-  return toStartListResponse(db, raceId, true);
+  return toStartListResponse(db, raceId, includeCsaId);
 }
