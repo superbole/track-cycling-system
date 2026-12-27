@@ -1,0 +1,163 @@
+import { z } from "zod";
+import { DisciplineSchema } from "./entries.js";
+import { UuidSchema } from "./common.js";
+import { CategoryIdSchema } from "./categories.js";
+import { MeetingIdParamsSchema } from "./admin.js";
+
+export const RACE_STATUSES = [
+  "scheduled",
+  "start_list",
+  "racing",
+  "provisional",
+  "official",
+  "cancelled",
+  "corrected",
+] as const;
+
+export const RaceStatusSchema = z.enum(RACE_STATUSES);
+export type RaceStatus = z.infer<typeof RaceStatusSchema>;
+
+/** Status values the status endpoint may set (SPEC.md 4.7). */
+export const RACE_STATUS_API_SETTABLE = [
+  "scheduled",
+  "start_list",
+  "racing",
+  "provisional",
+  "cancelled",
+] as const;
+
+export const RaceStatusSettableSchema = z.enum(RACE_STATUS_API_SETTABLE);
+
+export const DistanceUnitSchema = z.enum(["m", "km", "laps"]);
+export type RaceDistanceUnit = z.infer<typeof DistanceUnitSchema>;
+
+export const RaceIdParamsSchema = z.object({
+  raceId: UuidSchema,
+});
+
+export type RaceIdParams = z.infer<typeof RaceIdParamsSchema>;
+
+export const RaceResponseSchema = z.object({
+  id: UuidSchema,
+  meetingId: UuidSchema,
+  eventNo: z.number().int().positive(),
+  day: z.number().int().positive().nullable(),
+  discipline: DisciplineSchema,
+  round: z.string().nullable(),
+  raceGroup: z.string().min(1).max(200),
+  categories: z.array(CategoryIdSchema).min(1),
+  distanceValue: z.number().positive(),
+  distanceUnit: DistanceUnitSchema,
+  laps: z.number().int().positive(),
+  riddenDistanceM: z.number().positive(),
+  sprintIntervalLaps: z.number().int().positive().nullable(),
+  startTime: z.string().nullable(),
+  status: RaceStatusSchema,
+  cancelReason: z.string().nullable(),
+  startListClosedAt: z.string().nullable(),
+  version: z.number().int().nonnegative(),
+});
+
+export type RaceResponse = z.infer<typeof RaceResponseSchema>;
+
+export const RacesListResponseSchema = z.object({
+  races: z.array(RaceResponseSchema),
+});
+
+export type RacesListResponse = z.infer<typeof RacesListResponseSchema>;
+
+const distanceBody = {
+  distanceValue: z.number().positive(),
+  distanceUnit: DistanceUnitSchema,
+  riddenDistanceM: z.number().positive().optional(),
+};
+
+export const CreateRaceInputSchema = z
+  .object({
+    eventNo: z.number().int().positive(),
+    day: z.number().int().positive().nullable().optional(),
+    discipline: DisciplineSchema,
+    round: z.string().trim().max(100).nullable().optional(),
+    raceGroup: z.string().trim().min(1).max(200),
+    categories: z.array(CategoryIdSchema).min(1),
+    ...distanceBody,
+    sprintIntervalLaps: z.number().int().positive().nullable().optional(),
+    startTime: z.string().trim().max(40).nullable().optional(),
+  })
+  .superRefine((value, ctx) => {
+    if (value.discipline !== "points" && value.sprintIntervalLaps != null) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Sprint interval applies to Points Race only",
+        path: ["sprintIntervalLaps"],
+      });
+    }
+  });
+
+export type CreateRaceInput = z.infer<typeof CreateRaceInputSchema>;
+
+export const UpdateRaceInputSchema = z
+  .object({
+    eventNo: z.number().int().positive().optional(),
+    day: z.number().int().positive().nullable().optional(),
+    discipline: DisciplineSchema.optional(),
+    round: z.string().trim().max(100).nullable().optional(),
+    raceGroup: z.string().trim().min(1).max(200).optional(),
+    categories: z.array(CategoryIdSchema).min(1).optional(),
+    distanceValue: z.number().positive().optional(),
+    distanceUnit: DistanceUnitSchema.optional(),
+    riddenDistanceM: z.number().positive().optional(),
+    sprintIntervalLaps: z.number().int().positive().nullable().optional(),
+    startTime: z.string().trim().max(40).nullable().optional(),
+    version: z.number().int().nonnegative().optional(),
+  })
+  .superRefine((value, ctx) => {
+    const hasDistance =
+      value.distanceValue !== undefined ||
+      value.distanceUnit !== undefined ||
+      value.riddenDistanceM !== undefined;
+    if (hasDistance && (value.distanceValue === undefined || value.distanceUnit === undefined)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "distanceValue and distanceUnit must be sent together",
+        path: ["distanceValue"],
+      });
+    }
+  });
+
+export type UpdateRaceInput = z.infer<typeof UpdateRaceInputSchema>;
+
+export const UpdateRaceStatusInputSchema = z
+  .object({
+    status: RaceStatusSettableSchema,
+    cancelReason: z.string().trim().min(1).max(500).optional(),
+    version: z.number().int().nonnegative().optional(),
+  })
+  .superRefine((value, ctx) => {
+    if (value.status === "cancelled" && !value.cancelReason) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "cancelReason is required when status is cancelled",
+        path: ["cancelReason"],
+      });
+    }
+    if (value.status !== "cancelled" && value.cancelReason) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "cancelReason is only used when status is cancelled",
+        path: ["cancelReason"],
+      });
+    }
+  });
+
+export type UpdateRaceStatusInput = z.infer<typeof UpdateRaceStatusInputSchema>;
+
+export const RaceVersionConflictResponseSchema = z.object({
+  error: z.object({
+    code: z.literal("version_conflict"),
+    message: z.string().min(1),
+  }),
+  current: RaceResponseSchema,
+});
+
+export { MeetingIdParamsSchema };

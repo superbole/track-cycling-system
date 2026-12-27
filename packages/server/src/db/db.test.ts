@@ -198,6 +198,7 @@ describe("migrations", () => {
         "003_session_demo_role.sql",
         "004_idempotency_created_at.sql",
         "005_v02_entries.sql",
+        "006_v02_races.sql",
       ]);
       expect(migrateResult.backedUp).toBe(false);
 
@@ -230,7 +231,7 @@ describe("migrations", () => {
         }
       }
 
-      for (const filename of ["001_v01_core.sql", "005_v02_entries.sql"]) {
+      for (const filename of ["001_v01_core.sql", "005_v02_entries.sql", "006_v02_races.sql"]) {
         const migrationSql = readFileSync(path.join(defaultMigrationsDir(), filename), "utf8");
         expect(migrationSql).not.toMatch(/^\s*(national_?id|id_number|sa_id|nric)\s+/im);
       }

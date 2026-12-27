@@ -289,6 +289,8 @@ export function EntriesPage({ meetingId }: EntriesPageProps) {
         </p>
         <p className="shell__nav">
           <a href="/">Home</a>
+          {" · "}
+          <a href={`/meetings/${meetingId}/programme`}>Programme</a>
           {page.kind === "ok" && permissions?.canImport ? (
             <>
               {" · "}

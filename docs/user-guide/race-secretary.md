@@ -42,10 +42,14 @@ Not allowed:
 - [ ] Open the meeting the System Admin created and complete its details (name, dates, venue, track length, level).
 - Track length must be 250 m, 333.33 m or 457 m. Level is `national` or `provincial`. Provincial meetings need a province.
 - Meeting edits use `PATCH /api/v1/meetings/{id}` with `If-Match` / `version` and an `Idempotency-Key`. After publication, meeting details cannot be edited.
-- [ ] Build the programme (Points, Scratch, 1500m); set distances before publish.
-- [ ] Publish the programme (locks distances).
+- [ ] Open **Programme** (`/meetings/{meetingId}/programme`) and add races (Points, Scratch, 1500m straight finals).
+- [ ] Set event number, group name, categories, distance (value + unit `m`, `km`, or `laps`). Laps and ridden distance are computed from the meeting track length.
+- [ ] For Points Race, sprint interval defaults from track length (10 laps on 250 m, 8 on 333.33 m, 5 on 457 m) and can be overridden per race.
+- [ ] For combined categories, use **Use shortest** when single-category races already exist in the programme (shortest ridden distance among those categories).
+- [ ] Change race state with the status dropdown (`scheduled` through `cancelled`). `official` and `corrected` are set only via sign-off/reopen (not this screen). Cancelling requires a reason; races are never deleted.
+- [ ] **Publish programme** when ready (`POST /api/v1/meetings/{id}/publish` with `Idempotency-Key` and meeting `version`). After publication, distance fields are locked for every role.
 
-_TODO: screenshots and step-by-step UI once meeting/programme screens land._
+API: `GET/POST /api/v1/meetings/{id}/races`, `GET/PATCH /api/v1/races/{id}`, `PATCH /api/v1/races/{id}/status`. Programme edits need Race Secretary (or PC/Race Director) permission before publication; writes use optimistic locking and idempotency like entries.
 
 ### Entries
 

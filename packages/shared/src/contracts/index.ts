@@ -120,6 +120,29 @@ export {
 } from "./entries.js";
 
 export {
+  CreateRaceInputSchema,
+  DistanceUnitSchema,
+  RACE_STATUSES,
+  RACE_STATUS_API_SETTABLE,
+  RaceIdParamsSchema,
+  RaceResponseSchema,
+  RaceStatusSchema,
+  RaceStatusSettableSchema,
+  RaceVersionConflictResponseSchema,
+  RacesListResponseSchema,
+  UpdateRaceInputSchema,
+  UpdateRaceStatusInputSchema,
+  type CreateRaceInput,
+  type RaceDistanceUnit,
+  type RaceIdParams,
+  type RaceResponse,
+  type RaceStatus,
+  type RacesListResponse,
+  type UpdateRaceInput,
+  type UpdateRaceStatusInput,
+} from "./races.js";
+
+export {
   AuditEntrySchema,
   AuditListQuerySchema,
   AuditListResponseSchema,

@@ -1,0 +1,407 @@
+import { randomUUID } from "node:crypto";
+import {
+  type CreateRaceInput,
+  type RaceResponse,
+  type RaceStatus,
+  type UpdateRaceInput,
+  type UpdateRaceStatusInput,
+  resolveDistanceFields,
+} from "@tcs/shared";
+import type { SqliteDatabase } from "../db/open.js";
+import { utcNowIso } from "../db/time.js";
+import { getMeetingById, type MeetingRow } from "../auth/meetings.js";
+import { getCategoryById, listCategories } from "../entries/store.js";
+import { RaceWriteError, isSqliteUniqueConstraint } from "./errors.js";
+
+type RaceRow = {
+  id: string;
+  meetingId: string;
+  eventNo: number;
+  day: number | null;
+  discipline: "points" | "scratch" | "1500m";
+  round: string | null;
+  raceGroup: string;
+  categories: string;
+  distanceValue: number;
+  distanceUnit: "m" | "km" | "laps";
+  laps: number;
+  riddenDistanceM: number;
+  sprintIntervalLaps: number | null;
+  startTime: string | null;
+  status: RaceStatus;
+  cancelReason: string | null;
+  startListClosedAt: string | null;
+  version: number;
+};
+
+const RACE_SELECT = `SELECT id, meeting_id AS meetingId, event_no AS eventNo, day,
+         discipline, round, race_group AS raceGroup, categories,
+         distance_value AS distanceValue, distance_unit AS distanceUnit,
+         laps, ridden_distance_m AS riddenDistanceM,
+         sprint_interval_laps AS sprintIntervalLaps, start_time AS startTime,
+         status, cancel_reason AS cancelReason,
+         start_list_closed_at AS startListClosedAt, version
+  FROM Race`;
+
+function parseCategories(raw: string): string[] {
+  const parsed: unknown = JSON.parse(raw);
+  if (!Array.isArray(parsed) || parsed.length === 0) {
+    throw new Error("Race.categories is not a JSON list");
+  }
+  return parsed as string[];
+}
+
+export function toRaceResponse(row: RaceRow): RaceResponse {
+  return {
+    id: row.id,
+    meetingId: row.meetingId,
+    eventNo: row.eventNo,
+    day: row.day,
+    discipline: row.discipline,
+    round: row.round,
+    raceGroup: row.raceGroup,
+    categories: parseCategories(row.categories),
+    distanceValue: row.distanceValue,
+    distanceUnit: row.distanceUnit,
+    laps: row.laps,
+    riddenDistanceM: row.riddenDistanceM,
+    sprintIntervalLaps: row.sprintIntervalLaps,
+    startTime: row.startTime,
+    status: row.status,
+    cancelReason: row.cancelReason,
+    startListClosedAt: row.startListClosedAt,
+    version: row.version,
+  };
+}
+
+export function getRaceById(db: SqliteDatabase, raceId: string): RaceRow | undefined {
+  return db.prepare(`${RACE_SELECT} WHERE id = ?`).get(raceId) as RaceRow | undefined;
+}
+
+export function listRacesForMeeting(db: SqliteDatabase, meetingId: string): RaceRow[] {
+  return db
+    .prepare(`${RACE_SELECT} WHERE meeting_id = ? ORDER BY event_no ASC`)
+    .all(meetingId) as RaceRow[];
+}
+
+function assertCategories(db: SqliteDatabase, categoryIds: string[], meeting: MeetingRow): void {
+  const allowed = new Set(
+    listCategories(db, { meetingLevel: meeting.level }).map((category) => category.id),
+  );
+  for (const id of categoryIds) {
+    if (!allowed.has(id) || !getCategoryById(db, id)) {
+      throw new RaceWriteError("unknown_category", 400, `Unknown category: ${id}`);
+    }
+  }
+}
+
+function assertProgrammeEditable(meeting: MeetingRow): void {
+  if (meeting.publishedAt) {
+    throw new RaceWriteError(
+      "programme_locked",
+      409,
+      "Programme cannot be changed after publication",
+    );
+  }
+}
+
+function assertNotRaceLocked(row: RaceRow): void {
+  if (row.status === "official" || row.status === "corrected") {
+    throw new RaceWriteError("race_locked", 409, "Race is locked for scoring changes");
+  }
+}
+
+function distanceFieldsChanged(
+  current: RaceRow,
+  patch: {
+    distanceValue?: number;
+    distanceUnit?: RaceRow["distanceUnit"];
+    riddenDistanceM?: number;
+    sprintIntervalLaps?: number | null;
+  },
+): boolean {
+  return (
+    patch.distanceValue !== undefined ||
+    patch.distanceUnit !== undefined ||
+    patch.riddenDistanceM !== undefined ||
+    patch.sprintIntervalLaps !== undefined
+  );
+}
+
+function assertDistancesEditable(meeting: MeetingRow, row: RaceRow, changingDistance: boolean): void {
+  if (!changingDistance) {
+    return;
+  }
+  if (meeting.publishedAt) {
+    throw new RaceWriteError(
+      "distances_locked",
+      409,
+      "Race distances cannot be changed after publication",
+    );
+  }
+}
+
+const RACING_STATUSES = new Set<RaceStatus>(["racing", "provisional", "official", "corrected"]);
+
+export function createRace(
+  db: SqliteDatabase,
+  meetingId: string,
+  input: CreateRaceInput,
+): RaceResponse {
+  const meeting = getMeetingById(db, meetingId);
+  if (!meeting) {
+    throw new RaceWriteError("not_found", 404, "Meeting not found");
+  }
+  assertProgrammeEditable(meeting);
+  assertCategories(db, input.categories, meeting);
+
+  const distance = resolveDistanceFields(
+    input.distanceValue,
+    input.distanceUnit,
+    meeting.trackLengthM,
+    input.riddenDistanceM,
+  );
+
+  const id = randomUUID();
+  const now = utcNowIso();
+  const round = input.round ?? "Final";
+  const day = input.day ?? null;
+  const sprintIntervalLaps =
+    input.discipline === "points" ? (input.sprintIntervalLaps ?? null) : null;
+  const startTime = input.startTime ?? null;
+  const categoriesJson = JSON.stringify(input.categories);
+
+  try {
+    db.prepare(
+      `INSERT INTO Race (
+        id, meeting_id, event_no, day, discipline, round, race_group, categories,
+        distance_value, distance_unit, laps, ridden_distance_m, sprint_interval_laps,
+        start_time, status, cancel_reason, start_list_closed_at,
+        final_lap_order_version, finish_order_version, winner_time_version,
+        results_version, version, created_at, updated_at
+      ) VALUES (
+        ?, ?, ?, ?, ?, ?, ?, ?,
+        ?, ?, ?, ?, ?,
+        ?, 'scheduled', NULL, NULL,
+        0, 0, 0, 0, 0, ?, ?
+      )`,
+    ).run(
+      id,
+      meetingId,
+      input.eventNo,
+      day,
+      input.discipline,
+      round,
+      input.raceGroup,
+      categoriesJson,
+      distance.distanceValue,
+      distance.distanceUnit,
+      distance.laps,
+      distance.riddenDistanceM,
+      sprintIntervalLaps,
+      startTime,
+      now,
+      now,
+    );
+  } catch (error) {
+    if (isSqliteUniqueConstraint(error)) {
+      throw new RaceWriteError("event_no_taken", 409, "Event number is already used in this meeting");
+    }
+    throw error;
+  }
+
+  const row = getRaceById(db, id);
+  if (!row) {
+    throw new Error("Race insert failed");
+  }
+  return toRaceResponse(row);
+}
+
+export function applyRaceUpdate(
+  db: SqliteDatabase,
+  raceId: string,
+  expectedVersion: number,
+  patch: UpdateRaceInput,
+): RaceResponse | null {
+  const current = getRaceById(db, raceId);
+  if (!current) {
+    throw new RaceWriteError("not_found", 404, "Race not found");
+  }
+  if (current.version !== expectedVersion) {
+    return null;
+  }
+
+  const meeting = getMeetingById(db, current.meetingId);
+  if (!meeting) {
+    throw new RaceWriteError("not_found", 404, "Meeting not found");
+  }
+
+  assertNotRaceLocked(current);
+
+  const structuralChange =
+    patch.eventNo !== undefined ||
+    patch.day !== undefined ||
+    patch.discipline !== undefined ||
+    patch.round !== undefined ||
+    patch.raceGroup !== undefined ||
+    patch.categories !== undefined ||
+    patch.startTime !== undefined;
+
+  if (structuralChange) {
+    assertProgrammeEditable(meeting);
+  }
+
+  const distancePatch: {
+    distanceValue?: number;
+    distanceUnit?: RaceRow["distanceUnit"];
+    riddenDistanceM?: number;
+    sprintIntervalLaps?: number | null;
+  } = {};
+  if (patch.distanceValue !== undefined) {
+    distancePatch.distanceValue = patch.distanceValue;
+  }
+  if (patch.distanceUnit !== undefined) {
+    distancePatch.distanceUnit = patch.distanceUnit;
+  }
+  if (patch.riddenDistanceM !== undefined) {
+    distancePatch.riddenDistanceM = patch.riddenDistanceM;
+  }
+  if (patch.sprintIntervalLaps !== undefined) {
+    distancePatch.sprintIntervalLaps = patch.sprintIntervalLaps;
+  }
+  const changingDistance = distanceFieldsChanged(current, distancePatch);
+  assertDistancesEditable(meeting, current, changingDistance);
+
+  const nextCategories = patch.categories ?? parseCategories(current.categories);
+  if (patch.categories) {
+    assertCategories(db, nextCategories, meeting);
+  }
+
+  const distanceValue = patch.distanceValue ?? current.distanceValue;
+  const distanceUnit = patch.distanceUnit ?? current.distanceUnit;
+  const distance = changingDistance
+    ? resolveDistanceFields(
+        distanceValue,
+        distanceUnit,
+        meeting.trackLengthM,
+        patch.riddenDistanceM,
+      )
+    : {
+        distanceValue: current.distanceValue,
+        distanceUnit: current.distanceUnit,
+        laps: current.laps,
+        riddenDistanceM: patch.riddenDistanceM ?? current.riddenDistanceM,
+      };
+
+  const discipline = patch.discipline ?? current.discipline;
+  let sprintIntervalLaps = current.sprintIntervalLaps;
+  if (discipline !== "points") {
+    sprintIntervalLaps = null;
+  } else if (patch.sprintIntervalLaps !== undefined) {
+    sprintIntervalLaps = patch.sprintIntervalLaps;
+  } else if (patch.discipline === "points" && current.discipline !== "points") {
+    sprintIntervalLaps = null;
+  }
+
+  const now = utcNowIso();
+  const result = db
+    .prepare(
+      `UPDATE Race SET
+         event_no = ?, day = ?, discipline = ?, round = ?, race_group = ?, categories = ?,
+         distance_value = ?, distance_unit = ?, laps = ?, ridden_distance_m = ?,
+         sprint_interval_laps = ?, start_time = ?,
+         version = version + 1, updated_at = ?
+       WHERE id = ? AND version = ?`,
+    )
+    .run(
+      patch.eventNo ?? current.eventNo,
+      patch.day !== undefined ? patch.day : current.day,
+      discipline,
+      patch.round !== undefined ? patch.round : current.round,
+      patch.raceGroup ?? current.raceGroup,
+      JSON.stringify(nextCategories),
+      distance.distanceValue,
+      distance.distanceUnit,
+      distance.laps,
+      distance.riddenDistanceM,
+      sprintIntervalLaps,
+      patch.startTime !== undefined ? patch.startTime : current.startTime,
+      now,
+      raceId,
+      expectedVersion,
+    );
+
+  if (result.changes === 0) {
+    return null;
+  }
+
+  const updated = getRaceById(db, raceId);
+  return updated ? toRaceResponse(updated) : null;
+}
+
+export function applyRaceStatusUpdate(
+  db: SqliteDatabase,
+  raceId: string,
+  expectedVersion: number,
+  input: UpdateRaceStatusInput,
+  options: {
+    roles: string[];
+    meeting: MeetingRow;
+  },
+): RaceResponse | null {
+  const current = getRaceById(db, raceId);
+  if (!current) {
+    throw new RaceWriteError("not_found", 404, "Race not found");
+  }
+  if (current.version !== expectedVersion) {
+    return null;
+  }
+
+  if (current.status === "official" || current.status === "corrected") {
+    throw new RaceWriteError("race_locked", 409, "Official results cannot be changed here");
+  }
+  if (current.status === "cancelled" && input.status !== "cancelled") {
+    throw new RaceWriteError("race_locked", 409, "Cancelled races cannot change state here");
+  }
+
+  if (input.status === "cancelled") {
+    const { roles } = options;
+    const isPc = roles.includes("pc");
+    const isRs = roles.includes("race_secretary");
+    const isRd = roles.includes("race_director");
+    if (!isPc) {
+      if (isRs && RACING_STATUSES.has(current.status)) {
+        throw new RaceWriteError(
+          "cancel_not_allowed",
+          403,
+          "Race Secretary cannot cancel after racing has started",
+        );
+      }
+      if (isRd && options.meeting.publishedAt) {
+        throw new RaceWriteError(
+          "cancel_not_allowed",
+          403,
+          "Race Director cannot cancel after publication",
+        );
+      }
+    }
+  }
+
+  const now = utcNowIso();
+  const cancelReason = input.status === "cancelled" ? (input.cancelReason ?? null) : null;
+
+  const result = db
+    .prepare(
+      `UPDATE Race SET
+         status = ?, cancel_reason = ?, version = version + 1, updated_at = ?
+       WHERE id = ? AND version = ?`,
+    )
+    .run(input.status, cancelReason, now, raceId, expectedVersion);
+
+  if (result.changes === 0) {
+    return null;
+  }
+
+  const updated = getRaceById(db, raceId);
+  return updated ? toRaceResponse(updated) : null;
+}

@@ -41,6 +41,8 @@ export type OfficialRow = {
 
 export type MeetingUpdateErrorCode = "invalid_dates" | "province_required" | "meeting_published";
 
+export type PublishMeetingErrorCode = "not_found" | "already_published";
+
 export class MeetingUpdateError extends Error {
   readonly code: MeetingUpdateErrorCode;
   readonly status: number;
@@ -48,6 +50,18 @@ export class MeetingUpdateError extends Error {
   constructor(code: MeetingUpdateErrorCode, status: number, message: string) {
     super(message);
     this.name = "MeetingUpdateError";
+    this.code = code;
+    this.status = status;
+  }
+}
+
+export class PublishMeetingError extends Error {
+  readonly code: PublishMeetingErrorCode;
+  readonly status: number;
+
+  constructor(code: PublishMeetingErrorCode, status: number, message: string) {
+    super(message);
+    this.name = "PublishMeetingError";
     this.code = code;
     this.status = status;
   }
@@ -139,6 +153,38 @@ export function applyMeetingUpdate(
       meetingId,
       expectedVersion,
     );
+
+  if (result.changes === 0) {
+    return null;
+  }
+
+  return getMeetingById(db, meetingId) ?? null;
+}
+
+/** Set published_at and lock programme distances (SPEC.md 3.3, 6.2). */
+export function publishMeeting(
+  db: SqliteDatabase,
+  meetingId: string,
+  expectedVersion: number,
+): MeetingRow | null {
+  const current = getMeetingById(db, meetingId);
+  if (!current) {
+    throw new PublishMeetingError("not_found", 404, "Meeting not found");
+  }
+  if (current.version !== expectedVersion) {
+    return null;
+  }
+  if (current.publishedAt) {
+    throw new PublishMeetingError("already_published", 409, "Meeting is already published");
+  }
+
+  const now = utcNowIso();
+  const result = db
+    .prepare(
+      `UPDATE Meeting SET published_at = ?, version = version + 1, updated_at = ?
+       WHERE id = ? AND version = ?`,
+    )
+    .run(now, now, meetingId, expectedVersion);
 
   if (result.changes === 0) {
     return null;
