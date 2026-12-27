@@ -127,6 +127,8 @@ export const RecordsMappingResponseSchema = z.object({
     M: z.array(z.string()),
     W: z.array(z.string()),
   }),
+  /** True when the PC has locked records; mapping writes are rejected until a future unlock flow exists. */
+  allLocked: z.boolean(),
 });
 
 export type RecordsMappingResponse = z.infer<typeof RecordsMappingResponseSchema>;

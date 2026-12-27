@@ -342,6 +342,7 @@ export async function registerRecordRoutes(
       return RecordsMappingResponseSchema.parse({
         mappings,
         availableRecordCategories: distinctRecordCategoriesByGender(db, meeting.id),
+        allLocked: allRecordsLocked(db, meeting.id),
       });
     },
   );
@@ -389,45 +390,65 @@ export async function registerRecordRoutes(
         }
       }
 
+      if (allRecordsLocked(db, meeting.id)) {
+        return sendApiError(
+          reply,
+          409,
+          "records_locked",
+          "Record category mapping is frozen while records are locked for this meeting",
+        );
+      }
+
       const mappingPath = `/api/v1/meetings/${meeting.id}/records/mapping`;
 
-      const outcome = executeIdempotentWrite({
-        db,
-        sessionId: auth.sessionId,
-        idempotencyKey: rawKey,
-        method: "PUT",
-        path: mappingPath,
-        body: request.body ?? {},
-        apply: () => {
-          saveMeetingRecordMappings(db, meeting.id, parsed.data.mappings);
-          const saved = new Map(
-            listMeetingRecordMappings(db, meeting.id).map((m) => [m.categoryId, m.recordCategory]),
-          );
-          const mappings = categories.map((category) => {
-            const override = saved.get(category.id);
-            const recordCategory =
-              override === undefined ? (category.recordCategory ?? null) : override;
-            return {
-              categoryId: category.id,
-              categoryName: category.name,
-              gender: category.gender,
-              defaultRecordCategory: category.recordCategory ?? null,
-              recordCategory,
-            };
-          });
-          return RecordsMappingPutResponseSchema.parse({ mappings });
-        },
-        buildAudit: (after) => ({
-          meetingId: meeting.id,
-          actor: auditActorFromOfficialRequest(request, "import_entries_or_records"),
-          action: "records.mapping.update",
-          entity: "meeting",
-          entityId: meeting.id,
-          after: { mappingCount: after.mappings.length },
-        }),
-        successStatus: 200,
-      });
-      return sendSafeWriteOutcome(reply, outcome);
+      try {
+        const outcome = executeIdempotentWrite({
+          db,
+          sessionId: auth.sessionId,
+          idempotencyKey: rawKey,
+          method: "PUT",
+          path: mappingPath,
+          body: request.body ?? {},
+          apply: () => {
+            saveMeetingRecordMappings(db, meeting.id, parsed.data.mappings);
+            const saved = new Map(
+              listMeetingRecordMappings(db, meeting.id).map((m) => [
+                m.categoryId,
+                m.recordCategory,
+              ]),
+            );
+            const mappings = categories.map((category) => {
+              const override = saved.get(category.id);
+              const recordCategory =
+                override === undefined ? (category.recordCategory ?? null) : override;
+              return {
+                categoryId: category.id,
+                categoryName: category.name,
+                gender: category.gender,
+                defaultRecordCategory: category.recordCategory ?? null,
+                recordCategory,
+              };
+            });
+            return RecordsMappingPutResponseSchema.parse({ mappings });
+          },
+          buildAudit: (after) => ({
+            meetingId: meeting.id,
+            actor: auditActorFromOfficialRequest(request, "import_entries_or_records"),
+            action: "records.mapping.update",
+            entity: "meeting",
+            entityId: meeting.id,
+            after: { mappingCount: after.mappings.length },
+          }),
+          successStatus: 200,
+        });
+        return sendSafeWriteOutcome(reply, outcome);
+      } catch (error) {
+        const sent = sendRecordWriteError(reply, error);
+        if (sent) {
+          return sent;
+        }
+        throw error;
+      }
     },
   );
 

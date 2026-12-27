@@ -150,6 +150,8 @@ export {
 export {
   BLOCK_TITLE_MEN_1500M,
   BLOCK_TITLE_WOMEN_1500M,
+  RECORDS_SHEET_MEN,
+  RECORDS_SHEET_WOMEN,
   V1_RECORDS_IMPORT_TARGETS,
   mergeRecordsParseResults,
   normalizeRecordCategory,

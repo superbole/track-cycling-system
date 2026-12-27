@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
+  ApiErrorResponseSchema,
   BLOCK_TITLE_MEN_1500M,
   BLOCK_TITLE_WOMEN_1500M,
   IDEMPOTENCY_KEY_HEADER,
@@ -25,9 +26,21 @@ import {
   signSessionCookieValue,
 } from "../auth/index.js";
 import { initDatabase, resolveDataPaths, type SqliteDatabase } from "../db/index.js";
+import { buildSyntheticRecordsXlsxBuffer } from "./synthetic-xlsx.js";
 
 const PUBLIC_URL = "https://tcs.example.local";
 const tempDirs: string[] = [];
+
+function futureMeetingDates(offsetDays = 45): { startDate: string; endDate: string } {
+  const start = new Date();
+  start.setUTCDate(start.getUTCDate() + offsetDays);
+  const end = new Date(start);
+  end.setUTCDate(end.getUTCDate() + 1);
+  return {
+    startDate: start.toISOString().slice(0, 10),
+    endDate: end.toISOString().slice(0, 10),
+  };
+}
 
 function syntheticMenCsv(): string {
   const rows = [
@@ -93,12 +106,14 @@ async function buildTestApp(
   });
 }
 
+type OfficialRole = "race_secretary" | "pc" | "judge";
+
 async function officialCookie(
   db: SqliteDatabase,
   paths: ReturnType<typeof resolveDataPaths>,
   sessionSecret: string,
   meetingId: string,
-  roles: Array<"race_secretary" | "pc">,
+  roles: OfficialRole[],
 ): Promise<string> {
   const keys = loadQrSigningKey(paths);
   const official = createOfficialWithRoles(db, {
@@ -118,19 +133,23 @@ async function officialCookie(
   return cookieHeader(session.id, sessionSecret);
 }
 
+function createNationalMeeting(db: SqliteDatabase, name: string) {
+  const dates = futureMeetingDates();
+  return createMeeting(db, {
+    name,
+    ...dates,
+    venue: "Synthetic Velodrome",
+    trackLengthM: 250,
+    level: "national",
+  });
+}
+
 describe("national records import", () => {
-  it("imports CSV with dry run, mapping, lock, and locked re-import guard", async () => {
+  it("imports CSV with dry run, mapping, lock, mapping freeze, and locked re-import guard", async () => {
     const { db, paths, sessionSecret } = await openTestDb();
     const app = await buildTestApp(db, paths, sessionSecret);
     try {
-      const meeting = createMeeting(db, {
-        name: "Records Meeting",
-        startDate: "2026-12-25",
-        endDate: "2026-12-26",
-        venue: "Synthetic Velodrome",
-        trackLengthM: 250,
-        level: "national",
-      });
+      const meeting = createNationalMeeting(db, "Records Meeting");
       const secretaryCookie = await officialCookie(db, paths, sessionSecret, meeting.id, [
         "race_secretary",
       ]);
@@ -183,7 +202,6 @@ describe("national records import", () => {
       });
       const listBody = RecordsListOfficialResponseSchema.parse(JSON.parse(list.body));
       expect(listBody.records).toHaveLength(3);
-      expect(listBody.records.some((r) => r.recordCategory === "Open Masters")).toBe(true);
 
       const mappingGet = await app.inject({
         method: "GET",
@@ -191,10 +209,11 @@ describe("national records import", () => {
         headers: { cookie: secretaryCookie },
       });
       const mappingBody = RecordsMappingResponseSchema.parse(JSON.parse(mappingGet.body));
+      expect(mappingBody.allLocked).toBe(false);
       expect(mappingBody.availableRecordCategories.W).toContain("Open Masters");
 
       const mastersWomen = mappingBody.mappings.find((m) => m.categoryId === "masters-women-open");
-      await app.inject({
+      const mapUnlocked = await app.inject({
         method: "PUT",
         url: `/api/v1/meetings/${meeting.id}/records/mapping`,
         headers: { cookie: secretaryCookie, [IDEMPOTENCY_KEY_HEADER]: "map-1" },
@@ -207,6 +226,7 @@ describe("national records import", () => {
           ],
         },
       });
+      expect(mapUnlocked.statusCode).toBe(200);
 
       const lock = await app.inject({
         method: "POST",
@@ -216,6 +236,31 @@ describe("national records import", () => {
       });
       const lockBody = RecordsLockResponseSchema.parse(JSON.parse(lock.body));
       expect(lockBody.lockedCount).toBe(3);
+
+      const mappingLockedGet = await app.inject({
+        method: "GET",
+        url: `/api/v1/meetings/${meeting.id}/records/mapping`,
+        headers: { cookie: secretaryCookie },
+      });
+      expect(RecordsMappingResponseSchema.parse(JSON.parse(mappingLockedGet.body)).allLocked).toBe(
+        true,
+      );
+
+      const mapWhenLocked = await app.inject({
+        method: "PUT",
+        url: `/api/v1/meetings/${meeting.id}/records/mapping`,
+        headers: { cookie: secretaryCookie, [IDEMPOTENCY_KEY_HEADER]: "map-locked" },
+        payload: {
+          mappings: [
+            {
+              categoryId: mastersWomen!.categoryId,
+              recordCategory: "Elite",
+            },
+          ],
+        },
+      });
+      expect(mapWhenLocked.statusCode).toBe(409);
+      expect(ApiErrorResponseSchema.parse(mapWhenLocked.json()).error.code).toBe("records_locked");
 
       const dryConflict = await app.inject({
         method: "POST",
@@ -232,9 +277,190 @@ describe("national records import", () => {
       expect(conflictBody.valid).toBe(false);
       expect(conflictBody.lockedConflicts.length).toBeGreaterThan(0);
 
+      const commitConflict = await app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meeting.id}/records/import`,
+        headers: { cookie: secretaryCookie, [IDEMPOTENCY_KEY_HEADER]: "rec-conflict" },
+        payload: {
+          ...menBody,
+          fileBase64: Buffer.from(syntheticMenCsv().replace("02:12.2", "02:10.0"), "utf8").toString(
+            "base64",
+          ),
+        },
+      });
+      expect(commitConflict.statusCode).toBe(400);
+      expect(ApiErrorResponseSchema.parse(commitConflict.json()).error.code).toBe(
+        "records_invalid",
+      );
+
       const audits = listAuditEntries(db, { meetingId: meeting.id });
       expect(audits.entries.some((e) => e.action === "records.import")).toBe(true);
       expect(audits.entries.some((e) => e.action === "records.lock")).toBe(true);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("imports a synthetic .xlsx workbook", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = createNationalMeeting(db, "XLSX Meeting");
+      const secretaryCookie = await officialCookie(db, paths, sessionSecret, meeting.id, [
+        "race_secretary",
+      ]);
+      const xlsx = await buildSyntheticRecordsXlsxBuffer();
+      const payload = {
+        fileName: "synthetic-national.xlsx",
+        fileBase64: xlsx.toString("base64"),
+        scope: "national" as const,
+      };
+
+      const dry = await app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meeting.id}/records/import?dry_run=true`,
+        headers: { cookie: secretaryCookie },
+        payload,
+      });
+      expect(dry.statusCode).toBe(200);
+      const dryBody = RecordsImportDryRunResponseSchema.parse(JSON.parse(dry.body));
+      expect(dryBody.valid).toBe(true);
+      expect(dryBody.recordCount).toBe(3);
+
+      const commit = await app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meeting.id}/records/import`,
+        headers: { cookie: secretaryCookie, [IDEMPOTENCY_KEY_HEADER]: "xlsx-1" },
+        payload,
+      });
+      expect(commit.statusCode).toBe(200);
+      expect(RecordsImportCommitResponseSchema.parse(JSON.parse(commit.body)).importedCount).toBe(
+        3,
+      );
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("enforces RBAC, meeting scope, lock role, and idempotent import replay", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meetingA = createNationalMeeting(db, "Meeting A");
+      const meetingB = createNationalMeeting(db, "Meeting B");
+      const secretaryA = await officialCookie(db, paths, sessionSecret, meetingA.id, [
+        "race_secretary",
+      ]);
+      const judgeA = await officialCookie(db, paths, sessionSecret, meetingA.id, ["judge"]);
+      const menBody = {
+        fileName: "men.csv",
+        fileBase64: Buffer.from(syntheticMenCsv(), "utf8").toString("base64"),
+        scope: "national" as const,
+        sheetGender: "M" as const,
+      };
+
+      const judgeImport = await app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meetingA.id}/records/import`,
+        headers: { cookie: judgeA, [IDEMPOTENCY_KEY_HEADER]: "judge-import" },
+        payload: menBody,
+      });
+      expect(judgeImport.statusCode).toBe(403);
+
+      const crossMeeting = await app.inject({
+        method: "GET",
+        url: `/api/v1/meetings/${meetingB.id}/records`,
+        headers: { cookie: secretaryA },
+      });
+      expect(crossMeeting.statusCode).toBe(403);
+
+      const secretaryLock = await app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meetingA.id}/records/lock`,
+        headers: { cookie: secretaryA, [IDEMPOTENCY_KEY_HEADER]: "sec-lock" },
+        payload: {},
+      });
+      expect(secretaryLock.statusCode).toBe(403);
+
+      await app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meetingA.id}/records/import`,
+        headers: { cookie: secretaryA, [IDEMPOTENCY_KEY_HEADER]: "scope-import-men" },
+        payload: menBody,
+      });
+
+      const first = await app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meetingA.id}/records/import`,
+        headers: { cookie: secretaryA, [IDEMPOTENCY_KEY_HEADER]: "replay-import" },
+        payload: menBody,
+      });
+      expect(first.statusCode).toBe(200);
+      const firstBody = RecordsImportCommitResponseSchema.parse(JSON.parse(first.body));
+
+      const replay = await app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meetingA.id}/records/import`,
+        headers: { cookie: secretaryA, [IDEMPOTENCY_KEY_HEADER]: "replay-import" },
+        payload: menBody,
+      });
+      expect(replay.statusCode).toBe(200);
+      expect(RecordsImportCommitResponseSchema.parse(JSON.parse(replay.body))).toEqual(firstBody);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("replays mapping saves with the same idempotency key", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = createNationalMeeting(db, "Mapping replay");
+      const secretaryCookie = await officialCookie(db, paths, sessionSecret, meeting.id, [
+        "race_secretary",
+      ]);
+      const menBody = {
+        fileName: "men.csv",
+        fileBase64: Buffer.from(syntheticMenCsv(), "utf8").toString("base64"),
+        scope: "national" as const,
+        sheetGender: "M" as const,
+      };
+      await app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meeting.id}/records/import`,
+        headers: { cookie: secretaryCookie, [IDEMPOTENCY_KEY_HEADER]: "map-replay-import" },
+        payload: menBody,
+      });
+      const mappingGet = await app.inject({
+        method: "GET",
+        url: `/api/v1/meetings/${meeting.id}/records/mapping`,
+        headers: { cookie: secretaryCookie },
+      });
+      const mappingBody = RecordsMappingResponseSchema.parse(JSON.parse(mappingGet.body));
+      const eliteMen = mappingBody.mappings.find((m) => m.categoryId === "elite-men");
+      const payload = {
+        mappings: [{ categoryId: eliteMen!.categoryId, recordCategory: "Elite" }],
+      };
+      const first = await app.inject({
+        method: "PUT",
+        url: `/api/v1/meetings/${meeting.id}/records/mapping`,
+        headers: { cookie: secretaryCookie, [IDEMPOTENCY_KEY_HEADER]: "map-replay" },
+        payload,
+      });
+      expect(first.statusCode).toBe(200);
+      const firstJson = JSON.parse(first.body);
+
+      const replay = await app.inject({
+        method: "PUT",
+        url: `/api/v1/meetings/${meeting.id}/records/mapping`,
+        headers: { cookie: secretaryCookie, [IDEMPOTENCY_KEY_HEADER]: "map-replay" },
+        payload,
+      });
+      expect(replay.statusCode).toBe(200);
+      expect(JSON.parse(replay.body)).toEqual(firstJson);
     } finally {
       await app.close();
       db.close();

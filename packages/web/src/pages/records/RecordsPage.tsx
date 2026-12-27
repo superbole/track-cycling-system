@@ -5,6 +5,7 @@ import { fetchRecords, isRecordsApiError, lockMeetingRecords } from "../../api/r
 import { formatDurationMs } from "../../lib/formatTime";
 import { effectiveOfficialRoles } from "../../lib/entryPermissions";
 import { canImportRecords, canLockRecords } from "../../lib/recordsPermissions";
+import { canPerform } from "@tcs/shared";
 import { newIdempotencyKey } from "../../lib/idempotency";
 
 export type RecordsPageProps = { meetingId: string };
@@ -26,6 +27,7 @@ export function RecordsPage({ meetingId }: RecordsPageProps) {
   const [phase, setPhase] = useState<Phase>({ kind: "loading" });
   const [records, setRecords] = useState<RecordsListOfficialResponse | null>(null);
   const [canImport, setCanImport] = useState(false);
+  const [canViewMapping, setCanViewMapping] = useState(false);
   const [canLock, setCanLock] = useState(false);
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -42,6 +44,7 @@ export function RecordsPage({ meetingId }: RecordsPageProps) {
       }
       const roles = effectiveOfficialRoles(auth);
       setCanImport(canImportRecords(roles));
+      setCanViewMapping(canPerform(roles, "view_races"));
       setCanLock(canLockRecords(roles));
       const [listed, meeting] = await Promise.all([fetchRecords(scopedId), fetchMeeting(scopedId)]);
       setRecords(listed);
@@ -107,6 +110,10 @@ export function RecordsPage({ meetingId }: RecordsPageProps) {
             <>
               {" · "}
               <a href={`/meetings/${meetingId}/records/import`}>Import file</a>
+            </>
+          ) : null}
+          {canViewMapping ? (
+            <>
               {" · "}
               <a href={`/meetings/${meetingId}/records/mapping`}>Category mapping</a>
             </>

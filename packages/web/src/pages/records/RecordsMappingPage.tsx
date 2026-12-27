@@ -1,10 +1,15 @@
-import type { AuthMeResponse, RecordsMappingResponse } from "@tcs/shared";
+import type { AuthMeResponse, RecordsMappingResponse, Role } from "@tcs/shared";
+import { canPerform } from "@tcs/shared";
 import { useCallback, useEffect, useState } from "react";
 import { fetchAuthMe, fetchMeeting, isApiError } from "../../api";
 import { fetchRecordsMapping, isRecordsApiError, saveRecordsMapping } from "../../api/recordsApi";
 import { effectiveOfficialRoles } from "../../lib/entryPermissions";
 import { newIdempotencyKey } from "../../lib/idempotency";
 import { canImportRecords } from "../../lib/recordsPermissions";
+
+function canViewRecords(roles: readonly Role[]): boolean {
+  return canPerform(roles, "view_races");
+}
 
 export type RecordsMappingPageProps = { meetingId: string };
 
@@ -27,6 +32,7 @@ export function RecordsMappingPage({ meetingId }: RecordsMappingPageProps) {
   const [draft, setDraft] = useState<Record<string, string | null>>({});
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [mappingEditable, setMappingEditable] = useState(false);
 
   const load = useCallback(async () => {
     await Promise.resolve();
@@ -38,8 +44,9 @@ export function RecordsMappingPage({ meetingId }: RecordsMappingPageProps) {
         setPhase({ kind: "denied", message: "This meeting is outside your session scope." });
         return;
       }
-      if (!canImportRecords(effectiveOfficialRoles(auth))) {
-        setPhase({ kind: "denied", message: "Your role cannot edit record mapping." });
+      const roles = effectiveOfficialRoles(auth);
+      if (!canViewRecords(roles)) {
+        setPhase({ kind: "denied", message: "Your role cannot view record mapping." });
         return;
       }
       const [data, meeting] = await Promise.all([
@@ -48,6 +55,7 @@ export function RecordsMappingPage({ meetingId }: RecordsMappingPageProps) {
       ]);
       setMapping(data);
       setDraft(Object.fromEntries(data.mappings.map((m) => [m.categoryId, m.recordCategory])));
+      setMappingEditable(canImportRecords(roles) && !data.allLocked);
       setPhase({ kind: "ready", meetingName: meeting.name });
     } catch (error) {
       setPhase({
@@ -138,6 +146,14 @@ export function RecordsMappingPage({ meetingId }: RecordsMappingPageProps) {
             Meeting: <strong>{phase.meetingName}</strong>. Women&apos;s Open Masters maps to a
             single workbook band; men use age bands such as 45–49.
           </p>
+          {mapping.allLocked ? (
+            <p className="status__body">
+              Records are locked. Category mapping is frozen for this meeting and cannot be changed
+              on site.
+            </p>
+          ) : mappingEditable ? null : (
+            <p className="status__body">You can view mapping here; your role cannot edit it.</p>
+          )}
           <div className="table-scroll">
             <table className="data-table">
               <thead>
@@ -154,6 +170,7 @@ export function RecordsMappingPage({ meetingId }: RecordsMappingPageProps) {
                       <select
                         className="form-field__input"
                         value={draft[row.categoryId] ?? ""}
+                        disabled={!mappingEditable}
                         onChange={(event) => {
                           const value = event.target.value;
                           setDraft((prev) => ({
@@ -176,16 +193,18 @@ export function RecordsMappingPage({ meetingId }: RecordsMappingPageProps) {
             </table>
           </div>
           {message ? <p className="status__body">{message}</p> : null}
-          <p className="form-actions">
-            <button
-              type="button"
-              className="button button--primary"
-              disabled={pending}
-              onClick={() => void onSave()}
-            >
-              {pending ? "Saving…" : "Save mapping"}
-            </button>
-          </p>
+          {mappingEditable ? (
+            <p className="form-actions">
+              <button
+                type="button"
+                className="button button--primary"
+                disabled={pending}
+                onClick={() => void onSave()}
+              >
+                {pending ? "Saving…" : "Save mapping"}
+              </button>
+            </p>
+          ) : null}
         </section>
       ) : null}
     </div>
