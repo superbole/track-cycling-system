@@ -1,4 +1,4 @@
-# Pull-request and main CI (SPEC.md 9.2, 9.3).
+# Pull-request, main push, and nightly schedule CI (SPEC.md 9.2, 9.3).
 # Hardware firmware and venue timing jobs stay out of V1 CI/CD (decided 24 Dec).
 name: CI
 
@@ -7,6 +7,8 @@ on:
   push:
     branches:
       - main
+  schedule:
+    - cron: "0 3 * * *"
 
 permissions:
   contents: read
