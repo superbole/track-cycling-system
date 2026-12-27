@@ -18,6 +18,7 @@ import {
   createOfficialWithRoles,
   createResolveAuth,
   createSystemAdminSession,
+  endSession,
   issueQrToken,
   loadQrSigningKey,
   setOfficialRoles,
@@ -274,6 +275,122 @@ describe("PATCH /api/v1/meetings/:id safe writes", () => {
       });
       expect(response.statusCode).toBe(422);
       expect(response.json().error.code).toBe("idempotency_key_reuse");
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("replays a successful save when only If-Match changes on retry", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = createMeeting(db, {
+        name: "If-Match Replay Meeting",
+        startDate: "2026-12-25",
+        endDate: "2026-12-26",
+        venue: "Synthetic Velodrome",
+        trackLengthM: 250,
+        level: "national",
+      });
+      const admin = createSystemAdminSession(db);
+      const cookie = cookieHeader(admin.id, sessionSecret);
+      const payload = { name: "Saved Once" };
+
+      const first = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/meetings/${meeting.id}`,
+        headers: {
+          cookie,
+          [IDEMPOTENCY_KEY_HEADER]: "if-match-replay",
+          [IF_MATCH_HEADER]: "0",
+        },
+        payload,
+      });
+      expect(first.statusCode).toBe(200);
+      const saved = MeetingResponseSchema.parse(first.json());
+
+      const staleMatchRetry = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/meetings/${meeting.id}`,
+        headers: {
+          cookie,
+          [IDEMPOTENCY_KEY_HEADER]: "if-match-replay",
+          [IF_MATCH_HEADER]: "0",
+        },
+        payload,
+      });
+      expect(staleMatchRetry.statusCode).toBe(200);
+      expect(staleMatchRetry.json()).toEqual(first.json());
+      expect(MeetingResponseSchema.parse(staleMatchRetry.json()).version).toBe(saved.version);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("rejects idempotent replay after the official session is revoked (401)", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const keys = loadQrSigningKey(paths);
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = createMeeting(db, {
+        name: "Revoked Session Meeting",
+        startDate: "2026-12-25",
+        endDate: "2026-12-26",
+        venue: "Synthetic Velodrome",
+        trackLengthM: 250,
+        level: "national",
+      });
+      const official = createOfficialWithRoles(db, {
+        meetingId: meeting.id,
+        personName: "Synthetic Secretary",
+        roles: ["race_secretary"],
+      });
+      const token = await issueQrToken(db, keys.privateKey, {
+        officialId: official.id,
+        publicUrl: PUBLIC_URL,
+        actor: { role: "system_admin" },
+      });
+      const session = createOfficialSession(db, {
+        tokenId: token.id,
+        expiresAt: token.expiresAt,
+      });
+      const cookie = cookieHeader(session.id, sessionSecret);
+      const payload = { venue: "Saved Venue" };
+
+      const saved = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/meetings/${meeting.id}`,
+        headers: {
+          cookie,
+          [IDEMPOTENCY_KEY_HEADER]: "revoked-session-key",
+          [IF_MATCH_HEADER]: "0",
+        },
+        payload,
+      });
+      expect(saved.statusCode).toBe(200);
+      expect(findIdempotencyRecord(db, session.id, "revoked-session-key")).toBeTruthy();
+
+      endSession(db, session.id);
+
+      const retry = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/meetings/${meeting.id}`,
+        headers: {
+          cookie,
+          [IDEMPOTENCY_KEY_HEADER]: "revoked-session-key",
+          [IF_MATCH_HEADER]: "0",
+        },
+        payload,
+      });
+      expect(retry.statusCode).toBe(401);
+      expect(retry.json()).toEqual({
+        error: {
+          code: "unauthorized",
+          message: "Authentication required",
+        },
+      });
     } finally {
       await app.close();
       db.close();

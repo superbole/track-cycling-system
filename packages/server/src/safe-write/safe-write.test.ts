@@ -121,6 +121,81 @@ describe("executeVersionedWrite transactions", () => {
   });
 });
 
+describe("executeVersionedWrite idempotency key validation", () => {
+  it("rejects invalid idempotency keys with bad_request", async () => {
+    const db = await openTestDb();
+    try {
+      const session = createSystemAdminSession(db);
+      const meeting = createMeeting(db, {
+        name: "Key Meeting",
+        startDate: "2026-12-25",
+        endDate: "2026-12-26",
+        venue: "Synthetic Velodrome",
+        trackLengthM: 250,
+        level: "national",
+      });
+
+      const outcome = executeVersionedWrite({
+        db,
+        sessionId: session.id,
+        idempotencyKey: "has space",
+        method: "PATCH",
+        path: `/api/v1/meetings/${meeting.id}`,
+        body: { name: "Nope" },
+        expectedVersion: 0,
+        loadCurrent: () => meeting,
+        apply: () => null,
+        buildAudit: () => ({
+          meetingId: meeting.id,
+          actor: { role: "system_admin" },
+          action: "meeting.update",
+          entity: "meeting",
+          entityId: meeting.id,
+        }),
+      });
+      expect(outcome).toEqual({
+        kind: "error",
+        status: 400,
+        code: "bad_request",
+        message: "Idempotency-Key must be 1–128 printable ASCII characters without spaces",
+      });
+    } finally {
+      db.close();
+    }
+  });
+});
+
+describe("executeIdempotentWrite idempotency key validation", () => {
+  it("rejects invalid idempotency keys with bad_request", async () => {
+    const db = await openTestDb();
+    try {
+      const session = createSystemAdminSession(db);
+      const outcome = executeIdempotentWrite({
+        db,
+        sessionId: session.id,
+        idempotencyKey: "bad key",
+        method: "POST",
+        path: "/api/v1/meetings/x/lap-events",
+        body: { delta: 1 },
+        apply: () => ({ id: "lap-1", delta: 1 }),
+        buildAudit: () => ({
+          action: "lap_event.create",
+          entity: "lap_event",
+          entityId: "lap-1",
+          actor: { role: "system_admin" },
+        }),
+      });
+      expect(outcome).toMatchObject({
+        kind: "error",
+        status: 400,
+        code: "bad_request",
+      });
+    } finally {
+      db.close();
+    }
+  });
+});
+
 describe("executeIdempotentWrite", () => {
   it("stores a successful unversioned write and replays it on retry", async () => {
     const db = await openTestDb();
