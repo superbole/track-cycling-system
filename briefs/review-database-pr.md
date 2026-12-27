@@ -1,6 +1,6 @@
 # Review the database fixes on pull request #26
 
-**Opus · high · HITL/Auto**
+**Grok · high · HITL/Auto** (model tiers: [AGENTS.md](../AGENTS.md#builder-model-tiers))
 **Prior decisions:** D20, D21
 **Issue:** #3 · **Spec:** SPEC.md 2.2, 2.4, 3.2
 

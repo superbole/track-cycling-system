@@ -3,6 +3,10 @@
  * Counts failed attempts by key (typically client IP). Successful logins
  * never increment the counter, so a valid token is never locked out by
  * other devices sharing venue Wi-Fi.
+ *
+ * Buckets are held in an in-memory `Map` per Node process. That matches the
+ * single-container deployment in SPEC.md section 2; multiple replicas would each
+ * keep separate counters until a shared store exists.
  */
 export type FailOnlyRateLimiter = {
   /** Returns true when the key is currently blocked. */
