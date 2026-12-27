@@ -1,6 +1,6 @@
 /** Normalise workbook category labels (SPEC.md 7.2). */
 export function normalizeRecordCategory(raw: string): string {
-  let value = raw.trim();
+  const value = raw.trim();
   if (!value) {
     return value;
   }

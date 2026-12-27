@@ -1,5 +1,5 @@
 import type { AuthMeResponse, RecordsMappingResponse } from "@tcs/shared";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { fetchAuthMe, fetchMeeting, isApiError } from "../../api";
 import {
   fetchRecordsMapping,
@@ -32,7 +32,8 @@ export function RecordsMappingPage({ meetingId }: RecordsMappingPageProps) {
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
-  const load = async () => {
+  const load = useCallback(async () => {
+    await Promise.resolve();
     setPhase({ kind: "loading" });
     try {
       const auth = await fetchAuthMe();
@@ -60,11 +61,21 @@ export function RecordsMappingPage({ meetingId }: RecordsMappingPageProps) {
         message: isApiError(error) ? error.message : "Unable to load mapping",
       });
     }
-  };
+  }, [meetingId]);
 
   useEffect(() => {
-    void load();
-  }, [meetingId]);
+    let cancelled = false;
+    const run = async () => {
+      await load();
+      if (cancelled) {
+        return;
+      }
+    };
+    void run();
+    return () => {
+      cancelled = true;
+    };
+  }, [load]);
 
   const optionsForGender = (gender: "M" | "W" | "X"): string[] => {
     if (!mapping) {

@@ -5,7 +5,6 @@ import {
   RecordPublicResponseSchema,
   RecordResponseSchema,
   RecordsImportBodySchema,
-  RecordsImportCommitResponseSchema,
   RecordsImportDryRunResponseSchema,
   RecordsListOfficialResponseSchema,
   RecordsListResponseSchema,
