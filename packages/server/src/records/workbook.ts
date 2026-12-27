@@ -1,0 +1,111 @@
+import {
+  V1_RECORDS_IMPORT_TARGETS,
+  mergeRecordsParseResults,
+  parse1500mBlockFromRows,
+  parseRecordsCsvSheet,
+  type RecordsParseResult,
+  type SheetRows,
+} from "@tcs/shared";
+import readXlsxFile from "read-excel-file/node";
+
+function rowsFromMatrix(matrix: unknown[][]): SheetRows {
+  return matrix.map((row) =>
+    row.map((cell) => (cell === null || cell === undefined ? "" : String(cell))),
+  );
+}
+
+export async function parseRecordsFile(args: {
+  fileName: string;
+  buffer: Buffer;
+  csvSheetGender?: "M" | "W";
+}): Promise<RecordsParseResult> {
+  const lower = args.fileName.toLowerCase();
+  if (lower.endsWith(".csv")) {
+    if (!args.csvSheetGender) {
+      return {
+        valid: false,
+        records: [],
+        recordCategories: [],
+        errors: [
+          {
+            sheet: args.fileName,
+            row: 0,
+            column: "sheetGender",
+            message: "CSV import requires sheetGender (M or W)",
+          },
+        ],
+      };
+    }
+    const target = V1_RECORDS_IMPORT_TARGETS.find((t) => t.gender === args.csvSheetGender);
+    if (!target) {
+      return {
+        valid: false,
+        records: [],
+        recordCategories: [],
+        errors: [
+          {
+            sheet: args.fileName,
+            row: 0,
+            column: "sheetGender",
+            message: "Invalid sheetGender",
+          },
+        ],
+      };
+    }
+    const csvText = args.buffer.toString("utf8");
+    return parseRecordsCsvSheet({
+      sheetName: target.sheetName,
+      csvText,
+      blockTitle: target.blockTitle,
+      gender: target.gender,
+    });
+  }
+
+  if (!lower.endsWith(".xlsx")) {
+    return {
+      valid: false,
+      records: [],
+      recordCategories: [],
+      errors: [
+        {
+          sheet: args.fileName,
+          row: 0,
+          column: "fileName",
+          message: "Only .xlsx and .csv files are supported",
+        },
+      ],
+    };
+  }
+
+  const parts: RecordsParseResult[] = [];
+  for (const target of V1_RECORDS_IMPORT_TARGETS) {
+    let matrix: unknown[][];
+    try {
+      matrix = (await readXlsxFile(args.buffer, { sheet: target.sheetName })) as unknown[][];
+    } catch {
+      parts.push({
+        valid: false,
+        records: [],
+        recordCategories: [],
+        errors: [
+          {
+            sheet: target.sheetName,
+            row: 0,
+            column: "sheet",
+            message: `Sheet not found: ${target.sheetName}`,
+          },
+        ],
+      });
+      continue;
+    }
+    parts.push(
+      parse1500mBlockFromRows({
+        sheetName: target.sheetName,
+        rows: rowsFromMatrix(matrix),
+        blockTitle: target.blockTitle,
+        gender: target.gender,
+      }),
+    );
+  }
+  return mergeRecordsParseResults(parts);
+}

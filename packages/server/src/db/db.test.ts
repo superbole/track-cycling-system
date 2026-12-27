@@ -45,7 +45,14 @@ const V01_TABLES = [
   "AuditLog",
 ] as const;
 
-const V02_TABLES = ["Category", "Rider", "Entry", "Race"] as const;
+const V02_TABLES = [
+  "Category",
+  "Rider",
+  "Entry",
+  "Race",
+  "Record",
+  "MeetingCategoryRecordMapping",
+] as const;
 
 const tempDirs: string[] = [];
 
@@ -199,6 +206,8 @@ describe("migrations", () => {
         "004_idempotency_created_at.sql",
         "005_v02_entries.sql",
         "006_v02_races.sql",
+        "007_v02_records.sql",
+        "008_meeting_records_locked.sql",
       ]);
       expect(migrateResult.backedUp).toBe(false);
 

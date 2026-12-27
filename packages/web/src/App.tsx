@@ -10,6 +10,7 @@ import { EntriesImportPage } from "./pages/EntriesImportPage";
 import { EntriesPage } from "./pages/EntriesPage";
 import { OfficialLoginPage } from "./pages/OfficialLoginPage";
 import { ProgrammePage } from "./pages/ProgrammePage";
+import { tryRecordsRoute } from "./recordsAppRoutes";
 
 type ConnectionState =
   { kind: "loading" } | { kind: "ok"; health: HealthResponse } | { kind: "error"; message: string };
@@ -118,6 +119,8 @@ function HomePage() {
               <>
                 {" · "}
                 <a href={`/meetings/${session.meetingId}/entries/import`}>Import CSV</a>
+                {" · "}
+                <a href={`/meetings/${session.meetingId}/records`}>Records</a>
               </>
             ) : null}
           </p>
@@ -151,6 +154,10 @@ function matchProgrammeMeetingId(pathname: string): string | null {
 
 export function App() {
   const pathname = currentPathname();
+  const recordsPage = tryRecordsRoute(pathname);
+  if (recordsPage) {
+    return recordsPage;
+  }
   const importMeetingId = matchEntriesImportMeetingId(pathname);
   if (importMeetingId) {
     return <EntriesImportPage meetingId={importMeetingId} />;

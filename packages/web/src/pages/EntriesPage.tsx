@@ -295,6 +295,8 @@ export function EntriesPage({ meetingId }: EntriesPageProps) {
             <>
               {" · "}
               <a href={`/meetings/${meetingId}/entries/import`}>Import CSV</a>
+              {" · "}
+              <a href={`/meetings/${meetingId}/records`}>Records</a>
             </>
           ) : null}
         </p>

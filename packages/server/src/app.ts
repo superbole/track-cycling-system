@@ -15,6 +15,7 @@ import {
 } from "./auth/index.js";
 import type { SqliteDatabase } from "./db/open.js";
 import { registerEntryRoutes } from "./entries/index.js";
+import { registerRecordRoutes } from "./records/index.js";
 import { registerMeetingRoutes } from "./meetings/index.js";
 import { registerRaceRoutes } from "./races/index.js";
 import { logMissingAuthConfiguration } from "./app-auth-warnings.js";
@@ -147,6 +148,11 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     });
 
     await registerRaceRoutes(app, {
+      getDb: () => db,
+      resolveAuth,
+    });
+
+    await registerRecordRoutes(app, {
       getDb: () => db,
       resolveAuth,
     });

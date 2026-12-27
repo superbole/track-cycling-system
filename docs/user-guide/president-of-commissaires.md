@@ -39,7 +39,7 @@ Not allowed:
 - [ ] Sign off provisional → official.
 - [ ] Reopen official → corrected when a fix is needed; sign off again after correction.
 - [ ] Override add/scratch after start list close; adjust category when required.
-- [ ] Lock records after review at setup.
+- [ ] Lock records after review at setup: open **Records** for the meeting, check imported 1500 m times and that Race Secretary category mapping is correct, then tap **Lock all records (PC)**. Locking freezes both the record times and category mapping for the meeting; they cannot be edited on site, by import, or by mapping saves.
 - [ ] Re-issue QR tokens for no-shows.
 
 _TODO: fill when PC review / sign-off / reopen screens land._
