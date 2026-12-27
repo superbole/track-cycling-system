@@ -128,7 +128,11 @@ function distanceFieldsChanged(
   );
 }
 
-function assertDistancesEditable(meeting: MeetingRow, row: RaceRow, changingDistance: boolean): void {
+function assertDistancesEditable(
+  meeting: MeetingRow,
+  row: RaceRow,
+  changingDistance: boolean,
+): void {
   if (!changingDistance) {
     return;
   }
@@ -205,7 +209,11 @@ export function createRace(
     );
   } catch (error) {
     if (isSqliteUniqueConstraint(error)) {
-      throw new RaceWriteError("event_no_taken", 409, "Event number is already used in this meeting");
+      throw new RaceWriteError(
+        "event_no_taken",
+        409,
+        "Event number is already used in this meeting",
+      );
     }
     throw error;
   }

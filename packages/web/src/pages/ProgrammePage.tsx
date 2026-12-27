@@ -407,7 +407,9 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
           <a href="/">Home</a>
         </p>
         {page.meeting.publishedAt ? (
-          <p className="status__body">Published {page.meeting.publishedAt}. Distances are locked.</p>
+          <p className="status__body">
+            Published {page.meeting.publishedAt}. Distances are locked.
+          </p>
         ) : (
           <p className="status__body">Draft programme — publish to lock distances.</p>
         )}
@@ -427,7 +429,12 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
             </button>
           ) : null}
           {canPublish ? (
-            <button type="button" className="button button--secondary" onClick={() => void handlePublish()} disabled={pending}>
+            <button
+              type="button"
+              className="button button--secondary"
+              onClick={() => void handlePublish()}
+              disabled={pending}
+            >
               Publish programme
             </button>
           ) : null}
@@ -437,68 +444,76 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
           <p className="status__body">No races yet.</p>
         ) : (
           <div className="entries-table-wrap">
-          <table className="entries-table">
-            <thead>
-              <tr>
-                <th>Event</th>
-                <th>Group</th>
-                <th>Discipline</th>
-                <th>Distance</th>
-                <th>Status</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {page.races.map((race) => (
-                <tr key={race.id}>
-                  <td>{race.eventNo}</td>
-                  <td>
-                    {race.raceGroup}
-                    <br />
-                    <small>
-                      {race.categories.map((id) => categoryLabel(page.categories, id)).join(", ")}
-                    </small>
-                  </td>
-                  <td>{race.discipline}</td>
-                  <td>{formatDistance(race)}</td>
-                  <td>
-                    <select
-                      className="input programme-status-select"
-                      value={race.status}
-                      disabled={!canStatus || pending}
-                      onChange={(event) => {
-                        const next = event.target.value;
-                        if (
-                          (RACE_STATUS_API_SETTABLE as readonly string[]).includes(next) &&
-                          next !== race.status
-                        ) {
-                          void handleStatusChange(
-                            race,
-                            next as (typeof RACE_STATUS_API_SETTABLE)[number],
-                          );
-                        }
-                      }}
-                      aria-label={`Status for event ${race.eventNo}`}
-                    >
-                      {RACE_STATUSES.map((status) => (
-                        <option key={status} value={status} disabled={status === "official" || status === "corrected"}>
-                          {status}
-                        </option>
-                      ))}
-                    </select>
-                    {race.cancelReason ? <small>{race.cancelReason}</small> : null}
-                  </td>
-                  <td>
-                    {canEdit ? (
-                      <button type="button" className="button button--ghost" onClick={() => openEdit(race)}>
-                        Edit
-                      </button>
-                    ) : null}
-                  </td>
+            <table className="entries-table">
+              <thead>
+                <tr>
+                  <th>Event</th>
+                  <th>Group</th>
+                  <th>Discipline</th>
+                  <th>Distance</th>
+                  <th>Status</th>
+                  <th />
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {page.races.map((race) => (
+                  <tr key={race.id}>
+                    <td>{race.eventNo}</td>
+                    <td>
+                      {race.raceGroup}
+                      <br />
+                      <small>
+                        {race.categories.map((id) => categoryLabel(page.categories, id)).join(", ")}
+                      </small>
+                    </td>
+                    <td>{race.discipline}</td>
+                    <td>{formatDistance(race)}</td>
+                    <td>
+                      <select
+                        className="input programme-status-select"
+                        value={race.status}
+                        disabled={!canStatus || pending}
+                        onChange={(event) => {
+                          const next = event.target.value;
+                          if (
+                            (RACE_STATUS_API_SETTABLE as readonly string[]).includes(next) &&
+                            next !== race.status
+                          ) {
+                            void handleStatusChange(
+                              race,
+                              next as (typeof RACE_STATUS_API_SETTABLE)[number],
+                            );
+                          }
+                        }}
+                        aria-label={`Status for event ${race.eventNo}`}
+                      >
+                        {RACE_STATUSES.map((status) => (
+                          <option
+                            key={status}
+                            value={status}
+                            disabled={status === "official" || status === "corrected"}
+                          >
+                            {status}
+                          </option>
+                        ))}
+                      </select>
+                      {race.cancelReason ? <small>{race.cancelReason}</small> : null}
+                    </td>
+                    <td>
+                      {canEdit ? (
+                        <button
+                          type="button"
+                          className="button button--ghost"
+                          onClick={() => openEdit(race)}
+                        >
+                          Edit
+                        </button>
+                      ) : null}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         )}
       </section>
@@ -614,7 +629,12 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
             </label>
           ) : null}
           <div className="entries-toolbar">
-            <button type="button" className="button" disabled={pending} onClick={() => void saveRace()}>
+            <button
+              type="button"
+              className="button"
+              disabled={pending}
+              onClick={() => void saveRace()}
+            >
               Save race
             </button>
             <button
@@ -641,7 +661,12 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
             />
           </label>
           <div className="entries-toolbar">
-            <button type="button" className="button" disabled={pending} onClick={() => void confirmCancel()}>
+            <button
+              type="button"
+              className="button"
+              disabled={pending}
+              onClick={() => void confirmCancel()}
+            >
               Confirm cancel
             </button>
             <button

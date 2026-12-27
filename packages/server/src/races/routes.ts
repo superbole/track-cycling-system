@@ -36,7 +36,9 @@ export type RegisterRaceRoutesOptions = {
   resolveAuth: ResolveAuth;
 };
 
-function statusPermissionFor(target: string): "move_race_scheduled_start_list" | "move_race_to_racing_or_provisional" | "cancel_race" {
+function statusPermissionFor(
+  target: string,
+): "move_race_scheduled_start_list" | "move_race_to_racing_or_provisional" | "cancel_race" {
   if (target === "cancelled") {
     return "cancel_race";
   }

@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  CreateRaceInputSchema,
-  RaceResponseSchema,
-  UpdateRaceStatusInputSchema,
-} from "./races.js";
+import { CreateRaceInputSchema, RaceResponseSchema, UpdateRaceStatusInputSchema } from "./races.js";
 
 describe("race contracts", () => {
   it("parses a race response", () => {
@@ -32,9 +28,7 @@ describe("race contracts", () => {
   });
 
   it("requires cancelReason for cancelled status", () => {
-    expect(
-      UpdateRaceStatusInputSchema.safeParse({ status: "cancelled" }).success,
-    ).toBe(false);
+    expect(UpdateRaceStatusInputSchema.safeParse({ status: "cancelled" }).success).toBe(false);
     expect(
       UpdateRaceStatusInputSchema.safeParse({
         status: "cancelled",
