@@ -51,9 +51,9 @@ const EXPECTED_GRANTS: Record<Role, readonly PermissionAction[]> = {
     "record_lap_gain_loss",
     "sign_off_results",
     "sign_off_record_flags",
-    "set_dns",
     "set_dnf_dsq_wbc",
     "set_rel",
+    "set_dns",
     "move_race_to_racing_or_provisional",
   ],
   pc: [
