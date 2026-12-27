@@ -1,0 +1,310 @@
+import {
+  isNationalIdLike,
+  type CategoryGender,
+  type CategoryResponse,
+  type CreateEntryInput,
+  type EntryDiscipline,
+  type EntryOfficialResponse,
+} from "@tcs/shared";
+
+const ENTRY_DISCIPLINES: EntryDiscipline[] = ["points", "scratch", "1500m"];
+import { useMemo, useState, type FormEvent } from "react";
+
+export type EntryFormValues = {
+  raceNumber: string;
+  firstName: string;
+  lastName: string;
+  gender: CategoryGender;
+  categoryId: string;
+  provinceOrClub: string;
+  csaId: string;
+  events: EntryDiscipline[];
+};
+
+type SubmitPayload =
+  | { mode: "create"; body: CreateEntryInput }
+  | {
+      mode: "edit";
+      entryId: string;
+      body: CreateEntryInput;
+      version: number;
+      riderVersion: number;
+    };
+
+export type EntryRiderFormProps = {
+  mode: "create" | "edit";
+  categories: CategoryResponse[];
+  initial?: EntryOfficialResponse | undefined;
+  canEditCategory: boolean;
+  showCsaIdField: boolean;
+  pending: boolean;
+  formError: string | null;
+  onSubmit: (payload: SubmitPayload) => void;
+  onCancel: () => void;
+};
+
+function valuesFromEntry(entry?: EntryOfficialResponse): EntryFormValues {
+  return {
+    raceNumber: entry?.raceNumber ?? "",
+    firstName: entry?.firstName ?? "",
+    lastName: entry?.lastName ?? "",
+    gender: entry?.gender ?? "M",
+    categoryId: entry?.categoryId ?? "elite-men",
+    provinceOrClub: entry?.provinceOrClub ?? "",
+    csaId: entry && "csaId" in entry ? (entry.csaId ?? "") : "",
+    events: entry?.events ?? ["points"],
+  };
+}
+
+function rejectNationalIdFields(values: EntryFormValues): string | null {
+  const textFields: Array<[string, string]> = [
+    ["Race number", values.raceNumber],
+    ["First name", values.firstName],
+    ["Last name", values.lastName],
+    ["Province or club", values.provinceOrClub],
+    ["CSA ID", values.csaId],
+  ];
+  for (const [label, value] of textFields) {
+    if (value.trim() && isNationalIdLike(value)) {
+      return `${label} cannot be a 13-digit national ID number`;
+    }
+  }
+  return null;
+}
+
+function toCreateBody(values: EntryFormValues): CreateEntryInput {
+  return {
+    raceNumber: values.raceNumber.trim(),
+    firstName: values.firstName.trim(),
+    lastName: values.lastName.trim(),
+    gender: values.gender,
+    categoryId: values.categoryId,
+    provinceOrClub: values.provinceOrClub.trim() || undefined,
+    csaId: values.csaId.trim() ? values.csaId.trim() : null,
+    events: values.events,
+  };
+}
+
+export function EntryRiderForm({
+  mode,
+  categories,
+  initial,
+  canEditCategory,
+  showCsaIdField,
+  pending,
+  formError,
+  onSubmit,
+  onCancel,
+}: EntryRiderFormProps) {
+  const [values, setValues] = useState<EntryFormValues>(() => valuesFromEntry(initial));
+  const [localError, setLocalError] = useState<string | null>(null);
+
+  const filteredCategories = useMemo(
+    () => categories.filter((category) => category.gender === values.gender),
+    [categories, values.gender],
+  );
+
+  const toggleEvent = (discipline: EntryDiscipline) => {
+    setValues((prev) => {
+      const has = prev.events.includes(discipline);
+      const events = has
+        ? prev.events.filter((event) => event !== discipline)
+        : [...prev.events, discipline];
+      return { ...prev, events: events.length > 0 ? events : prev.events };
+    });
+  };
+
+  const onFormSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    setLocalError(null);
+    const nationalIdError = rejectNationalIdFields(values);
+    if (nationalIdError) {
+      setLocalError(nationalIdError);
+      return;
+    }
+    if (values.events.length === 0) {
+      setLocalError("Select at least one event");
+      return;
+    }
+    const body = toCreateBody(values);
+    if (mode === "create") {
+      onSubmit({ mode: "create", body });
+      return;
+    }
+    if (!initial) {
+      setLocalError("Missing entry to edit");
+      return;
+    }
+    onSubmit({
+      mode: "edit",
+      entryId: initial.id,
+      body,
+      version: initial.version,
+      riderVersion: initial.riderVersion,
+    });
+  };
+
+  const displayError = formError ?? localError;
+
+  return (
+    <form
+      className="form entry-form"
+      data-testid="entry-rider-form"
+      onSubmit={(event) => onFormSubmit(event)}
+    >
+      <h3 className="status__heading">{mode === "create" ? "Add day entry" : "Edit rider"}</h3>
+
+      {displayError ? (
+        <p className="status__body status__body--error" data-testid="entry-form-error">
+          {displayError}
+        </p>
+      ) : null}
+
+      <label className="form__label" htmlFor="entry-race-number">
+        Race number
+      </label>
+      <input
+        id="entry-race-number"
+        className="form__input"
+        inputMode="numeric"
+        pattern="\d{1,4}"
+        required
+        disabled={pending}
+        value={values.raceNumber}
+        onChange={(event) => setValues({ ...values, raceNumber: event.target.value })}
+      />
+
+      <div className="form__row">
+        <div>
+          <label className="form__label" htmlFor="entry-first-name">
+            First name
+          </label>
+          <input
+            id="entry-first-name"
+            className="form__input"
+            required
+            maxLength={100}
+            disabled={pending}
+            value={values.firstName}
+            onChange={(event) => setValues({ ...values, firstName: event.target.value })}
+          />
+        </div>
+        <div>
+          <label className="form__label" htmlFor="entry-last-name">
+            Last name
+          </label>
+          <input
+            id="entry-last-name"
+            className="form__input"
+            required
+            maxLength={100}
+            disabled={pending}
+            value={values.lastName}
+            onChange={(event) => setValues({ ...values, lastName: event.target.value })}
+          />
+        </div>
+      </div>
+
+      <label className="form__label" htmlFor="entry-gender">
+        Gender
+      </label>
+      <select
+        id="entry-gender"
+        className="form__input"
+        disabled={pending}
+        value={values.gender}
+        onChange={(event) => {
+          const gender = event.target.value as CategoryGender;
+          const nextCategory =
+            categories.find((category) => category.gender === gender)?.id ?? values.categoryId;
+          setValues({ ...values, gender, categoryId: nextCategory });
+        }}
+      >
+        <option value="M">Men</option>
+        <option value="W">Women</option>
+        <option value="X">Open / mixed</option>
+      </select>
+
+      <label className="form__label" htmlFor="entry-category">
+        Category
+      </label>
+      <select
+        id="entry-category"
+        className="form__input"
+        required
+        disabled={pending || !canEditCategory}
+        value={values.categoryId}
+        onChange={(event) => setValues({ ...values, categoryId: event.target.value })}
+      >
+        {filteredCategories.map((category) => (
+          <option key={category.id} value={category.id}>
+            {category.name}
+          </option>
+        ))}
+      </select>
+      {!canEditCategory ? (
+        <p className="form__hint" data-testid="entry-category-locked">
+          Category cannot be changed after racing starts unless you are the PC.
+        </p>
+      ) : null}
+
+      <label className="form__label" htmlFor="entry-province">
+        Province or club
+      </label>
+      <input
+        id="entry-province"
+        className="form__input"
+        maxLength={200}
+        disabled={pending}
+        value={values.provinceOrClub}
+        onChange={(event) => setValues({ ...values, provinceOrClub: event.target.value })}
+      />
+
+      {showCsaIdField ? (
+        <>
+          <label className="form__label" htmlFor="entry-csa-id">
+            CSA ID (optional, officials only)
+          </label>
+          <input
+            id="entry-csa-id"
+            className="form__input"
+            maxLength={64}
+            disabled={pending}
+            value={values.csaId}
+            onChange={(event) => setValues({ ...values, csaId: event.target.value })}
+            autoComplete="off"
+          />
+        </>
+      ) : null}
+
+      <fieldset className="form__fieldset">
+        <legend className="form__label">Events</legend>
+        {ENTRY_DISCIPLINES.map((discipline) => (
+          <label key={discipline} className="form__check">
+            <input
+              type="checkbox"
+              disabled={pending}
+              checked={values.events.includes(discipline)}
+              onChange={() => toggleEvent(discipline)}
+            />
+            {discipline === "1500m" ? "1500 m" : discipline === "points" ? "Points Race" : "Scratch"}
+          </label>
+        ))}
+      </fieldset>
+
+      <div className="form__actions">
+        <button className="button" type="submit" disabled={pending}>
+          {pending ? "Saving…" : mode === "create" ? "Add entry" : "Save changes"}
+        </button>
+        <button
+          className="button button--secondary"
+          type="button"
+          disabled={pending}
+          onClick={onCancel}
+        >
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}
