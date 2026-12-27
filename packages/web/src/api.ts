@@ -4,6 +4,8 @@ import {
   AuthMeResponseSchema,
   CategoriesListResponseSchema,
   CreateEntryInputSchema,
+  EntriesImportDryRunResponseSchema,
+  EntriesImportResponseSchema,
   EntriesListResponseSchema,
   EntryOfficialResponseSchema,
   HealthResponseSchema,
@@ -21,6 +23,8 @@ import {
   type CreateEntryInput,
   type CreateMeetingInput,
   type CreateMeetingOfficialBody,
+  type EntriesImportDryRunResponse,
+  type EntriesImportResponse,
   type EntriesListResponse,
   type EntryOfficialResponse,
   type HealthResponse,
@@ -222,6 +226,44 @@ export async function updateEntry(
       },
     },
     (data) => EntryOfficialResponseSchema.parse(data),
+  );
+}
+
+export async function downloadSampleEntriesCsv(): Promise<Blob> {
+  const response = await fetch("/api/v1/entries/sample.csv", {
+    method: "GET",
+    credentials: "same-origin",
+  });
+  if (!response.ok) {
+    throw await parseError(response);
+  }
+  return response.blob();
+}
+
+export async function dryRunEntriesImport(
+  meetingId: string,
+  csv: string,
+): Promise<EntriesImportDryRunResponse> {
+  return requestJson(
+    `/api/v1/meetings/${meetingId}/entries/import?dry_run=true`,
+    { method: "POST", body: JSON.stringify({ csv }) },
+    (data) => EntriesImportDryRunResponseSchema.parse(data),
+  );
+}
+
+export async function commitEntriesImport(
+  meetingId: string,
+  csv: string,
+  idempotencyKey: string,
+): Promise<EntriesImportResponse> {
+  return requestJson(
+    `/api/v1/meetings/${meetingId}/entries/import`,
+    {
+      method: "POST",
+      body: JSON.stringify({ csv }),
+      headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey },
+    },
+    (data) => EntriesImportResponseSchema.parse(data),
   );
 }
 

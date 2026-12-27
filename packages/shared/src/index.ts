@@ -21,6 +21,11 @@ export {
   CsaIdSchema,
   DemoSwitchRoleRequestSchema,
   DisciplineSchema,
+  EntriesCsvRowErrorSchema,
+  EntriesImportBodySchema,
+  EntriesImportCommitResponseSchema,
+  EntriesImportDryRunResponseSchema,
+  EntriesImportResponseSchema,
   EntriesListResponseSchema,
   EntryOfficialResponseSchema,
   EntryPublicResponseSchema,
@@ -75,6 +80,11 @@ export {
   type CreateMeetingOfficialBody,
   type CreateOfficialInput,
   type DemoSwitchRoleRequest,
+  type EntriesCsvRowError,
+  type EntriesImportBody,
+  type EntriesImportCommitResponse,
+  type EntriesImportDryRunResponse,
+  type EntriesImportResponse,
   type EntriesListResponse,
   type EntryDiscipline,
   type EntryOfficialResponse,
@@ -100,6 +110,12 @@ export {
   type UpdateRiderInput,
   type VersionConflictResponse,
 } from "./contracts/index.js";
+export {
+  ENTRIES_CSV_HEADER,
+  parseEntriesCsv,
+  type EntriesCsvParseResult,
+  type ParseEntriesCsvOptions,
+} from "./entries-csv/index.js";
 export {
   OFFICIAL_ROLES,
   SYSTEM_ADMIN_ROLE,

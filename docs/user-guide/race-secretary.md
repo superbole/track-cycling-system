@@ -53,8 +53,6 @@ _TODO: screenshots and step-by-step UI once meeting/programme screens land._
 - Race numbers are unique within a meeting.
 - Optional CSA ID is stored for official use and is never shown on the live screen. National ID numbers are never stored.
 - API: `GET/POST /api/v1/meetings/{id}/entries`, `PATCH /api/v1/meetings/{id}/entries/{entryId}`, and rider read/edit under `/riders`. Writes need Race Secretary (or PC) permission, meeting scope, `Idempotency-Key`, and a version on edits.
-- [ ] Download the sample CSV (`docs/sample-entries.csv`) and prepare the entries file (synthetic data in demos).
-- [ ] Import with dry-run; fix row errors; commit.
 - [x] **Add or edit day entries** in the app at `/meetings/{meetingId}/entries` after QR sign-in (Race Secretary or PC).
 
 #### Add / edit rider form (V0.2)
@@ -72,7 +70,13 @@ _TODO: screenshots and step-by-step UI once meeting/programme screens land._
 - The app shows a **Conflict on save** banner. Tap **Reload entry from server**, review the server copy beside your draft, adjust if needed, and save again. Do not discard your draft until you have compared the two.
 - If the save is not confirmed, the form stays open with your draft marked as unsaved until you retry or cancel (SPEC.md 6.4).
 
-_CSV import screen: separate issue; use the API or sample file until that UI lands._
+#### Import entries CSV
+
+- V1 import **adds new riders only**. A race number already in the meeting is rejected (dry run and commit). Merge-on-reimport is deferred to issue #146; correct existing rows on the **Entries** form instead.
+- Download the sample CSV from **Import CSV** on the home screen or Entries page (`/meetings/{meetingId}/entries/import`), or `GET /api/v1/entries/sample.csv` (same file as `docs/sample-entries.csv`). Use synthetic data only in demos.
+- Prepare your file with the exact header row from SPEC.md 7.1.
+- Choose the file, run **Dry run**, fix every listed row/column error, then **Import entries** to commit (writes are idempotent and audited).
+- API: `POST /api/v1/meetings/{id}/entries/import?dry_run=true` then `POST .../import` with `Idempotency-Key` and `{ "csv": "..." }` body. Race Secretary, Race Director and PC override may import.
 
 ### Start lists
 

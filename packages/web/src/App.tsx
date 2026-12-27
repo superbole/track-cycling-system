@@ -1,10 +1,12 @@
 import type { AuthMeResponse, HealthResponse } from "@tcs/shared";
+import { canPerform } from "@tcs/shared";
 import { useEffect, useState } from "react";
 import { fetchAuthMe, fetchHealth, isApiError } from "./api";
 import { AdminHomePage } from "./pages/AdminHomePage";
 import { AdminLoginPage } from "./pages/AdminLoginPage";
 import { AdminSetupPage } from "./pages/AdminSetupPage";
 import { AuditLogPage } from "./pages/AuditLogPage";
+import { EntriesImportPage } from "./pages/EntriesImportPage";
 import { EntriesPage } from "./pages/EntriesPage";
 import { OfficialLoginPage } from "./pages/OfficialLoginPage";
 
@@ -54,6 +56,9 @@ function HomePage() {
       window.clearInterval(timer);
     };
   }, []);
+
+  const showImportLink =
+    session?.kind === "official" && canPerform(session.roles, "import_entries_or_records");
 
   return (
     <div className="shell">
@@ -106,6 +111,12 @@ function HomePage() {
           </p>
           <p className="shell__nav">
             <a href={`/meetings/${session.meetingId}/entries`}>Entries</a>
+            {showImportLink ? (
+              <>
+                {" · "}
+                <a href={`/meetings/${session.meetingId}/entries/import`}>Import CSV</a>
+              </>
+            ) : null}
           </p>
         </section>
       ) : null}
@@ -120,6 +131,11 @@ function currentPathname(): string {
   return window.location.pathname;
 }
 
+function matchEntriesImportMeetingId(pathname: string): string | null {
+  const match = pathname.match(/^\/meetings\/([^/]+)\/entries\/import\/?$/);
+  return match?.[1] ?? null;
+}
+
 function matchEntriesMeetingId(pathname: string): string | null {
   const match = pathname.match(/^\/meetings\/([^/]+)\/entries\/?$/);
   return match?.[1] ?? null;
@@ -127,6 +143,10 @@ function matchEntriesMeetingId(pathname: string): string | null {
 
 export function App() {
   const pathname = currentPathname();
+  const importMeetingId = matchEntriesImportMeetingId(pathname);
+  if (importMeetingId) {
+    return <EntriesImportPage meetingId={importMeetingId} />;
+  }
   const entriesMeetingId = matchEntriesMeetingId(pathname);
   if (entriesMeetingId) {
     return <EntriesPage meetingId={entriesMeetingId} />;

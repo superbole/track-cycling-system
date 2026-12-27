@@ -16,6 +16,7 @@ import { buildEntryUpdatePatch, entryWriteFingerprint } from "../lib/entryWriteP
 import {
   canAddOrEditEntries,
   canChangeEntryCategory,
+  canImportEntriesCsv,
   canViewCsaId,
   effectiveOfficialRoles,
 } from "../lib/entryPermissions";
@@ -145,6 +146,7 @@ export function EntriesPage({ meetingId }: EntriesPageProps) {
     return {
       roles,
       canWrite: canAddOrEditEntries(roles),
+      canImport: canImportEntriesCsv(roles),
       canEditCategory: canChangeEntryCategory(roles, false),
       showCsaId: canViewCsaId(roles),
     };
@@ -287,6 +289,12 @@ export function EntriesPage({ meetingId }: EntriesPageProps) {
         </p>
         <p className="shell__nav">
           <a href="/">Home</a>
+          {page.kind === "ok" && permissions?.canImport ? (
+            <>
+              {" · "}
+              <a href={`/meetings/${meetingId}/entries/import`}>Import CSV</a>
+            </>
+          ) : null}
         </p>
       </header>
 

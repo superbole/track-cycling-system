@@ -1,6 +1,9 @@
+import { readFileSync } from "node:fs";
 import {
   CategoriesListResponseSchema,
   CreateEntryInputSchema,
+  EntriesImportBodySchema,
+  EntriesImportDryRunResponseSchema,
   EntriesListResponseSchema,
   EntryOfficialResponseSchema,
   EntryPublicResponseSchema,
@@ -42,6 +45,8 @@ import {
   toEntryResponse,
   toRiderResponse,
 } from "./store.js";
+import { commitParsedEntriesImport, parseMeetingEntriesCsv } from "./import.js";
+import { resolveSampleEntriesCsvPath } from "./sample-path.js";
 
 export type RegisterEntryRoutesOptions = {
   getDb: () => SqliteDatabase;
@@ -73,6 +78,11 @@ function parseIdempotencyKey(
   return rawKey;
 }
 
+function isDryRunQuery(request: FastifyRequest): boolean {
+  const raw = (request.query as { dry_run?: string | boolean } | undefined)?.dry_run;
+  return raw === true || raw === "true" || raw === "1";
+}
+
 function sendWriteError(reply: FastifyReply, error: unknown): FastifyReply | undefined {
   if (error instanceof EntryWriteError) {
     return sendApiError(reply, error.status, error.code, error.message);
@@ -99,6 +109,111 @@ export async function registerEntryRoutes(
     delete request.auth;
     void sendApiError(reply, 401, "unauthorized", "Authentication required");
   };
+
+  app.get(
+    "/api/v1/entries/sample.csv",
+    {
+      preHandler: [attachAuth, guards.requirePermission("import_entries_or_records")],
+    },
+    async (_request, reply) => {
+      const filePath = resolveSampleEntriesCsvPath();
+      let body: string;
+      try {
+        body = readFileSync(filePath, "utf8");
+      } catch {
+        return sendApiError(
+          reply,
+          500,
+          "sample_unavailable",
+          "Sample entries CSV is not available",
+        );
+      }
+      return reply
+        .header("Content-Type", "text/csv; charset=utf-8")
+        .header("Content-Disposition", 'attachment; filename="sample-entries.csv"')
+        .send(body);
+    },
+  );
+
+  app.post(
+    "/api/v1/meetings/:meetingId/entries/import",
+    {
+      preHandler: [
+        attachAuth,
+        guards.requirePermission("import_entries_or_records"),
+        guards.requireMeetingScope,
+      ],
+    },
+    async (request, reply) => {
+      const auth = request.auth!;
+      const params = validateRequest(MeetingIdParamsSchema, request.params, reply, "params");
+      if (!params.ok) {
+        return params.response;
+      }
+      const parsedBody = validateRequest(EntriesImportBodySchema, request.body ?? {}, reply);
+      if (!parsedBody.ok) {
+        return parsedBody.response;
+      }
+
+      const db = options.getDb();
+      const meeting = getMeetingById(db, params.data.meetingId);
+      if (!meeting) {
+        return sendApiError(reply, 404, "not_found", "Meeting not found");
+      }
+
+      const dryRun = isDryRunQuery(request);
+
+      if (dryRun) {
+        const validation = parseMeetingEntriesCsv(db, meeting, parsedBody.data.csv);
+        return EntriesImportDryRunResponseSchema.parse({
+          dryRun: true,
+          valid: validation.valid,
+          rowCount: validation.rowCount,
+          errors: validation.errors,
+        });
+      }
+
+      const rawKey = parseIdempotencyKey(request, reply);
+      if (rawKey === null) {
+        return reply;
+      }
+
+      const importPath = `/api/v1/meetings/${meeting.id}/entries/import`;
+
+      try {
+        const outcome = executeIdempotentWrite({
+          db,
+          sessionId: auth.sessionId,
+          idempotencyKey: rawKey,
+          method: "POST",
+          path: importPath,
+          body: request.body ?? {},
+          apply: () =>
+            commitParsedEntriesImport(
+              db,
+              { id: meeting.id, level: meeting.level },
+              parsedBody.data.csv,
+            ),
+          buildAudit: (after) => ({
+            meetingId: meeting.id,
+            actor: auditActorFromOfficialRequest(request, "import_entries_or_records"),
+            action: "entries.import",
+            entity: "meeting",
+            entityId: meeting.id,
+            after: { importedCount: after.importedCount },
+          }),
+          successStatus: 200,
+        });
+        return sendSafeWriteOutcome(reply, outcome);
+      } catch (error) {
+        const sent = sendWriteError(reply, error);
+        if (sent) {
+          return sent;
+        }
+        throw error;
+      }
+    },
+  );
 
   app.get(
     "/api/v1/categories",
