@@ -434,6 +434,79 @@ describe("start lists (issue #14)", () => {
     }
   });
 
+  it("denies start-list PUT while the race is racing", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const dates = meetingDatesFromNow();
+      const meeting = createMeeting(db, {
+        name: "Racing Meeting",
+        ...dates,
+        venue: "Synthetic Velodrome",
+        trackLengthM: 250,
+        level: "national",
+      });
+      const rsCookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["race_secretary"],
+        "Synthetic Secretary",
+      );
+      const race = await createRace(app, meeting.id, rsCookie);
+      const entry = await createEntry(app, meeting.id, rsCookie, "401");
+      const put = await app.inject({
+        method: "PUT",
+        url: `/api/v1/races/${race.id}/start-list`,
+        headers: {
+          cookie: rsCookie,
+          [IDEMPOTENCY_KEY_HEADER]: "racing-setup",
+          [IF_MATCH_HEADER]: String(race.version),
+        },
+        payload: {
+          entries: [{ entryId: entry.id, startPosition: 1 }],
+          version: race.version,
+        },
+      });
+      expect(put.statusCode).toBe(200);
+      const now = utcNowIso();
+      db.prepare(`UPDATE Race SET status = 'racing', updated_at = ? WHERE id = ?`).run(
+        now,
+        race.id,
+      );
+      const raceRow = RaceResponseSchema.parse(
+        (
+          await app.inject({
+            method: "GET",
+            url: `/api/v1/races/${race.id}`,
+            headers: { cookie: rsCookie },
+          })
+        ).json(),
+      );
+      const denied = await app.inject({
+        method: "PUT",
+        url: `/api/v1/races/${race.id}/start-list`,
+        headers: {
+          cookie: rsCookie,
+          [IDEMPOTENCY_KEY_HEADER]: "racing-put",
+          [IF_MATCH_HEADER]: String(raceRow.version),
+        },
+        payload: {
+          entries: [{ entryId: entry.id, startPosition: 2 }],
+          version: raceRow.version,
+        },
+      });
+      expect(denied.statusCode).toBe(409);
+      expect(ApiErrorResponseSchema.parse(denied.json()).error.code).toBe(
+        "start_list_race_underway",
+      );
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
   it("rejects start-list writes on locked races", async () => {
     const { db, paths, sessionSecret } = await openTestDb();
     const app = await buildTestApp(db, paths, sessionSecret);

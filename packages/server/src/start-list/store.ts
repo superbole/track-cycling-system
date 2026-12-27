@@ -48,6 +48,34 @@ function assertStartListEditable(startListClosedAt: string | null, roles: readon
   throw new RaceWriteError("start_list_closed", 409, "Start list is closed");
 }
 
+function assertStartListBeforeRacing(status: RaceStatus, roles: readonly Role[]): void {
+  if (status !== "racing" && status !== "provisional") {
+    return;
+  }
+  if (roles.includes("pc")) {
+    return;
+  }
+  throw new RaceWriteError(
+    "start_list_race_underway",
+    409,
+    "Start list cannot be changed while the race is under way",
+  );
+}
+
+export function startListAuditSnapshot(rows: StartListRow[]): Array<{
+  entryId: string;
+  startPosition: number;
+  startSide: StartListRow["startSide"];
+  status: StartListRow["status"];
+}> {
+  return rows.map((row) => ({
+    entryId: row.entryId,
+    startPosition: row.startPosition,
+    startSide: row.startSide,
+    status: row.status,
+  }));
+}
+
 function entryEligibleForRace(
   entry: EntryJoinRow,
   meetingId: string,
@@ -181,22 +209,31 @@ export function applyStartListPut(
   if (!race) {
     throw new RaceWriteError("not_found", 404, "Race not found");
   }
+  if (!canPerform(roles, "manage_start_list")) {
+    throw new RaceWriteError("status_not_allowed", 403, "Not permitted to manage the start list");
+  }
   assertNotRaceLocked(race.status);
+  assertStartListBeforeRacing(race.status, roles);
   assertStartListEditable(race.startListClosedAt, roles);
 
   if (race.version !== expectedRaceVersion) {
     return null;
   }
 
-  if (!canPerform(roles, "manage_start_list")) {
-    throw new RaceWriteError("status_not_allowed", 403, "Not permitted to manage the start list");
-  }
-
   const categoryIds = new Set(toRaceResponse(race).categories);
   const merged = mergeSeedEntries(db, raceId, input);
-  const existingByEntry = new Map(
-    listStartListRows(db, raceId).map((row) => [row.entryId, row] as const),
-  );
+  const existingRows = listStartListRows(db, raceId);
+  const existingByEntry = new Map(existingRows.map((row) => [row.entryId, row] as const));
+  const mergedIds = new Set(merged.map((row) => row.entryId));
+  for (const existing of existingRows) {
+    if (existing.status != null && !mergedIds.has(existing.entryId) && !roles.includes("pc")) {
+      throw new RaceWriteError(
+        "start_list_drop_forbidden",
+        409,
+        "Cannot remove a rider with a status from the start list",
+      );
+    }
+  }
 
   for (const row of merged) {
     const entryJoin = getEntryJoin(db, race.meetingId, row.entryId);
@@ -213,6 +250,7 @@ export function applyStartListPut(
   }
 
   const now = utcNowIso();
+  let versionConflict = false;
   const applyTx = db.transaction(() => {
     db.prepare(`DELETE FROM StartListEntry WHERE race_id = ?`).run(raceId);
     const insert = db.prepare(
@@ -247,11 +285,14 @@ export function applyStartListPut(
       )
       .run(now, raceId, expectedRaceVersion);
     if (raceUpdate.changes === 0) {
-      throw new RaceWriteError("not_found", 404, "Race version conflict");
+      versionConflict = true;
     }
   });
 
   applyTx();
+  if (versionConflict) {
+    return null;
+  }
   return toStartListResponse(db, raceId, true);
 }
 
@@ -266,10 +307,10 @@ export function applyStartListClose(
   if (!race) {
     throw new RaceWriteError("not_found", 404, "Race not found");
   }
-  assertNotRaceLocked(race.status);
   if (!canPerform(roles, "manage_start_list")) {
     throw new RaceWriteError("status_not_allowed", 403, "Not permitted to manage the start list");
   }
+  assertNotRaceLocked(race.status);
   if (race.version !== expectedRaceVersion) {
     return null;
   }
@@ -336,6 +377,19 @@ export function applyStartListRiderStatus(
     throw new RaceWriteError("not_found", 404, "Race not found");
   }
   assertNotRaceLocked(race.status);
+  const targetStatus = input.status;
+  if (
+    race.startListClosedAt != null &&
+    !roles.includes("pc") &&
+    targetStatus !== null &&
+    (targetStatus === "DNS" || targetStatus === "WD" || targetStatus === "DNQ")
+  ) {
+    throw new RaceWriteError(
+      "status_after_close",
+      403,
+      "Not permitted to set this status after the start list has closed",
+    );
+  }
 
   const row = db
     .prepare(`${START_LIST_SELECT} WHERE race_id = ? AND entry_id = ?`)
@@ -343,8 +397,7 @@ export function applyStartListRiderStatus(
   if (!row) {
     throw new RaceWriteError("start_list_row_missing", 404, "Rider is not on the start list");
   }
-  const targetStatus = input.status;
-  if (targetStatus !== row.status) {
+  if (targetStatus !== row.status && targetStatus !== undefined) {
     if (targetStatus !== null) {
       assertStatusContext(race.status, targetStatus, roles);
     } else if (row.status !== null) {
@@ -388,10 +441,4 @@ export function applyStartListRiderStatus(
   ).run(now, raceId);
 
   return toStartListResponse(db, raceId, true);
-}
-
-/** Used by entry routes (#103) once start-list close is enforced on writes. */
-export function raceStartListClosedAt(db: SqliteDatabase, raceId: string): string | null {
-  const race = getRaceById(db, raceId);
-  return race?.startListClosedAt ?? null;
 }

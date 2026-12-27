@@ -10,9 +10,12 @@ export type RaceWriteErrorCode =
   | "status_not_allowed"
   | "programme_locked"
   | "start_list_closed"
+  | "start_list_race_underway"
+  | "start_list_drop_forbidden"
   | "entry_not_eligible"
   | "start_list_row_missing"
-  | "status_before_start_only";
+  | "status_before_start_only"
+  | "status_after_close";
 
 export class RaceWriteError extends Error {
   readonly code: RaceWriteErrorCode;

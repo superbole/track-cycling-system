@@ -27,6 +27,8 @@ import {
   applyStartListPut,
   applyStartListRiderStatus,
   getStartListRow,
+  listStartListRows,
+  startListAuditSnapshot,
   toStartListResponse,
 } from "./store.js";
 
@@ -127,6 +129,7 @@ export async function registerStartListRoutes(
       const expectedVersion = resolveExpectedVersion(request, bodyVersion);
 
       try {
+        let rowsBeforePut = startListAuditSnapshot(listStartListRows(db, raceId));
         const outcome = executeVersionedWrite({
           db,
           sessionId: auth.sessionId,
@@ -136,14 +139,16 @@ export async function registerStartListRoutes(
           body: request.body ?? {},
           expectedVersion,
           loadCurrent: () => getRaceById(db, raceId) ?? null,
-          apply: (current) =>
-            applyStartListPut(
+          apply: (current) => {
+            rowsBeforePut = startListAuditSnapshot(listStartListRows(db, raceId));
+            return applyStartListPut(
               db,
               raceId,
               current.version,
               { ...listBody, version: bodyVersion },
               roles,
-            ),
+            );
+          },
           buildAudit: (_before, after) => ({
             meetingId: getRaceById(db, raceId)!.meetingId,
             raceId,
@@ -151,7 +156,8 @@ export async function registerStartListRoutes(
             action: "start_list.put",
             entity: "start_list",
             entityId: raceId,
-            after: { entryCount: after.entries.length },
+            before: rowsBeforePut,
+            after: startListAuditSnapshot(listStartListRows(db, raceId)),
           }),
           toConflictCurrent: () =>
             toStartListResponse(db, raceId, canViewCsaId(request.rbac?.roles ?? [])),
@@ -277,16 +283,17 @@ export async function registerStartListRoutes(
           loadCurrent: () => getStartListRow(db, raceId, entryId) ?? null,
           apply: (current) =>
             applyStartListRiderStatus(db, raceId, entryId, current.version, statusBody, roles),
-          buildAudit: (_before, after) => {
+          buildAudit: (before, after) => {
             const row = after.entries.find((entry) => entry.entryId === entryId);
-            const permission = statusBody.status
-              ? permissionForRiderStatus(statusBody.status)
-              : null;
+            const permission =
+              (statusBody.status ? permissionForRiderStatus(statusBody.status) : null) ??
+              (before.status ? permissionForRiderStatus(before.status) : null) ??
+              "manage_start_list";
             return {
               meetingId: getRaceById(db, raceId)!.meetingId,
               raceId,
               entryId,
-              actor: auditActorFromOfficialRequest(request, permission ?? "set_dns"),
+              actor: auditActorFromOfficialRequest(request, permission),
               action: "start_list.rider_status",
               entity: "start_list_entry",
               entityId: row?.id ?? entryId,
