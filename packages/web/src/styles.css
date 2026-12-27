@@ -312,6 +312,24 @@ body {
   min-width: 9.5rem;
 }
 
+.programme-col-start-list {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: #f4f7f5;
+  box-shadow: 2px 0 4px rgb(11 61 46 / 8%);
+}
+
+.entries-table tbody .programme-col-start-list {
+  background: #fff;
+}
+
+.input--side {
+  max-width: 5.5rem;
+  padding: 0.45rem 0.35rem;
+  font-size: 0.85rem;
+}
+
 .conflict {
   margin-top: 1rem;
   padding: 1.25rem;

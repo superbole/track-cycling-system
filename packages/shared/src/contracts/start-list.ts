@@ -96,7 +96,7 @@ export const UpdateStartListRiderStatusInputSchema = z
     version: z.number().int().nonnegative().optional(),
   })
   .superRefine((value, ctx) => {
-    if (value.status === "REL" && value.relToPlace == null) {
+    if (value.status === "REL" && value.relToPlace === null) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         message: "relToPlace is required when status is REL",

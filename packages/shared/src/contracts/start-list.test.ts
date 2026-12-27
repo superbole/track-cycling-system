@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   PutStartListInputSchema,
   StartListResponseSchema,
+  UpdateStartListRiderStatusInputSchema,
   isStartListClosed,
 } from "./start-list.js";
 
@@ -19,6 +20,11 @@ describe("start-list contracts", () => {
       ],
     });
     expect(parsed.success).toBe(false);
+  });
+
+  it("allows REL without relToPlace when the server merges the existing row", () => {
+    const parsed = UpdateStartListRiderStatusInputSchema.safeParse({ status: "REL" });
+    expect(parsed.success).toBe(true);
   });
 
   it("parses an empty start list response", () => {

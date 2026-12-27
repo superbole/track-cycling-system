@@ -606,4 +606,361 @@ describe("start lists (issue #14)", () => {
       db.close();
     }
   });
+
+  it("lets Race Secretary set and clear DNS/WD/DNQ while closed until the race starts", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const dates = meetingDatesFromNow();
+      const meeting = createMeeting(db, {
+        name: "DNS closed meeting",
+        ...dates,
+        venue: "Synthetic Velodrome",
+        trackLengthM: 250,
+        level: "national",
+      });
+      const rsCookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["race_secretary"],
+        "Synthetic Secretary",
+      );
+      const race = await createRace(app, meeting.id, rsCookie);
+      const entry = await createEntry(app, meeting.id, rsCookie, "501");
+      const put = await app.inject({
+        method: "PUT",
+        url: `/api/v1/races/${race.id}/start-list`,
+        headers: {
+          cookie: rsCookie,
+          [IDEMPOTENCY_KEY_HEADER]: "dns-closed-setup",
+          [IF_MATCH_HEADER]: String(race.version),
+        },
+        payload: {
+          entries: [{ entryId: entry.id, startPosition: 1 }],
+          version: race.version,
+        },
+      });
+      expect(put.statusCode).toBe(200);
+      let raceRow = RaceResponseSchema.parse(
+        (
+          await app.inject({
+            method: "GET",
+            url: `/api/v1/races/${race.id}`,
+            headers: { cookie: rsCookie },
+          })
+        ).json(),
+      );
+      const close = await app.inject({
+        method: "POST",
+        url: `/api/v1/races/${race.id}/start-list/close`,
+        headers: {
+          cookie: rsCookie,
+          [IDEMPOTENCY_KEY_HEADER]: "dns-closed-close",
+          [IF_MATCH_HEADER]: String(raceRow.version),
+        },
+        payload: { version: raceRow.version },
+      });
+      expect(close.statusCode).toBe(200);
+      raceRow = RaceResponseSchema.parse(close.json());
+      const row = StartListResponseSchema.parse(put.json()).entries[0]!;
+
+      const dns = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/races/${race.id}/riders/${entry.id}/status`,
+        headers: {
+          cookie: rsCookie,
+          [IDEMPOTENCY_KEY_HEADER]: "dns-closed-patch",
+          [IF_MATCH_HEADER]: String(row.version),
+        },
+        payload: { status: "DNS", version: row.version },
+      });
+      expect(dns.statusCode).toBe(200);
+      const afterDns = StartListResponseSchema.parse(dns.json()).entries[0]!;
+      expect(afterDns.status).toBe("DNS");
+
+      const clear = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/races/${race.id}/riders/${entry.id}/status`,
+        headers: {
+          cookie: rsCookie,
+          [IDEMPOTENCY_KEY_HEADER]: "dns-closed-clear",
+          [IF_MATCH_HEADER]: String(afterDns.version),
+        },
+        payload: { status: null, version: afterDns.version },
+      });
+      expect(clear.statusCode).toBe(200);
+      expect(StartListResponseSchema.parse(clear.json()).entries[0]!.status).toBeNull();
+
+      const now = utcNowIso();
+      db.prepare(`UPDATE Race SET status = 'racing', updated_at = ? WHERE id = ?`).run(
+        now,
+        race.id,
+      );
+      const rowAfterClear = StartListResponseSchema.parse(clear.json()).entries[0]!;
+      const denied = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/races/${race.id}/riders/${entry.id}/status`,
+        headers: {
+          cookie: rsCookie,
+          [IDEMPOTENCY_KEY_HEADER]: "dns-racing-denied",
+          [IF_MATCH_HEADER]: String(rowAfterClear.version),
+        },
+        payload: { status: "DNS", version: rowAfterClear.version },
+      });
+      expect(denied.statusCode).toBe(403);
+      expect(ApiErrorResponseSchema.parse(denied.json()).error.code).toBe(
+        "status_before_start_only",
+      );
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("blocks Race Secretary close and reopen once the race is under way", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const dates = meetingDatesFromNow();
+      const meeting = createMeeting(db, {
+        name: "Close racing meeting",
+        ...dates,
+        venue: "Synthetic Velodrome",
+        trackLengthM: 250,
+        level: "national",
+      });
+      const rsCookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["race_secretary"],
+        "Synthetic Secretary",
+      );
+      const pcCookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["pc"],
+        "Synthetic PC",
+      );
+      const race = await createRace(app, meeting.id, rsCookie);
+      const now = utcNowIso();
+      db.prepare(`UPDATE Race SET status = 'racing', updated_at = ? WHERE id = ?`).run(
+        now,
+        race.id,
+      );
+      const raceRow = RaceResponseSchema.parse(
+        (
+          await app.inject({
+            method: "GET",
+            url: `/api/v1/races/${race.id}`,
+            headers: { cookie: rsCookie },
+          })
+        ).json(),
+      );
+      const rsClose = await app.inject({
+        method: "POST",
+        url: `/api/v1/races/${race.id}/start-list/close`,
+        headers: {
+          cookie: rsCookie,
+          [IDEMPOTENCY_KEY_HEADER]: "close-racing-rs",
+          [IF_MATCH_HEADER]: String(raceRow.version),
+        },
+        payload: { version: raceRow.version },
+      });
+      expect(rsClose.statusCode).toBe(409);
+      expect(ApiErrorResponseSchema.parse(rsClose.json()).error.code).toBe(
+        "start_list_race_underway",
+      );
+
+      const pcClose = await app.inject({
+        method: "POST",
+        url: `/api/v1/races/${race.id}/start-list/close`,
+        headers: {
+          cookie: pcCookie,
+          [IDEMPOTENCY_KEY_HEADER]: "close-racing-pc",
+          [IF_MATCH_HEADER]: String(raceRow.version),
+        },
+        payload: { version: raceRow.version },
+      });
+      expect(pcClose.statusCode).toBe(200);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("preserves statusNote on PATCH when omitted and clears start side with explicit null", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const dates = meetingDatesFromNow();
+      const meeting = createMeeting(db, {
+        name: "Patch partial meeting",
+        ...dates,
+        venue: "Synthetic Velodrome",
+        trackLengthM: 250,
+        level: "national",
+      });
+      const rsCookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["race_secretary"],
+        "Synthetic Secretary",
+      );
+      const race = await createRace(app, meeting.id, rsCookie);
+      const entry = await createEntry(app, meeting.id, rsCookie, "601");
+      let raceRow = race;
+      const putRail = await app.inject({
+        method: "PUT",
+        url: `/api/v1/races/${race.id}/start-list`,
+        headers: {
+          cookie: rsCookie,
+          [IDEMPOTENCY_KEY_HEADER]: "side-rail",
+          [IF_MATCH_HEADER]: String(raceRow.version),
+        },
+        payload: {
+          entries: [{ entryId: entry.id, startPosition: 1, startSide: "rail" }],
+          version: raceRow.version,
+        },
+      });
+      expect(putRail.statusCode).toBe(200);
+      raceRow = RaceResponseSchema.parse(
+        (
+          await app.inject({
+            method: "GET",
+            url: `/api/v1/races/${race.id}`,
+            headers: { cookie: rsCookie },
+          })
+        ).json(),
+      );
+      const putClearSide = await app.inject({
+        method: "PUT",
+        url: `/api/v1/races/${race.id}/start-list`,
+        headers: {
+          cookie: rsCookie,
+          [IDEMPOTENCY_KEY_HEADER]: "side-clear",
+          [IF_MATCH_HEADER]: String(raceRow.version),
+        },
+        payload: {
+          entries: [{ entryId: entry.id, startPosition: 1, startSide: null }],
+          version: raceRow.version,
+        },
+      });
+      expect(putClearSide.statusCode).toBe(200);
+      expect(StartListResponseSchema.parse(putClearSide.json()).entries[0]!.startSide).toBeNull();
+
+      let row = StartListResponseSchema.parse(putClearSide.json()).entries[0]!;
+      const withNote = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/races/${race.id}/riders/${entry.id}/status`,
+        headers: {
+          cookie: rsCookie,
+          [IDEMPOTENCY_KEY_HEADER]: "note-set",
+          [IF_MATCH_HEADER]: String(row.version),
+        },
+        payload: { status: "WD", statusNote: "Synthetic note", version: row.version },
+      });
+      expect(withNote.statusCode).toBe(200);
+      row = StartListResponseSchema.parse(withNote.json()).entries[0]!;
+      expect(row.statusNote).toBe("Synthetic note");
+
+      const noteKept = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/races/${race.id}/riders/${entry.id}/status`,
+        headers: {
+          cookie: rsCookie,
+          [IDEMPOTENCY_KEY_HEADER]: "note-kept",
+          [IF_MATCH_HEADER]: String(row.version),
+        },
+        payload: { status: "WD", version: row.version },
+      });
+      expect(noteKept.statusCode).toBe(200);
+      expect(StartListResponseSchema.parse(noteKept.json()).entries[0]!.statusNote).toBe(
+        "Synthetic note",
+      );
+
+      const noteCleared = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/races/${race.id}/riders/${entry.id}/status`,
+        headers: {
+          cookie: rsCookie,
+          [IDEMPOTENCY_KEY_HEADER]: "note-clear",
+          [IF_MATCH_HEADER]: String(
+            StartListResponseSchema.parse(noteKept.json()).entries[0]!.version,
+          ),
+        },
+        payload: {
+          status: "WD",
+          statusNote: null,
+          version: StartListResponseSchema.parse(noteKept.json()).entries[0]!.version,
+        },
+      });
+      expect(noteCleared.statusCode).toBe(200);
+      expect(StartListResponseSchema.parse(noteCleared.json()).entries[0]!.statusNote).toBeNull();
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("treats malformed entry events as ineligible without failing the list", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const dates = meetingDatesFromNow();
+      const meeting = createMeeting(db, {
+        name: "Malformed events meeting",
+        ...dates,
+        venue: "Synthetic Velodrome",
+        trackLengthM: 250,
+        level: "national",
+      });
+      const rsCookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["race_secretary"],
+        "Synthetic Secretary",
+      );
+      const race = await createRace(app, meeting.id, rsCookie);
+      const good = await createEntry(app, meeting.id, rsCookie, "701");
+      const bad = await createEntry(app, meeting.id, rsCookie, "702");
+      db.prepare(`UPDATE Entry SET events = ? WHERE id = ?`).run("not-json", bad.id);
+
+      const getList = await app.inject({
+        method: "GET",
+        url: `/api/v1/races/${race.id}/start-list`,
+        headers: { cookie: rsCookie },
+      });
+      expect(getList.statusCode).toBe(200);
+      const listed = StartListResponseSchema.parse(getList.json());
+      expect(listed.eligibleEntryCount).toBe(1);
+
+      const seed = await app.inject({
+        method: "PUT",
+        url: `/api/v1/races/${race.id}/start-list`,
+        headers: {
+          cookie: rsCookie,
+          [IDEMPOTENCY_KEY_HEADER]: "bad-events-seed",
+          [IF_MATCH_HEADER]: String(race.version),
+        },
+        payload: { seed: true, entries: [], version: race.version },
+      });
+      expect(seed.statusCode).toBe(200);
+      const seeded = StartListResponseSchema.parse(seed.json());
+      expect(seeded.entries).toHaveLength(1);
+      expect(seeded.entries[0]!.entryId).toBe(good.id);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
 });

@@ -170,6 +170,7 @@ export {
   type PutStartListInput,
   type StartListEntryOfficial,
   type StartListResponse,
+  type StartSide,
   type UpdateStartListRiderStatusInput,
   type UpdateMeetingInput,
   type UpdateRiderInput,

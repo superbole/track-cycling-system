@@ -456,11 +456,11 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
               <thead>
                 <tr>
                   <th>Event</th>
+                  <th className="programme-col-start-list">Start list</th>
                   <th>Group</th>
                   <th>Discipline</th>
                   <th>Distance</th>
                   <th>Status</th>
-                  <th>Start list</th>
                   <th />
                 </tr>
               </thead>
@@ -468,6 +468,16 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                 {page.races.map((race) => (
                   <tr key={race.id}>
                     <td>{race.eventNo}</td>
+                    <td className="programme-col-start-list">
+                      {canPerform(roles, "view_races") ? (
+                        <a
+                          href={`/meetings/${page.meeting.id}/races/${race.id}/start-list`}
+                          className="button button--ghost button--small"
+                        >
+                          Open
+                        </a>
+                      ) : null}
+                    </td>
                     <td>
                       {race.raceGroup}
                       <br />
@@ -510,16 +520,6 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                         ))}
                       </select>
                       {race.cancelReason ? <small>{race.cancelReason}</small> : null}
-                    </td>
-                    <td>
-                      {canPerform(roles, "view_races") ? (
-                        <a
-                          href={`/meetings/${page.meeting.id}/races/${race.id}/start-list`}
-                          className="button button--ghost"
-                        >
-                          Open
-                        </a>
-                      ) : null}
                     </td>
                     <td>
                       {canEdit && !isRaceSetupLocked(race) ? (

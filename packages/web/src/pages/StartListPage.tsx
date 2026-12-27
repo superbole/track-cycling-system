@@ -4,6 +4,7 @@ import {
   type RaceResponse,
   type StartListEntryOfficial,
   type StartListResponse,
+  type StartSide,
 } from "@tcs/shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -19,9 +20,10 @@ import {
 } from "../api";
 import { DemoRoleBanner } from "../components/DemoRoleBanner";
 import {
+  canChangeRiderStatus,
+  canCloseOrOpenStartList,
   canEditStartListRows,
   canManageStartList,
-  canSetRiderStatus,
 } from "../lib/startListPermissions";
 import { effectiveOfficialRoles } from "../lib/entryPermissions";
 import {
@@ -57,9 +59,28 @@ function riderLabel(row: StartListEntryOfficial): string {
   return `#${row.entry.raceNumber} ${row.entry.firstName} ${row.entry.lastName}`;
 }
 
+function draftFromStartList(startList: StartListResponse): {
+  positions: Record<string, number>;
+  sides: Record<string, StartSide | null>;
+} {
+  const positions: Record<string, number> = {};
+  const sides: Record<string, StartSide | null> = {};
+  for (const row of startList.entries) {
+    if ("csaId" in row.entry) {
+      positions[row.entryId] = row.startPosition;
+      sides[row.entryId] = row.startSide;
+    }
+  }
+  return { positions, sides };
+}
+
+const STATUS_VERSION_CONFLICT_MESSAGE =
+  "This start list was updated elsewhere (for example after a reorder). Reload the list below and try your status change again.";
+
 export function StartListPage({ meetingId, raceId }: StartListPageProps) {
   const [page, setPage] = useState<PageState>({ kind: "loading" });
   const [draftPositions, setDraftPositions] = useState<Record<string, number>>({});
+  const [draftSides, setDraftSides] = useState<Record<string, StartSide | null>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const idempotencyBindingRef = useRef<IdempotentWriteBinding | null>(null);
@@ -78,13 +99,9 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
         setPage({ kind: "denied", message: "This race is outside your meeting scope." });
         return;
       }
-      const positions: Record<string, number> = {};
-      for (const row of startList.entries) {
-        if ("csaId" in row.entry) {
-          positions[row.entryId] = row.startPosition;
-        }
-      }
-      setDraftPositions(positions);
+      const draft = draftFromStartList(startList);
+      setDraftPositions(draft.positions);
+      setDraftSides(draft.sides);
       setPage({ kind: "ok", auth, race, startList });
     } catch (error) {
       setPage({
@@ -116,13 +133,9 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
           setPage({ kind: "denied", message: "This race is outside your meeting scope." });
           return;
         }
-        const positions: Record<string, number> = {};
-        for (const row of startList.entries) {
-          if ("csaId" in row.entry) {
-            positions[row.entryId] = row.startPosition;
-          }
-        }
-        setDraftPositions(positions);
+        const draft = draftFromStartList(startList);
+        setDraftPositions(draft.positions);
+        setDraftSides(draft.sides);
         setPage({ kind: "ok", auth, race, startList });
       } catch (error) {
         if (!cancelled) {
@@ -146,7 +159,9 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
 
   const canManage = canManageStartList(roles);
   const canEditRows =
-    page.kind === "ok" && canEditStartListRows(roles, page.startList.startListClosedAt);
+    page.kind === "ok" &&
+    canEditStartListRows(roles, page.startList.startListClosedAt, page.race.status);
+  const canCloseOpen = page.kind === "ok" && canCloseOrOpenStartList(roles, page.race.status);
 
   const saveList = async (seed: boolean) => {
     if (page.kind !== "ok" || !canEditRows) {
@@ -154,7 +169,7 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
     }
     setPending(true);
     setFormError(null);
-    const fingerprint = `start-list-put-${raceId}-${JSON.stringify(draftPositions)}`;
+    const fingerprint = `start-list-put-${raceId}-${JSON.stringify({ draftPositions, draftSides })}`;
     const binding = resolveIdempotencyKey(idempotencyBindingRef.current, fingerprint);
     idempotencyBindingRef.current = binding;
     try {
@@ -163,7 +178,7 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
         .map((row) => ({
           entryId: row.entryId,
           startPosition: draftPositions[row.entryId] ?? row.startPosition,
-          startSide: row.startSide,
+          startSide: draftSides[row.entryId] ?? row.startSide,
           version: row.version,
         }));
       const startList = await putStartList(
@@ -188,7 +203,7 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
   };
 
   const toggleClose = async (close: boolean) => {
-    if (page.kind !== "ok" || !canManage) {
+    if (page.kind !== "ok" || !canCloseOpen) {
       return;
     }
     setPending(true);
@@ -219,7 +234,7 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
       return;
     }
     const nextStatus = status === "" ? null : status;
-    if (nextStatus && !canSetRiderStatus(roles, nextStatus, page.race.status)) {
+    if (!canChangeRiderStatus(roles, row.status, nextStatus, page.race.status)) {
       return;
     }
     setPending(true);
@@ -239,7 +254,10 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
       setPage({ kind: "ok", auth: page.auth, race: page.race, startList });
     } catch (error) {
       if (isStartListVersionConflict(error)) {
-        setFormError(error.message);
+        const draft = draftFromStartList(error.current);
+        setDraftPositions(draft.positions);
+        setDraftSides(draft.sides);
+        setFormError(STATUS_VERSION_CONFLICT_MESSAGE);
         setPage({ kind: "ok", auth: page.auth, race: page.race, startList: error.current });
       } else {
         setFormError(isApiError(error) ? error.message : "Status update failed");
@@ -358,25 +376,27 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
                 </button>
               </>
             ) : null}
-            {closed ? (
-              <button
-                type="button"
-                className="button button--secondary"
-                disabled={pending || !canManage}
-                onClick={() => void toggleClose(false)}
-              >
-                Reopen start list
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="button button--secondary"
-                disabled={pending || !canManage}
-                onClick={() => void toggleClose(true)}
-              >
-                Close start list
-              </button>
-            )}
+            {canCloseOpen ? (
+              closed ? (
+                <button
+                  type="button"
+                  className="button button--secondary"
+                  disabled={pending}
+                  onClick={() => void toggleClose(false)}
+                >
+                  Reopen start list
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="button button--secondary"
+                  disabled={pending}
+                  onClick={() => void toggleClose(true)}
+                >
+                  Close start list
+                </button>
+              )
+            ) : null}
           </div>
         </section>
       ) : null}
@@ -393,6 +413,7 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
               <thead>
                 <tr>
                   <th>Pos</th>
+                  <th>Side</th>
                   <th>Rider</th>
                   <th>Status</th>
                   <th />
@@ -429,12 +450,40 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
                           row.startPosition
                         )}
                       </td>
+                      <td>
+                        {canEditRows ? (
+                          <select
+                            className="input input--side"
+                            value={draftSides[row.entryId] ?? ""}
+                            aria-label={`Start side for ${riderLabel(row)}`}
+                            onChange={(event) => {
+                              const raw = event.target.value;
+                              const side: StartSide | null = raw === "" ? null : (raw as StartSide);
+                              setDraftSides({ ...draftSides, [row.entryId]: side });
+                            }}
+                          >
+                            <option value="">—</option>
+                            <option value="rail">Rail</option>
+                            <option value="blue_band">Blue</option>
+                          </select>
+                        ) : (
+                          (draftSides[row.entryId] ?? row.startSide ?? "—")
+                        )}
+                      </td>
                       <td>{riderLabel(row)}</td>
                       <td>
                         <select
                           className="input"
                           value={row.status ?? ""}
-                          disabled={pending}
+                          disabled={
+                            pending ||
+                            (!canChangeRiderStatus(roles, row.status, null, page.race.status) &&
+                              !RIDER_STATUS_CODES.some(
+                                (code) =>
+                                  code !== row.status &&
+                                  canChangeRiderStatus(roles, row.status, code, page.race.status),
+                              ))
+                          }
                           onChange={(event) =>
                             void setStatus(
                               row,
@@ -443,12 +492,21 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
                           }
                           aria-label={`Status for ${riderLabel(row)}`}
                         >
-                          <option value="">—</option>
+                          <option
+                            value=""
+                            disabled={
+                              !canChangeRiderStatus(roles, row.status, null, page.race.status)
+                            }
+                          >
+                            —
+                          </option>
                           {RIDER_STATUS_CODES.map((code) => (
                             <option
                               key={code}
                               value={code}
-                              disabled={!canSetRiderStatus(roles, code, page.race.status)}
+                              disabled={
+                                !canChangeRiderStatus(roles, row.status, code, page.race.status)
+                              }
                             >
                               {code}
                             </option>

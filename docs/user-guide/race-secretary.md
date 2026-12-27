@@ -99,10 +99,11 @@ API: `POST /api/v1/meetings/{id}/records/import`, `GET/PUT .../records/mapping`,
 Open **Programme**, then **Open** on a race (`/meetings/{meetingId}/races/{raceId}/start-list`). Eligible riders are entries whose category is on the race and whose `events` include that race's discipline (combined races: all listed categories, positions assigned manually).
 
 - [ ] **Seed & save** adds any missing eligible riders and keeps your order; **Save order** writes positions without seeding.
-- [ ] Drag positions with ↑/↓ or edit the position number. Rail / blue band is API-supported; the screen focuses on positions for V1.
-- [ ] **Close start list** before racing. While closed, only the PC can reorder (override). **Reopen** if you need to fix the list before the start.
-- [ ] Set **DNS**, **WD** or **DNQ** from the row status dropdown before the race goes to **racing** (PC any time until the race is locked). Judges use other status codes from their workflows when those screens land.
-- [ ] After close, adding or scratching riders is **PC only** on **Entries** (enforcement on entry writes is issue #103).
+- [ ] Set position with ↑/↓ or the number field. **Side** is optional (rail / blue band) and clears back to blank; same edit rules as positions.
+- [ ] **Close start list** before racing when you are ready. While closed, only the PC can reorder positions or sides (override). **Close** and **reopen** after the race is **racing** or **provisional** are **PC only** (same as changing the list mid-race).
+- [ ] **DNS**, **WD** and **DNQ**: you may set or clear them until the race leaves **scheduled** / **start_list**, even if the list is closed. Once the race is **racing** or later, only the PC may set or clear those three. Other status codes follow the permission matrix (Judges and PC on result codes when those workflows apply).
+- [ ] After close, adding or scratching riders on **Entries** is **PC only** (enforcement on entry writes is issue #103).
+- [ ] If a status change fails because someone else saved the list first, reload and retry (common after a reorder bumps row versions).
 
 API: `GET/PUT /api/v1/races/{id}/start-list`, `POST .../start-list/close` and `.../open` (race `version` + `Idempotency-Key`), `PATCH .../riders/{entryId}/status` (row `version`). `Race.startListClosedAt` is set on close for downstream entry checks.
 

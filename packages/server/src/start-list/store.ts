@@ -88,8 +88,23 @@ function entryEligibleForRace(
   if (!categoryIds.has(entry.categoryId)) {
     return false;
   }
-  const events: unknown = JSON.parse(entry.events);
+  let events: unknown;
+  try {
+    events = JSON.parse(entry.events);
+  } catch {
+    return false;
+  }
   return Array.isArray(events) && (events as string[]).includes(discipline);
+}
+
+function resolvePutStartSide(
+  row: PutStartListInput["entries"][number],
+  prior: StartListRow | undefined,
+): StartListRow["startSide"] {
+  if (row.startSide !== undefined) {
+    return row.startSide;
+  }
+  return prior?.startSide ?? null;
 }
 
 export function listEligibleEntries(
@@ -268,7 +283,7 @@ export function applyStartListPut(
         raceId,
         row.entryId,
         row.startPosition,
-        row.startSide ?? prior?.startSide ?? null,
+        resolvePutStartSide(row, prior),
         prior?.status ?? null,
         prior?.statusNote ?? null,
         prior?.relToPlace ?? null,
@@ -313,6 +328,7 @@ export function applyStartListClose(
     throw new RaceWriteError("status_not_allowed", 403, "Not permitted to manage the start list");
   }
   assertNotRaceLocked(race.status);
+  assertStartListBeforeRacing(race.status, roles);
   if (race.version !== expectedRaceVersion) {
     return null;
   }
@@ -399,18 +415,6 @@ export function applyStartListRiderStatus(
   }
   assertNotRaceLocked(race.status);
   const targetStatus = input.status;
-  if (
-    race.startListClosedAt != null &&
-    !roles.includes("pc") &&
-    targetStatus !== null &&
-    (targetStatus === "DNS" || targetStatus === "WD" || targetStatus === "DNQ")
-  ) {
-    throw new RaceWriteError(
-      "status_after_close",
-      403,
-      "Not permitted to set this status after the start list has closed",
-    );
-  }
 
   if (targetStatus !== null) {
     assertStatusContext(race.status, targetStatus, roles);
@@ -430,6 +434,7 @@ export function applyStartListRiderStatus(
   }
 
   if (targetStatus === null && row.status !== null) {
+    assertStatusContext(race.status, row.status, roles);
     const clearAction = permissionForRiderStatus(row.status);
     if (clearAction && !canPerform(roles, clearAction)) {
       throw new RaceWriteError(
@@ -461,6 +466,20 @@ export function applyStartListRiderStatus(
     return null;
   }
 
+  const nextStatus = targetStatus;
+  const nextNote = input.statusNote === undefined ? row.statusNote : input.statusNote;
+  let nextRel = input.relToPlace === undefined ? row.relToPlace : input.relToPlace;
+  if (nextStatus !== "REL") {
+    nextRel = null;
+  }
+  if (nextStatus === "REL" && nextRel == null) {
+    throw new RaceWriteError(
+      "status_not_allowed",
+      400,
+      "relToPlace is required when status is REL",
+    );
+  }
+
   const now = utcNowIso();
   const result = db
     .prepare(
@@ -469,15 +488,7 @@ export function applyStartListRiderStatus(
          version = version + 1, updated_at = ?
        WHERE race_id = ? AND entry_id = ? AND version = ?`,
     )
-    .run(
-      input.status,
-      input.statusNote ?? null,
-      input.relToPlace ?? null,
-      now,
-      raceId,
-      entryId,
-      expectedRowVersion,
-    );
+    .run(nextStatus, nextNote, nextRel, now, raceId, entryId, expectedRowVersion);
   if (result.changes === 0) {
     return null;
   }
