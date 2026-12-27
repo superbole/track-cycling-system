@@ -409,7 +409,7 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
           </p>
         ) : (
           <div className="entries-table-wrap">
-            <table className="entries-table">
+            <table className="entries-table start-list-table">
               <thead>
                 <tr>
                   <th>Pos</th>
@@ -454,7 +454,11 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
                         {canEditRows ? (
                           <select
                             className="input input--side"
-                            value={draftSides[row.entryId] ?? ""}
+                            value={
+                              (draftSides[row.entryId] !== undefined
+                                ? draftSides[row.entryId]
+                                : row.startSide) ?? ""
+                            }
                             aria-label={`Start side for ${riderLabel(row)}`}
                             onChange={(event) => {
                               const raw = event.target.value;

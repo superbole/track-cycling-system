@@ -330,6 +330,26 @@ body {
   font-size: 0.85rem;
 }
 
+.start-list-table .input--narrow {
+  min-width: 2.75rem;
+  width: 2.75rem;
+}
+
+.start-list-table .input--side {
+  min-width: 4.25rem;
+  max-width: none;
+}
+
+.start-list-table td:nth-child(4) .input {
+  min-width: 4.5rem;
+}
+
+@media (max-width: 30rem) {
+  .start-list-table {
+    min-width: 22rem;
+  }
+}
+
 .conflict {
   margin-top: 1rem;
   padding: 1.25rem;
