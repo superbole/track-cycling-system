@@ -38,9 +38,7 @@ type PageState =
   | { kind: "error"; message: string };
 
 type EditorState =
-  | { kind: "closed" }
-  | { kind: "create" }
-  | { kind: "edit"; entry: EntryOfficialResponse };
+  { kind: "closed" } | { kind: "create" } | { kind: "edit"; entry: EntryOfficialResponse };
 
 type ConflictState = {
   message: string;
@@ -69,42 +67,45 @@ export function EntriesPage({ meetingId }: EntriesPageProps) {
   const [conflict, setConflict] = useState<ConflictState | null>(null);
   const idempotencyRef = useRef<string>(newIdempotencyKey());
 
-  const loadEntries = useCallback(async (options: { showLoading?: boolean } = {}) => {
-    if (options.showLoading !== false) {
-      setPage({ kind: "loading" });
-    }
-    setFormError(null);
-    try {
-      const auth = await fetchAuthMe();
-      const scopedId = resolveMeetingId(auth, meetingId);
-      if (!scopedId) {
-        setPage({ kind: "denied", message: "This meeting is outside your session scope." });
-        return;
+  const loadEntries = useCallback(
+    async (options: { showLoading?: boolean } = {}) => {
+      if (options.showLoading !== false) {
+        setPage({ kind: "loading" });
       }
-      const [meeting, categories, list] = await Promise.all([
-        fetchMeeting(scopedId),
-        fetchMeetingCategories(scopedId),
-        fetchEntries(scopedId),
-      ]);
-      const entries = list.entries.map((entry) => ({
-        ...entry,
-        csaId: "csaId" in entry ? entry.csaId : null,
-      })) as EntryOfficialResponse[];
-      setPage({
-        kind: "ok",
-        auth,
-        meetingName: meeting.name,
-        entries,
-        categories: categories.categories,
-        racingStarted: readRacingStartedFlag(),
-      });
-    } catch (error) {
-      setPage({
-        kind: "error",
-        message: isApiError(error) ? error.message : "Unable to load entries",
-      });
-    }
-  }, [meetingId]);
+      setFormError(null);
+      try {
+        const auth = await fetchAuthMe();
+        const scopedId = resolveMeetingId(auth, meetingId);
+        if (!scopedId) {
+          setPage({ kind: "denied", message: "This meeting is outside your session scope." });
+          return;
+        }
+        const [meeting, categories, list] = await Promise.all([
+          fetchMeeting(scopedId),
+          fetchMeetingCategories(scopedId),
+          fetchEntries(scopedId),
+        ]);
+        const entries = list.entries.map((entry) => ({
+          ...entry,
+          csaId: "csaId" in entry ? entry.csaId : null,
+        })) as EntryOfficialResponse[];
+        setPage({
+          kind: "ok",
+          auth,
+          meetingName: meeting.name,
+          entries,
+          categories: categories.categories,
+          racingStarted: readRacingStartedFlag(),
+        });
+      } catch (error) {
+        setPage({
+          kind: "error",
+          message: isApiError(error) ? error.message : "Unable to load entries",
+        });
+      }
+    },
+    [meetingId],
+  );
 
   useEffect(() => {
     let cancelled = false;

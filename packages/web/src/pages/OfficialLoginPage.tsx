@@ -14,9 +14,7 @@ function readTokenFromFragment(): string | null {
 export function OfficialLoginPage() {
   const token = readTokenFromFragment();
   const [state, setState] = useState<
-    | { kind: "working" }
-    | { kind: "error"; message: string }
-    | { kind: "done"; meetingId: string }
+    { kind: "working" } | { kind: "error"; message: string } | { kind: "done"; meetingId: string }
   >(() =>
     token
       ? { kind: "working" }

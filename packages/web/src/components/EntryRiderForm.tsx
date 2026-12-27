@@ -287,7 +287,11 @@ export function EntryRiderForm({
               checked={values.events.includes(discipline)}
               onChange={() => toggleEvent(discipline)}
             />
-            {discipline === "1500m" ? "1500 m" : discipline === "points" ? "Points Race" : "Scratch"}
+            {discipline === "1500m"
+              ? "1500 m"
+              : discipline === "points"
+                ? "Points Race"
+                : "Scratch"}
           </label>
         ))}
       </fieldset>

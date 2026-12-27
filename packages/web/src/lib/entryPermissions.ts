@@ -10,8 +10,7 @@ export function canViewCsaId(roles: readonly Role[]): boolean {
 
 export function effectiveOfficialRoles(
   auth:
-    | { kind: "official"; roles: Role[] }
-    | { kind: "system_admin"; demoRole: OfficialRole | null },
+    { kind: "official"; roles: Role[] } | { kind: "system_admin"; demoRole: OfficialRole | null },
 ): Role[] {
   if (auth.kind === "official") {
     return auth.roles;
