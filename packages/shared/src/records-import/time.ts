@@ -1,7 +1,5 @@
 export type ParsedRecordTime =
-  | { kind: "time"; timeMs: number }
-  | { kind: "empty" }
-  | { kind: "error"; message: string };
+  { kind: "time"; timeMs: number } | { kind: "empty" } | { kind: "error"; message: string };
 
 function parseClockText(text: string): ParsedRecordTime {
   const normalised = text.trim().replace(",", ".");

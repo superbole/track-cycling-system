@@ -11,13 +11,5 @@ export { normalizeRecordCategory } from "./category.js";
 export { parseRecordTime } from "./time.js";
 export { V1_RECORDS_IMPORT_TARGETS } from "./v1-1500m.js";
 export { csvTextToSheetRows, parseRecordsCsvSheet } from "./csv.js";
-export {
-  mergeRecordsParseResults,
-  parse1500mBlockFromRows,
-  type SheetRows,
-} from "./parse-rows.js";
-export type {
-  Parsed1500mRecord,
-  RecordsImportRowError,
-  RecordsParseResult,
-} from "./types.js";
+export { mergeRecordsParseResults, parse1500mBlockFromRows, type SheetRows } from "./parse-rows.js";
+export type { Parsed1500mRecord, RecordsImportRowError, RecordsParseResult } from "./types.js";

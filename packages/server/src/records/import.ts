@@ -61,13 +61,7 @@ export async function validateRecordsImport(
   });
   const lockedConflicts =
     parsed.valid && parsed.records.length > 0
-      ? findLockedImportConflicts(
-          db,
-          args.meetingId,
-          args.scope,
-          args.province,
-          parsed.records,
-        )
+      ? findLockedImportConflicts(db, args.meetingId, args.scope, args.province, parsed.records)
       : [];
   const valid = parsed.valid && lockedConflicts.length === 0 && parsed.records.length > 0;
   return {

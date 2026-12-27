@@ -223,10 +223,9 @@ describe("national records import", () => {
         headers: { cookie: secretaryCookie },
         payload: {
           ...menBody,
-          fileBase64: Buffer.from(
-            syntheticMenCsv().replace("02:12.2", "02:10.0"),
-            "utf8",
-          ).toString("base64"),
+          fileBase64: Buffer.from(syntheticMenCsv().replace("02:12.2", "02:10.0"), "utf8").toString(
+            "base64",
+          ),
         },
       });
       const conflictBody = RecordsImportDryRunResponseSchema.parse(JSON.parse(dryConflict.body));

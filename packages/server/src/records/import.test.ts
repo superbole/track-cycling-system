@@ -27,7 +27,7 @@ describe("validateRecordsImport", () => {
       paths,
       env: { TCS_DATA_DIR: root, TCS_MODE: "local", TCS_SESSION_SECRET: "unit-secret" },
     });
-  const csv = [
+    const csv = [
       [BLOCK_TITLE_MEN_1500M],
       ["Category", "Time", "Competitor", "Province", "Location", "Date"],
       ["Elite", "1:40.00", "Rider A. Sample", "WC", "Venue", "2020-01-01"],

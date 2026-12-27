@@ -401,10 +401,7 @@ export async function registerRecordRoutes(
         apply: () => {
           saveMeetingRecordMappings(db, meeting.id, parsed.data.mappings);
           const saved = new Map(
-            listMeetingRecordMappings(db, meeting.id).map((m) => [
-              m.categoryId,
-              m.recordCategory,
-            ]),
+            listMeetingRecordMappings(db, meeting.id).map((m) => [m.categoryId, m.recordCategory]),
           );
           const mappings = categories.map((category) => {
             const override = saved.get(category.id);

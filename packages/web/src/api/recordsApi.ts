@@ -64,10 +64,8 @@ export function isRecordsApiError(error: unknown): error is RecordsApiError {
 }
 
 export async function fetchRecords(meetingId: string): Promise<RecordsListOfficialResponse> {
-  return requestJson(
-    `/api/v1/meetings/${meetingId}/records`,
-    { method: "GET" },
-    (data) => RecordsListOfficialResponseSchema.parse(data),
+  return requestJson(`/api/v1/meetings/${meetingId}/records`, { method: "GET" }, (data) =>
+    RecordsListOfficialResponseSchema.parse(data),
   );
 }
 
@@ -99,10 +97,8 @@ export async function commitRecordsImport(
 }
 
 export async function fetchRecordsMapping(meetingId: string): Promise<RecordsMappingResponse> {
-  return requestJson(
-    `/api/v1/meetings/${meetingId}/records/mapping`,
-    { method: "GET" },
-    (data) => RecordsMappingResponseSchema.parse(data),
+  return requestJson(`/api/v1/meetings/${meetingId}/records/mapping`, { method: "GET" }, (data) =>
+    RecordsMappingResponseSchema.parse(data),
   );
 }
 
@@ -151,7 +147,8 @@ export async function fileToRecordsImportBody(
   const fileBase64 = btoa(binary);
   const lower = file.name.toLowerCase();
   const sheetGender =
-    options?.sheetGender ?? (lower.includes("women") ? "W" : lower.includes("men") ? "M" : undefined);
+    options?.sheetGender ??
+    (lower.includes("women") ? "W" : lower.includes("men") ? "M" : undefined);
   return {
     fileName: file.name,
     fileBase64,

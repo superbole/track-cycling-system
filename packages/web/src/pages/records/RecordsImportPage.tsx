@@ -16,7 +16,12 @@ export type RecordsImportPageProps = { meetingId: string };
 type Phase =
   | { kind: "loading" }
   | { kind: "denied"; message: string }
-  | { kind: "ready"; meetingName: string; level: "national" | "provincial"; province: string | null }
+  | {
+      kind: "ready";
+      meetingName: string;
+      level: "national" | "provincial";
+      province: string | null;
+    }
   | { kind: "error"; message: string };
 
 function resolveMeetingId(auth: AuthMeResponse, routeMeetingId: string): string | null {
@@ -33,9 +38,9 @@ export function RecordsImportPage({ meetingId }: RecordsImportPageProps) {
   const [message, setMessage] = useState<string | null>(null);
   const [fileInputKey, setFileInputKey] = useState(0);
   const [scope, setScope] = useState<"national" | "provincial">("national");
-  const [lastBody, setLastBody] = useState<Awaited<ReturnType<typeof fileToRecordsImportBody>> | null>(
-    null,
-  );
+  const [lastBody, setLastBody] = useState<Awaited<
+    ReturnType<typeof fileToRecordsImportBody>
+  > | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -129,8 +134,8 @@ export function RecordsImportPage({ meetingId }: RecordsImportPageProps) {
         <p className="shell__eyebrow">Race Secretary</p>
         <h1 className="shell__title">Import records</h1>
         <p className="shell__lede">
-          Upload the Cycling SA workbook (.xlsx) or a CSV export. V1 reads the 1500 m (rolling start)
-          blocks only.
+          Upload the Cycling SA workbook (.xlsx) or a CSV export. V1 reads the 1500 m (rolling
+          start) blocks only.
         </p>
         <p className="shell__nav">
           <a href={`/meetings/${meetingId}/records`}>Back to records</a>

@@ -1,11 +1,7 @@
 import type { AuthMeResponse, RecordsMappingResponse } from "@tcs/shared";
 import { useCallback, useEffect, useState } from "react";
 import { fetchAuthMe, fetchMeeting, isApiError } from "../../api";
-import {
-  fetchRecordsMapping,
-  isRecordsApiError,
-  saveRecordsMapping,
-} from "../../api/recordsApi";
+import { fetchRecordsMapping, isRecordsApiError, saveRecordsMapping } from "../../api/recordsApi";
 import { effectiveOfficialRoles } from "../../lib/entryPermissions";
 import { newIdempotencyKey } from "../../lib/idempotency";
 import { canImportRecords } from "../../lib/recordsPermissions";
@@ -51,9 +47,7 @@ export function RecordsMappingPage({ meetingId }: RecordsMappingPageProps) {
         fetchMeeting(scopedId),
       ]);
       setMapping(data);
-      setDraft(
-        Object.fromEntries(data.mappings.map((m) => [m.categoryId, m.recordCategory])),
-      );
+      setDraft(Object.fromEntries(data.mappings.map((m) => [m.categoryId, m.recordCategory])));
       setPhase({ kind: "ready", meetingName: meeting.name });
     } catch (error) {
       setPhase({

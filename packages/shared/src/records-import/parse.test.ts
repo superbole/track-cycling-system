@@ -60,7 +60,9 @@ describe("parse1500mBlockFromRows", () => {
   });
 
   it("parses CSV sheet layout the same way", () => {
-    const csv = syntheticMenRows().map((row) => row.map((c) => `"${c}"`).join(",")).join("\n");
+    const csv = syntheticMenRows()
+      .map((row) => row.map((c) => `"${c}"`).join(","))
+      .join("\n");
     const parsed = parseRecordsCsvSheet({
       sheetName: RECORDS_SHEET_MEN,
       csvText: csv,

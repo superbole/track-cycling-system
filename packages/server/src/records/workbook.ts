@@ -9,7 +9,9 @@ import {
 import readXlsxFile from "read-excel-file/node";
 
 function rowsFromMatrix(matrix: unknown[][]): SheetRows {
-  return matrix.map((row) => row.map((cell) => (cell === null || cell === undefined ? "" : String(cell))));
+  return matrix.map((row) =>
+    row.map((cell) => (cell === null || cell === undefined ? "" : String(cell))),
+  );
 }
 
 export async function parseRecordsFile(args: {

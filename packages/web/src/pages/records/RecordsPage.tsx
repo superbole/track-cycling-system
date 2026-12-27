@@ -1,11 +1,7 @@
 import type { AuthMeResponse, RecordsListOfficialResponse } from "@tcs/shared";
 import { useCallback, useEffect, useState } from "react";
 import { fetchAuthMe, fetchMeeting, isApiError } from "../../api";
-import {
-  fetchRecords,
-  isRecordsApiError,
-  lockMeetingRecords,
-} from "../../api/recordsApi";
+import { fetchRecords, isRecordsApiError, lockMeetingRecords } from "../../api/recordsApi";
 import { formatDurationMs } from "../../lib/formatTime";
 import { effectiveOfficialRoles } from "../../lib/entryPermissions";
 import { canImportRecords, canLockRecords } from "../../lib/recordsPermissions";
@@ -47,10 +43,7 @@ export function RecordsPage({ meetingId }: RecordsPageProps) {
       const roles = effectiveOfficialRoles(auth);
       setCanImport(canImportRecords(roles));
       setCanLock(canLockRecords(roles));
-      const [listed, meeting] = await Promise.all([
-        fetchRecords(scopedId),
-        fetchMeeting(scopedId),
-      ]);
+      const [listed, meeting] = await Promise.all([fetchRecords(scopedId), fetchMeeting(scopedId)]);
       setRecords(listed);
       setPhase({ kind: "ready", meetingName: meeting.name });
     } catch (error) {
@@ -141,14 +134,21 @@ export function RecordsPage({ meetingId }: RecordsPageProps) {
           )}
           {canLock && !records.allLocked && records.records.length > 0 ? (
             <p className="form-actions">
-              <button type="button" className="button button--primary" disabled={pending} onClick={() => void onLock()}>
+              <button
+                type="button"
+                className="button button--primary"
+                disabled={pending}
+                onClick={() => void onLock()}
+              >
                 {pending ? "Locking…" : "Lock all records (PC)"}
               </button>
             </p>
           ) : null}
           {message ? <p className="status__body">{message}</p> : null}
           {records.records.length === 0 ? (
-            <p className="status__body">No records imported yet.{canImport ? " Use Import file." : ""}</p>
+            <p className="status__body">
+              No records imported yet.{canImport ? " Use Import file." : ""}
+            </p>
           ) : (
             <div className="table-scroll">
               <table className="data-table">

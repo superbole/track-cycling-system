@@ -86,13 +86,8 @@ export function findRecordByKey(
         WHERE meeting_id = ? AND scope = ? AND COALESCE(province, '') = COALESCE(?, '')
           AND gender = ? AND record_category = ? AND discipline = '1500m'`,
     )
-    .get(
-      args.meetingId,
-      args.scope,
-      args.province,
-      args.gender,
-      args.recordCategory,
-    ) as RecordDbRow | undefined;
+    .get(args.meetingId, args.scope, args.province, args.gender, args.recordCategory) as
+    RecordDbRow | undefined;
   return row ? mapRow(row) : null;
 }
 
@@ -142,9 +137,7 @@ export function replaceMeetingRecordsImport(args: {
 }): { importedCount: number; replacedCount: number } {
   const { db, meetingId, scope, province, sourceFile, records } = args;
   const now = utcNowIso();
-  const incomingKeys = new Set(
-    records.map((r) => `${r.gender}\0${r.recordCategory}`),
-  );
+  const incomingKeys = new Set(records.map((r) => `${r.gender}\0${r.recordCategory}`));
   const importGenders = new Set(records.map((r) => r.gender as RecordGender));
 
   const run = db.transaction(() => {
@@ -309,7 +302,13 @@ export function distinctRecordCategoriesByGender(
       `SELECT gender, record_category FROM Record WHERE meeting_id = ? GROUP BY gender, record_category`,
     )
     .all(meetingId) as Array<{ gender: "M" | "W"; record_category: string }>;
-  const M = rows.filter((r) => r.gender === "M").map((r) => r.record_category).sort();
-  const W = rows.filter((r) => r.gender === "W").map((r) => r.record_category).sort();
+  const M = rows
+    .filter((r) => r.gender === "M")
+    .map((r) => r.record_category)
+    .sort();
+  const W = rows
+    .filter((r) => r.gender === "W")
+    .map((r) => r.record_category)
+    .sort();
   return { M, W };
 }

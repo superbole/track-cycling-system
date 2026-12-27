@@ -149,5 +149,10 @@ export function mergeRecordsParseResults(parts: RecordsParseResult[]): RecordsPa
   const records = parts.flatMap((p) => p.records);
   const errors = parts.flatMap((p) => p.errors);
   const categories = [...new Set(records.map((r) => r.recordCategory))].sort();
-  return { valid: errors.length === 0 && records.length > 0, records, recordCategories: categories, errors };
+  return {
+    valid: errors.length === 0 && records.length > 0,
+    records,
+    recordCategories: categories,
+    errors,
+  };
 }
