@@ -5,7 +5,7 @@
 
 ## What this role does
 
-Second in charge to the PC on race day: rider status codes (DNF, DSQ, WBC, REL), lap gains/losses (pending TD confirmation), and sign-off of provisional results and record flags.
+Second in charge to the PC on race day: DNS on the start list before the race starts (on the Starter's behalf; Starter is out of the V1 app), rider status codes (DNF, DSQ, WBC, REL) on the race screen, lap gains/losses (pending TD confirmation), and sign-off of provisional results and record flags.
 
 ## Sign in
 
@@ -19,6 +19,7 @@ Allowed (see SPEC.md 5.6):
 - View races, start lists and results
 - Enter sprints / finishing order / final-lap order when covering for a judge (proposed)
 - Record lap gains and losses (maintainer's understanding, to confirm with TD)
+- Mark DNS on the start list until the race leaves `scheduled` / `start_list` (including when the list is closed)
 - Set DNF, DSQ, WBC, and REL (proposed)
 - Sign off results (provisional → official) and sign off record flags
 - Move a race to `racing` or `provisional`
@@ -31,7 +32,8 @@ Not allowed:
 
 ## V1 workflows
 
-- [ ] Set DNF, DSQ, WBC (and REL when used).
+- [ ] On the start list, swipe **right** (or use the desktop control) to mark **DNS** before the start; clear DNS from the scratch section when needed.
+- [ ] Set DNF, DSQ, WBC (and REL when used) on the race screen.
 - [ ] Record lap gains and losses on Points Race (confirm with PC/TD if unsure).
 - [ ] Review computed results and category split.
 - [ ] Sign off provisional → official; confirm record flags on 1500m when shown.

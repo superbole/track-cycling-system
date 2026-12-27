@@ -13,6 +13,7 @@ import type { SqliteDatabase } from "../db/open.js";
 import { utcNowIso } from "../db/time.js";
 import { getEntryJoin, toEntryResponse, type EntryJoinRow } from "../entries/store.js";
 import { RaceWriteError } from "../races/errors.js";
+import { getMeetingById } from "../auth/meetings.js";
 import { getRaceById, toRaceResponse } from "../races/store.js";
 
 type StartListRow = {
@@ -100,11 +101,12 @@ function entryEligibleForRace(
 function resolvePutStartSide(
   row: PutStartListInput["entries"][number],
   prior: StartListRow | undefined,
+  defaultWhenSidesEnabled: StartListRow["startSide"],
 ): StartListRow["startSide"] {
   if (row.startSide !== undefined) {
     return row.startSide;
   }
-  return prior?.startSide ?? null;
+  return prior?.startSide ?? defaultWhenSidesEnabled;
 }
 
 export function listEligibleEntries(
@@ -236,6 +238,10 @@ export function applyStartListPut(
     return null;
   }
 
+  const meeting = getMeetingById(db, race.meetingId);
+  const sidesEnabled = Boolean(meeting?.startListUseRailSides);
+  const defaultSide: StartListRow["startSide"] = sidesEnabled ? "rail" : null;
+
   const categoryIds = new Set(toRaceResponse(race).categories);
   const merged = mergeSeedEntries(db, raceId, input);
   const existingRows = listStartListRows(db, raceId);
@@ -283,7 +289,7 @@ export function applyStartListPut(
         raceId,
         row.entryId,
         row.startPosition,
-        resolvePutStartSide(row, prior),
+        resolvePutStartSide(row, prior, defaultSide),
         prior?.status ?? null,
         prior?.statusNote ?? null,
         prior?.relToPlace ?? null,

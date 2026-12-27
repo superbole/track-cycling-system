@@ -193,9 +193,9 @@ export const PERMISSION_MATRIX: Record<PermissionAction, MatrixRow> = {
     system_admin: N,
   },
   set_dns: {
-    race_secretary: Y,
+    race_secretary: N,
     judge: N,
-    judge_referee: N,
+    judge_referee: Y,
     pc: Y,
     race_director: N,
     live_screen: N,

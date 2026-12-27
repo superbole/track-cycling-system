@@ -1,10 +1,12 @@
 import {
+  canPerform,
   MeetingIdParamsSchema,
   MeetingResponseSchema,
   UpdateMeetingInputSchema,
   type MeetingResponse,
+  type PermissionAction,
 } from "@tcs/shared";
-import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest, preHandlerHookHandler } from "fastify";
 import {
   MeetingUpdateError,
   PublishMeetingError,
@@ -42,6 +44,7 @@ function meetingToResponse(meeting: MeetingRow): MeetingResponse {
     province: meeting.province,
     publishedAt: meeting.publishedAt,
     closedAt: meeting.closedAt,
+    startListUseRailSides: Boolean(meeting.startListUseRailSides),
     version: meeting.version,
   });
 }
@@ -64,6 +67,26 @@ export async function registerMeetingRoutes(
     }
     delete request.auth;
     void sendApiError(reply, 401, "unauthorized", "Authentication required");
+  };
+
+  const requireMeetingPatchPermission: preHandlerHookHandler = async (request, reply) => {
+    if (!request.rbac) {
+      return sendApiError(reply, 401, "unauthorized", "Authentication required");
+    }
+    let action: PermissionAction = "edit_meeting_before_publication";
+    const parsed = UpdateMeetingInputSchema.safeParse(request.body ?? {});
+    if (parsed.success) {
+      const { version: _version, ...fields } = parsed.data;
+      const keys = Object.keys(fields).filter(
+        (key) => fields[key as keyof typeof fields] !== undefined,
+      );
+      if (keys.length === 1 && keys[0] === "startListUseRailSides") {
+        action = "manage_start_list";
+      }
+    }
+    if (!canPerform(request.rbac!.roles, action)) {
+      return sendApiError(reply, 403, "forbidden", "You do not have permission to perform this action");
+    }
   };
 
   app.get(
@@ -90,7 +113,8 @@ export async function registerMeetingRoutes(
       // Permissions (RBAC) first — before idempotency or version (SPEC.md 6.1).
       preHandler: [
         attachAuth,
-        guards.requirePermission("edit_meeting_before_publication"),
+        guards.attachRoles,
+        requireMeetingPatchPermission,
         guards.requireMeetingScope,
       ],
     },

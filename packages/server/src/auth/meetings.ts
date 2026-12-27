@@ -15,7 +15,8 @@ import { loadOfficialRoles } from "../rbac/load-roles.js";
 
 const MEETING_SELECT = `SELECT id, name, start_date AS startDate, end_date AS endDate, venue,
               track_length_m AS trackLengthM, level, province,
-              published_at AS publishedAt, closed_at AS closedAt, version
+              published_at AS publishedAt, closed_at AS closedAt,
+              start_list_use_rail_sides AS startListUseRailSides, version
        FROM Meeting`;
 
 export type MeetingRow = {
@@ -29,6 +30,7 @@ export type MeetingRow = {
   province: string | null;
   publishedAt: string | null;
   closedAt: string | null;
+  startListUseRailSides: boolean;
   version: number;
 };
 
@@ -81,7 +83,13 @@ export type CreateOfficialOptions = {
 
 /** Load one meeting by id, or undefined when missing. */
 export function getMeetingById(db: SqliteDatabase, meetingId: string): MeetingRow | undefined {
-  return db.prepare(`${MEETING_SELECT} WHERE id = ?`).get(meetingId) as MeetingRow | undefined;
+  const row = db.prepare(`${MEETING_SELECT} WHERE id = ?`).get(meetingId) as
+    | (Omit<MeetingRow, "startListUseRailSides"> & { startListUseRailSides: number | boolean })
+    | undefined;
+  if (!row) {
+    return undefined;
+  }
+  return { ...row, startListUseRailSides: Boolean(row.startListUseRailSides) };
 }
 
 /**
@@ -103,6 +111,16 @@ export function applyMeetingUpdate(
     return null;
   }
 
+  const railsOnlyPatch =
+    patch.startListUseRailSides !== undefined &&
+    patch.name === undefined &&
+    patch.startDate === undefined &&
+    patch.endDate === undefined &&
+    patch.venue === undefined &&
+    patch.trackLengthM === undefined &&
+    patch.level === undefined &&
+    patch.province === undefined;
+
   const next = {
     name: patch.name ?? current.name,
     startDate: patch.startDate ?? current.startDate,
@@ -111,6 +129,10 @@ export function applyMeetingUpdate(
     trackLengthM: patch.trackLengthM ?? current.trackLengthM,
     level: patch.level ?? current.level,
     province: patch.province !== undefined ? patch.province : current.province,
+    startListUseRailSides:
+      patch.startListUseRailSides !== undefined
+        ? patch.startListUseRailSides
+        : current.startListUseRailSides,
   };
 
   if (next.endDate < next.startDate) {
@@ -125,7 +147,7 @@ export function applyMeetingUpdate(
   }
   // Permission is "edit meeting details before publication" (SPEC.md 5.6), so
   // a published meeting rejects every field, not only distances (SPEC.md 3.3).
-  if (current.publishedAt) {
+  if (current.publishedAt && !railsOnlyPatch) {
     throw new MeetingUpdateError(
       "meeting_published",
       409,
@@ -138,7 +160,8 @@ export function applyMeetingUpdate(
     .prepare(
       `UPDATE Meeting SET
          name = ?, start_date = ?, end_date = ?, venue = ?, track_length_m = ?,
-         level = ?, province = ?, version = version + 1, updated_at = ?
+         level = ?, province = ?, start_list_use_rail_sides = ?,
+         version = version + 1, updated_at = ?
        WHERE id = ? AND version = ?`,
     )
     .run(
@@ -149,6 +172,7 @@ export function applyMeetingUpdate(
       next.trackLengthM,
       next.level,
       next.province,
+      next.startListUseRailSides ? 1 : 0,
       now,
       meetingId,
       expectedVersion,
@@ -218,8 +242,8 @@ export function createMeeting(
     db.prepare(
       `INSERT INTO Meeting (
         id, name, start_date, end_date, venue, track_length_m, level, province,
-        published_at, closed_at, version, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, 0, ?, ?)`,
+        published_at, closed_at, start_list_use_rail_sides, version, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, 0, ?, ?)`,
     ).run(
       id,
       parsed.name,
@@ -229,6 +253,7 @@ export function createMeeting(
       parsed.trackLengthM,
       parsed.level,
       province,
+      parsed.startListUseRailSides ? 1 : 0,
       now,
       now,
     );
@@ -265,6 +290,7 @@ export function createMeeting(
     province,
     publishedAt: null,
     closedAt: null,
+    startListUseRailSides: parsed.startListUseRailSides ?? false,
     version: 0,
   };
 }

@@ -99,6 +99,7 @@ describe("EntriesPage", () => {
       province: null,
       publishedAt: null,
       closedAt: null,
+      startListUseRailSides: false,
       version: 0,
     });
     vi.mocked(api.fetchMeetingCategories).mockResolvedValue({
@@ -151,6 +152,7 @@ describe("EntriesPage", () => {
       province: null,
       publishedAt: null,
       closedAt: null,
+      startListUseRailSides: false,
       version: 0,
     });
     vi.mocked(api.fetchMeetingCategories).mockResolvedValue({
@@ -200,6 +202,7 @@ describe("EntriesPage", () => {
       province: null,
       publishedAt: null,
       closedAt: null,
+      startListUseRailSides: false,
       version: 0,
     });
     vi.mocked(api.fetchMeetingCategories).mockResolvedValue({

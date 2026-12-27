@@ -19,6 +19,7 @@ import {
   fetchRaces,
   isApiError,
   isRaceVersionConflict,
+  patchMeeting,
   publishMeeting,
   updateRace,
   updateRaceStatus,
@@ -340,6 +341,34 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
     }
   };
 
+  const toggleStartListSides = async (checked: boolean) => {
+    if (page.kind !== "ok" || !canToggleStartListSides) {
+      return;
+    }
+    const binding = resolveIdempotencyKey(
+      idempotencyBindingRef.current,
+      `start-list-sides-${checked}-${page.meeting.version}`,
+    );
+    idempotencyBindingRef.current = binding;
+    setPending(true);
+    setFormError(null);
+    try {
+      const meeting = await patchMeeting(
+        page.meeting.id,
+        { startListUseRailSides: checked },
+        binding.key,
+        page.meeting.version,
+      );
+      setPage({ ...page, meeting });
+      idempotencyBindingRef.current = clearIdempotentWriteBinding();
+    } catch (error) {
+      setFormError(isApiError(error) ? error.message : "Could not update start list setting");
+      idempotencyBindingRef.current = clearIdempotentWriteBinding();
+    } finally {
+      setPending(false);
+    }
+  };
+
   const confirmCancel = async () => {
     if (page.kind !== "ok" || !statusRaceId || !cancelReason.trim()) {
       setFormError("Cancel reason is required.");
@@ -388,6 +417,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
   const roles = effectiveOfficialRoles(page.auth);
   const canEdit = canBuildProgramme(roles) && !page.meeting.publishedAt;
   const canPublish = canBuildProgramme(roles) && !page.meeting.publishedAt;
+  const canToggleStartListSides = canBuildProgramme(roles);
   const canStatus = canChangeRaceStatus(roles);
 
   const isRaceSetupLocked = (race: RaceResponse): boolean =>
@@ -430,6 +460,17 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
       ) : null}
 
       <section className="status">
+        {canToggleStartListSides ? (
+          <label className="programme-start-list-sides" data-testid="start-list-rail-sides">
+            <input
+              type="checkbox"
+              checked={page.meeting.startListUseRailSides}
+              disabled={pending}
+              onChange={(event) => void toggleStartListSides(event.target.checked)}
+            />
+            Use rail and blue band on start lists
+          </label>
+        ) : null}
         <div className="entries-toolbar">
           {canEdit ? (
             <button type="button" className="button" onClick={openCreate}>

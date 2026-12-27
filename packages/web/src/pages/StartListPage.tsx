@@ -1,15 +1,16 @@
 import {
-  RIDER_STATUS_CODES,
   type AuthMeResponse,
+  type MeetingResponse,
   type RaceResponse,
+  type RiderStatusCode,
   type StartListEntryOfficial,
   type StartListResponse,
-  type StartSide,
 } from "@tcs/shared";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import {
   closeStartList,
   fetchAuthMe,
+  fetchMeeting,
   fetchRace,
   fetchStartList,
   isApiError,
@@ -19,18 +20,36 @@ import {
   updateStartListRiderStatus,
 } from "../api";
 import { DemoRoleBanner } from "../components/DemoRoleBanner";
-import {
-  canChangeRiderStatus,
-  canCloseOrOpenStartList,
-  canEditStartListRows,
-  canManageStartList,
-} from "../lib/startListPermissions";
+import { StartListRiderRow } from "../components/start-list/StartListRiderRow";
+import { disciplineLabel } from "../lib/disciplineLabel";
 import { effectiveOfficialRoles } from "../lib/entryPermissions";
 import {
   clearIdempotentWriteBinding,
   resolveIdempotencyKey,
   type IdempotentWriteBinding,
 } from "../lib/idempotentWrite";
+import {
+  applyServerListToDraft,
+  buildPutEntries,
+  countMissingEligible,
+  draftEquals,
+  initDraft,
+  moveActiveEntry,
+  nudgeActiveEntry,
+  officialRows,
+  orderedActiveIds,
+  type DraftState,
+} from "../lib/startListDraft";
+import {
+  canChangeRiderStatus,
+  canCloseOrOpenStartList,
+  canEditStartListRows,
+  canManageStartList,
+  isRaceBeforeStart,
+  isReadOnlyLineStatus,
+  swipeActionsForRoles,
+  type SwipeAction,
+} from "../lib/startListPermissions";
 
 export type StartListPageProps = {
   meetingId: string;
@@ -42,11 +61,15 @@ type PageState =
   | {
       kind: "ok";
       auth: AuthMeResponse;
+      meeting: MeetingResponse;
       race: RaceResponse;
       startList: StartListResponse;
     }
   | { kind: "denied"; message: string }
   | { kind: "error"; message: string };
+
+const STATUS_VERSION_CONFLICT_MESSAGE =
+  "This start list was updated elsewhere (for example after a reorder). Reload the list below and try your status change again.";
 
 function resolveMeetingId(auth: AuthMeResponse, routeMeetingId: string): string | null {
   if (auth.kind === "official") {
@@ -55,35 +78,36 @@ function resolveMeetingId(auth: AuthMeResponse, routeMeetingId: string): string 
   return routeMeetingId;
 }
 
-function riderLabel(row: StartListEntryOfficial): string {
-  return `#${row.entry.raceNumber} ${row.entry.firstName} ${row.entry.lastName}`;
-}
-
-function draftFromStartList(startList: StartListResponse): {
-  positions: Record<string, number>;
-  sides: Record<string, StartSide | null>;
-} {
-  const positions: Record<string, number> = {};
-  const sides: Record<string, StartSide | null> = {};
-  for (const row of startList.entries) {
-    if ("csaId" in row.entry) {
-      positions[row.entryId] = row.startPosition;
-      sides[row.entryId] = row.startSide;
-    }
+function contextualNote(startList: StartListResponse, raceStatus: string): string | null {
+  if (startList.startListClosedAt) {
+    return "Start list closed";
   }
-  return { positions, sides };
+  if (!isRaceBeforeStart(raceStatus)) {
+    return `Race is ${raceStatus}`;
+  }
+  return null;
 }
 
-const STATUS_VERSION_CONFLICT_MESSAGE =
-  "This start list was updated elsewhere (for example after a reorder). Reload the list below and try your status change again.";
+function statusFromSwipe(action: SwipeAction): RiderStatusCode {
+  return action === "dns" ? "DNS" : "WD";
+}
+
+type ListSection = "rail" | "blue" | "plain";
 
 export function StartListPage({ meetingId, raceId }: StartListPageProps) {
   const [page, setPage] = useState<PageState>({ kind: "loading" });
-  const [draftPositions, setDraftPositions] = useState<Record<string, number>>({});
-  const [draftSides, setDraftSides] = useState<Record<string, StartSide | null>>({});
+  const [draft, setDraft] = useState<DraftState | null>(null);
+  const [baseline, setBaseline] = useState<DraftState | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [draggingEntryId, setDraggingEntryId] = useState<string | null>(null);
   const idempotencyBindingRef = useRef<IdempotentWriteBinding | null>(null);
+
+  const syncDraftFromList = useCallback((list: StartListResponse, useRailSides: boolean) => {
+    const next = initDraft(list, useRailSides);
+    setDraft(next);
+    setBaseline(next);
+  }, []);
 
   const load = useCallback(async () => {
     setPage({ kind: "loading" });
@@ -94,93 +118,85 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
         setPage({ kind: "denied", message: "This meeting is outside your session scope." });
         return;
       }
-      const [race, startList] = await Promise.all([fetchRace(raceId), fetchStartList(raceId)]);
+      const [meeting, race, startList] = await Promise.all([
+        fetchMeeting(scopedId),
+        fetchRace(raceId),
+        fetchStartList(raceId),
+      ]);
       if (race.meetingId !== scopedId) {
         setPage({ kind: "denied", message: "This race is outside your meeting scope." });
         return;
       }
-      const draft = draftFromStartList(startList);
-      setDraftPositions(draft.positions);
-      setDraftSides(draft.sides);
-      setPage({ kind: "ok", auth, race, startList });
+      syncDraftFromList(startList, meeting.startListUseRailSides);
+      setPage({ kind: "ok", auth, meeting, race, startList });
     } catch (error) {
       setPage({
         kind: "error",
         message: isApiError(error) ? error.message : "Unable to load start list",
       });
     }
-  }, [meetingId, raceId]);
+  }, [meetingId, raceId, syncDraftFromList]);
 
   useEffect(() => {
-    let cancelled = false;
-    const run = async () => {
-      setPage({ kind: "loading" });
-      try {
-        const auth = await fetchAuthMe();
-        if (cancelled) {
-          return;
-        }
-        const scopedId = resolveMeetingId(auth, meetingId);
-        if (!scopedId) {
-          setPage({ kind: "denied", message: "This meeting is outside your session scope." });
-          return;
-        }
-        const [race, startList] = await Promise.all([fetchRace(raceId), fetchStartList(raceId)]);
-        if (cancelled) {
-          return;
-        }
-        if (race.meetingId !== scopedId) {
-          setPage({ kind: "denied", message: "This race is outside your meeting scope." });
-          return;
-        }
-        const draft = draftFromStartList(startList);
-        setDraftPositions(draft.positions);
-        setDraftSides(draft.sides);
-        setPage({ kind: "ok", auth, race, startList });
-      } catch (error) {
-        if (!cancelled) {
-          setPage({
-            kind: "error",
-            message: isApiError(error) ? error.message : "Unable to load start list",
-          });
-        }
-      }
-    };
-    void run();
-    return () => {
-      cancelled = true;
-    };
-  }, [meetingId, raceId]);
+    void load();
+  }, [load]);
 
   const roles = useMemo(
     () => (page.kind === "ok" ? effectiveOfficialRoles(page.auth) : []),
     [page],
   );
 
+  const useRailSides = page.kind === "ok" ? page.meeting.startListUseRailSides : false;
   const canManage = canManageStartList(roles);
   const canEditRows =
     page.kind === "ok" &&
+    draft != null &&
     canEditStartListRows(roles, page.startList.startListClosedAt, page.race.status);
   const canCloseOpen = page.kind === "ok" && canCloseOrOpenStartList(roles, page.race.status);
+  const dirty =
+    page.kind === "ok" && draft != null && baseline != null
+      ? !draftEquals(draft, baseline, useRailSides)
+      : false;
+  const swipe = page.kind === "ok" ? swipeActionsForRoles(roles, page.race.status) : {};
+
+  const rowById = useMemo(() => {
+    if (page.kind !== "ok") {
+      return new Map<string, StartListEntryOfficial>();
+    }
+    return new Map(officialRows(page.startList).map((row) => [row.entryId, row] as const));
+  }, [page]);
+
+  const positionById = useMemo(() => {
+    if (!draft) {
+      return new Map<string, number>();
+    }
+    const map = new Map<string, number>();
+    orderedActiveIds(draft, useRailSides).forEach((id, index) => {
+      map.set(id, index + 1);
+    });
+    return map;
+  }, [draft, useRailSides]);
+
+  const scratchRows = useMemo(() => {
+    if (page.kind !== "ok") {
+      return [];
+    }
+    return officialRows(page.startList)
+      .filter((row) => row.status === "DNS" || row.status === "WD")
+      .sort((a, b) => a.startPosition - b.startPosition);
+  }, [page]);
 
   const saveList = async (seed: boolean) => {
-    if (page.kind !== "ok" || !canEditRows) {
+    if (page.kind !== "ok" || !draft || !canEditRows) {
       return;
     }
     setPending(true);
     setFormError(null);
-    const fingerprint = `start-list-put-${raceId}-${JSON.stringify({ draftPositions, draftSides })}`;
+    const entries = buildPutEntries(page.startList, draft, useRailSides);
+    const fingerprint = `start-list-put-${raceId}-${JSON.stringify(entries)}-${seed}`;
     const binding = resolveIdempotencyKey(idempotencyBindingRef.current, fingerprint);
     idempotencyBindingRef.current = binding;
     try {
-      const entries = page.startList.entries
-        .filter((row): row is StartListEntryOfficial => "csaId" in row.entry)
-        .map((row) => ({
-          entryId: row.entryId,
-          startPosition: draftPositions[row.entryId] ?? row.startPosition,
-          startSide: draftSides[row.entryId] ?? row.startSide,
-          version: row.version,
-        }));
       const startList = await putStartList(
         raceId,
         { entries, seed },
@@ -189,11 +205,19 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
       );
       const race = await fetchRace(raceId);
       idempotencyBindingRef.current = clearIdempotentWriteBinding();
-      setPage({ kind: "ok", auth: page.auth, race, startList });
+      syncDraftFromList(startList, useRailSides);
+      setPage({ kind: "ok", auth: page.auth, meeting: page.meeting, race, startList });
     } catch (error) {
       if (isStartListVersionConflict(error)) {
         setFormError(error.message);
-        setPage({ kind: "ok", auth: page.auth, race: page.race, startList: error.current });
+        syncDraftFromList(error.current, useRailSides);
+        setPage({
+          kind: "ok",
+          auth: page.auth,
+          meeting: page.meeting,
+          race: page.race,
+          startList: error.current,
+        });
       } else {
         setFormError(isApiError(error) ? error.message : "Save failed");
       }
@@ -205,6 +229,14 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
   const toggleClose = async (close: boolean) => {
     if (page.kind !== "ok" || !canCloseOpen) {
       return;
+    }
+    if (close && dirty) {
+      const ok = window.confirm(
+        "You have unsaved order changes. Close the start list anyway? Unsaved changes will be lost.",
+      );
+      if (!ok) {
+        return;
+      }
     }
     setPending(true);
     setFormError(null);
@@ -218,7 +250,8 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
         ? await closeStartList(raceId, binding.key, page.race.version)
         : await openStartList(raceId, binding.key, page.race.version);
       const startList = await fetchStartList(raceId);
-      setPage({ kind: "ok", auth: page.auth, race, startList });
+      syncDraftFromList(startList, useRailSides);
+      setPage({ kind: "ok", auth: page.auth, meeting: page.meeting, race, startList });
     } catch (error) {
       setFormError(isApiError(error) ? error.message : "Update failed");
     } finally {
@@ -226,14 +259,22 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
     }
   };
 
-  const setStatus = async (
-    row: StartListEntryOfficial,
-    status: (typeof RIDER_STATUS_CODES)[number] | "",
-  ) => {
+  const applyStatusResponse = (startList: StartListResponse) => {
+    if (page.kind !== "ok" || !draft || !baseline) {
+      return;
+    }
+    if (!dirty) {
+      syncDraftFromList(startList, useRailSides);
+    } else {
+      setDraft(applyServerListToDraft(draft, startList, useRailSides));
+    }
+    setPage({ kind: "ok", auth: page.auth, meeting: page.meeting, race: page.race, startList });
+  };
+
+  const setStatus = async (row: StartListEntryOfficial, nextStatus: RiderStatusCode | null) => {
     if (page.kind !== "ok") {
       return;
     }
-    const nextStatus = status === "" ? null : status;
     if (!canChangeRiderStatus(roles, row.status, nextStatus, page.race.status)) {
       return;
     }
@@ -241,7 +282,7 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
     setFormError(null);
     const binding = resolveIdempotencyKey(
       idempotencyBindingRef.current,
-      `status-${row.entryId}-${status || "clear"}-${row.version}`,
+      `status-${row.entryId}-${nextStatus ?? "clear"}-${row.version}`,
     );
     try {
       const startList = await updateStartListRiderStatus(
@@ -251,14 +292,11 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
         binding.key,
         row.version,
       );
-      setPage({ kind: "ok", auth: page.auth, race: page.race, startList });
+      applyStatusResponse(startList);
     } catch (error) {
       if (isStartListVersionConflict(error)) {
-        const draft = draftFromStartList(error.current);
-        setDraftPositions(draft.positions);
-        setDraftSides(draft.sides);
         setFormError(STATUS_VERSION_CONFLICT_MESSAGE);
-        setPage({ kind: "ok", auth: page.auth, race: page.race, startList: error.current });
+        applyStatusResponse(error.current);
       } else {
         setFormError(isApiError(error) ? error.message : "Status update failed");
       }
@@ -267,29 +305,88 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
     }
   };
 
-  const moveRow = (entryId: string, direction: -1 | 1) => {
-    if (!canEditRows || page.kind !== "ok") {
+  const onSwipeAction = (row: StartListEntryOfficial, action: SwipeAction) => {
+    void setStatus(row, statusFromSwipe(action));
+  };
+
+  const handleDropOn = (targetSection: ListSection, insertBeforeId: string | null) => {
+    if (!draft || !draggingEntryId || !canEditRows) {
       return;
     }
-    const ordered = [...page.startList.entries]
-      .filter((row): row is StartListEntryOfficial => "csaId" in row.entry)
-      .sort(
-        (a, b) =>
-          (draftPositions[a.entryId] ?? a.startPosition) -
-          (draftPositions[b.entryId] ?? b.startPosition),
-      );
-    const index = ordered.findIndex((row) => row.entryId === entryId);
-    const swapIndex = index + direction;
-    if (index < 0 || swapIndex < 0 || swapIndex >= ordered.length) {
-      return;
+    setDraft(moveActiveEntry(draft, draggingEntryId, targetSection, insertBeforeId, useRailSides));
+    setDraggingEntryId(null);
+  };
+
+  const renderActiveList = (section: ListSection, entryIds: string[], title?: string) => {
+    if (page.kind !== "ok" || !draft) {
+      return null;
     }
-    const next = { ...draftPositions };
-    const currentPos = next[entryId] ?? ordered[index]!.startPosition;
-    const swapId = ordered[swapIndex]!.entryId;
-    const swapPos = next[swapId] ?? ordered[swapIndex]!.startPosition;
-    next[entryId] = swapPos;
-    next[swapId] = currentPos;
-    setDraftPositions(next);
+    return (
+      <div key={section} className="start-list-section">
+        {title ? <h2 className="start-list-section__title">{title}</h2> : null}
+        <ul
+          className="start-list-ul"
+          onDragOver={(event) => {
+            event.preventDefault();
+          }}
+          onDrop={(event) => {
+            event.preventDefault();
+            handleDropOn(section, null);
+          }}
+        >
+          {entryIds.map((entryId) => {
+            const row = rowById.get(entryId);
+            if (!row) {
+              return null;
+            }
+            const readOnly = isReadOnlyLineStatus(row.status);
+            const editableRow = canEditRows && !readOnly;
+            const dragHandleProps = editableRow
+              ? {
+                  draggable: true as const,
+                  onDragStart: () => setDraggingEntryId(entryId),
+                  onDragEnd: () => setDraggingEntryId(null),
+                  onKeyDown: (event: KeyboardEvent) => {
+                    if (event.key === "ArrowUp") {
+                      event.preventDefault();
+                      setDraft(nudgeActiveEntry(draft, entryId, -1, useRailSides));
+                    }
+                    if (event.key === "ArrowDown") {
+                      event.preventDefault();
+                      setDraft(nudgeActiveEntry(draft, entryId, 1, useRailSides));
+                    }
+                  },
+                  tabIndex: 0,
+                  "aria-label": `Reorder rider ${row.entry.raceNumber}`,
+                }
+              : undefined;
+            return (
+              <StartListRiderRow
+                key={entryId}
+                row={row}
+                position={positionById.get(entryId) ?? row.startPosition}
+                editable={editableRow}
+                swipe={swipe}
+                onSwipeAction={(action) => onSwipeAction(row, action)}
+                readOnlyStatus={readOnly ? row.status : null}
+                dropTargetProps={{
+                  onDragOver: (event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                  },
+                  onDrop: (event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    handleDropOn(section, entryId);
+                  },
+                }}
+                {...(dragHandleProps ? { dragHandleProps } : {})}
+              />
+            );
+          })}
+        </ul>
+      </div>
+    );
   };
 
   if (page.kind === "loading") {
@@ -308,6 +405,10 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
     );
   }
 
+  if (!draft) {
+    return null;
+  }
+
   const demoBanner =
     page.auth.kind === "system_admin" && page.auth.demoMode ? (
       <DemoRoleBanner
@@ -319,32 +420,25 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
     ) : null;
 
   const closed = page.startList.startListClosedAt != null;
+  const note = contextualNote(page.startList, page.race.status);
+  const missingCount = countMissingEligible(page.startList);
 
   return (
     <div className="shell shell--wide" data-testid="start-list-page">
       {demoBanner}
-      <header className="shell__header">
-        <p className="shell__eyebrow">Race Secretary</p>
-        <h1 className="shell__title">
-          Start list — event {page.race.eventNo} ({page.race.raceGroup})
+      <header className="shell__header shell__header--compact">
+        <h1 className="start-list-heading">
+          <span className="start-list-heading__main">
+            {page.race.eventNo} · {disciplineLabel(page.race.discipline)}
+          </span>
+          <span className="start-list-heading__group">{page.race.raceGroup}</span>
         </h1>
-        <p className="shell__nav">
+        <p className="shell__nav shell__nav--compact">
           <a href={`/meetings/${meetingId}/programme`}>Programme</a>
-          {" · "}
+          <span aria-hidden> · </span>
           <a href={`/meetings/${meetingId}/entries`}>Entries</a>
         </p>
-        <p className="status__body">
-          Race status: <strong>{page.race.status}</strong>
-          {closed ? (
-            <>
-              {" "}
-              · Start list <strong>closed</strong> at {page.startList.startListClosedAt}
-            </>
-          ) : (
-            <> · Start list open</>
-          )}{" "}
-          · {page.startList.eligibleEntryCount} eligible entries
-        </p>
+        {note ? <p className="start-list-note">{note}</p> : null}
       </header>
 
       {formError ? (
@@ -354,196 +448,87 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
       ) : null}
 
       {canManage ? (
-        <section className="status">
-          <div className="entries-toolbar">
-            {canEditRows ? (
-              <>
-                <button
-                  type="button"
-                  className="button"
-                  disabled={pending}
-                  onClick={() => void saveList(true)}
-                >
-                  Seed &amp; save
-                </button>
-                <button
-                  type="button"
-                  className="button button--secondary"
-                  disabled={pending}
-                  onClick={() => void saveList(false)}
-                >
-                  Save order
-                </button>
-              </>
-            ) : null}
-            {canCloseOpen ? (
-              closed ? (
-                <button
-                  type="button"
-                  className="button button--secondary"
-                  disabled={pending}
-                  onClick={() => void toggleClose(false)}
-                >
-                  Reopen start list
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="button button--secondary"
-                  disabled={pending}
-                  onClick={() => void toggleClose(true)}
-                >
-                  Close start list
-                </button>
-              )
-            ) : null}
-          </div>
-        </section>
+        <div className="start-list-toolbar">
+          {canEditRows && missingCount > 0 ? (
+            <button
+              type="button"
+              className="button button--small"
+              disabled={pending}
+              onClick={() => void saveList(true)}
+            >
+              Add {missingCount} rider{missingCount === 1 ? "" : "s"}
+            </button>
+          ) : null}
+          {canEditRows ? (
+            <button
+              type="button"
+              className="button button--small"
+              disabled={pending || !dirty}
+              onClick={() => void saveList(false)}
+            >
+              Save
+            </button>
+          ) : null}
+          {canCloseOpen ? (
+            <button
+              type="button"
+              className="button button--small button--secondary"
+              disabled={pending}
+              onClick={() => void toggleClose(!closed)}
+            >
+              {closed ? "Reopen" : "Close"}
+            </button>
+          ) : null}
+        </div>
       ) : null}
 
-      <section className="status">
-        {page.startList.entries.length === 0 ? (
+      <section className="start-list-body">
+        {orderedActiveIds(draft, useRailSides).length === 0 && scratchRows.length === 0 ? (
           <p className="status__body">
             No riders on the list yet.
-            {canEditRows ? " Use Seed & save to add eligible entries." : null}
+            {canEditRows && missingCount > 0
+              ? ` Use Add ${missingCount} riders to include eligible entries.`
+              : null}
           </p>
         ) : (
-          <div className="entries-table-wrap">
-            <table className="entries-table start-list-table">
-              <thead>
-                <tr>
-                  <th>Pos</th>
-                  <th>Side</th>
-                  <th>Rider</th>
-                  <th>Status</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {page.startList.entries
-                  .filter((row): row is StartListEntryOfficial => "csaId" in row.entry)
-                  .sort(
-                    (a, b) =>
-                      (draftPositions[a.entryId] ?? a.startPosition) -
-                      (draftPositions[b.entryId] ?? b.startPosition),
-                  )
-                  .map((row) => (
-                    <tr key={row.id}>
-                      <td>
-                        {canEditRows ? (
-                          <input
-                            className="input input--narrow"
-                            inputMode="numeric"
-                            aria-label={`Start position for ${riderLabel(row)}`}
-                            value={String(draftPositions[row.entryId] ?? row.startPosition)}
-                            onChange={(event) => {
-                              const value = Number.parseInt(event.target.value, 10);
-                              if (Number.isFinite(value) && value > 0) {
-                                setDraftPositions({
-                                  ...draftPositions,
-                                  [row.entryId]: value,
-                                });
-                              }
-                            }}
-                          />
-                        ) : (
-                          row.startPosition
-                        )}
-                      </td>
-                      <td>
-                        {canEditRows ? (
-                          <select
-                            className="input input--side"
-                            value={
-                              (draftSides[row.entryId] !== undefined
-                                ? draftSides[row.entryId]
-                                : row.startSide) ?? ""
-                            }
-                            aria-label={`Start side for ${riderLabel(row)}`}
-                            onChange={(event) => {
-                              const raw = event.target.value;
-                              const side: StartSide | null = raw === "" ? null : (raw as StartSide);
-                              setDraftSides({ ...draftSides, [row.entryId]: side });
-                            }}
-                          >
-                            <option value="">—</option>
-                            <option value="rail">Rail</option>
-                            <option value="blue_band">Blue</option>
-                          </select>
-                        ) : (
-                          (draftSides[row.entryId] ?? row.startSide ?? "—")
-                        )}
-                      </td>
-                      <td>{riderLabel(row)}</td>
-                      <td>
-                        <select
-                          className="input"
-                          value={row.status ?? ""}
-                          disabled={
-                            pending ||
-                            (!canChangeRiderStatus(roles, row.status, null, page.race.status) &&
-                              !RIDER_STATUS_CODES.some(
-                                (code) =>
-                                  code !== row.status &&
-                                  canChangeRiderStatus(roles, row.status, code, page.race.status),
-                              ))
-                          }
-                          onChange={(event) =>
-                            void setStatus(
-                              row,
-                              event.target.value as (typeof RIDER_STATUS_CODES)[number] | "",
-                            )
-                          }
-                          aria-label={`Status for ${riderLabel(row)}`}
-                        >
-                          <option
-                            value=""
-                            disabled={
-                              !canChangeRiderStatus(roles, row.status, null, page.race.status)
-                            }
-                          >
-                            —
-                          </option>
-                          {RIDER_STATUS_CODES.map((code) => (
-                            <option
-                              key={code}
-                              value={code}
-                              disabled={
-                                !canChangeRiderStatus(roles, row.status, code, page.race.status)
-                              }
-                            >
-                              {code}
-                            </option>
-                          ))}
-                        </select>
-                      </td>
-                      <td>
-                        {canEditRows ? (
-                          <span className="button-row">
-                            <button
-                              type="button"
-                              className="button button--ghost"
-                              aria-label={`Move ${riderLabel(row)} up`}
-                              onClick={() => moveRow(row.entryId, -1)}
-                            >
-                              ↑
-                            </button>
-                            <button
-                              type="button"
-                              className="button button--ghost"
-                              aria-label={`Move ${riderLabel(row)} down`}
-                              onClick={() => moveRow(row.entryId, 1)}
-                            >
-                              ↓
-                            </button>
-                          </span>
-                        ) : null}
-                      </td>
-                    </tr>
-                  ))}
-              </tbody>
-            </table>
-          </div>
+          <>
+            {useRailSides ? (
+              <>
+                {renderActiveList("rail", draft.railOrder, "Rail")}
+                {renderActiveList("blue", draft.blueOrder, "Blue band")}
+              </>
+            ) : (
+              renderActiveList("plain", draft.plainOrder)
+            )}
+            {scratchRows.length > 0 ? (
+              <div className="start-list-section start-list-section--scratch">
+                <h2 className="start-list-section__title">Withdrawn / DNS</h2>
+                <ul className="start-list-ul">
+                  {scratchRows.map((row) => {
+                    const canClear = canChangeRiderStatus(
+                      roles,
+                      row.status,
+                      null,
+                      page.race.status,
+                    );
+                    return (
+                      <StartListRiderRow
+                        key={row.entryId}
+                        row={row}
+                        position={row.startPosition}
+                        editable={false}
+                        swipe={{}}
+                        onSwipeAction={() => {}}
+                        {...(canClear
+                          ? { onClearScratch: () => void setStatus(row, null) }
+                          : {})}
+                      />
+                    );
+                  })}
+                </ul>
+              </div>
+            ) : null}
+          </>
         )}
       </section>
     </div>

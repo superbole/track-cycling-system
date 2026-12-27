@@ -33,6 +33,7 @@ describe("MeetingsListResponseSchema", () => {
       province: null,
       publishedAt: null,
       closedAt: null,
+      startListUseRailSides: false,
       version: 1,
     });
     expect(MeetingsListResponseSchema.parse({ meetings: [meeting] }).meetings).toHaveLength(1);

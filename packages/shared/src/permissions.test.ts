@@ -19,7 +19,6 @@ const EXPECTED_GRANTS: Record<Role, readonly PermissionAction[]> = {
   race_secretary: [
     "view_races",
     "enter_manual_1500m_times",
-    "set_dns",
     "set_wd",
     "set_dnq",
     "manage_start_list",
@@ -52,6 +51,7 @@ const EXPECTED_GRANTS: Record<Role, readonly PermissionAction[]> = {
     "record_lap_gain_loss",
     "sign_off_results",
     "sign_off_record_flags",
+    "set_dns",
     "set_dnf_dsq_wbc",
     "set_rel",
     "move_race_to_racing_or_provisional",

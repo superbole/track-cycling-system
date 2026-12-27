@@ -7,15 +7,17 @@ import {
 } from "./startListPermissions.js";
 
 describe("startListPermissions", () => {
-  it("lets Race Secretary set DNS while the list is closed but the race has not started", () => {
-    expect(canSetRiderStatus(["race_secretary"], "DNS", "scheduled")).toBe(true);
-    expect(canChangeRiderStatus(["race_secretary"], "DNS", null, "start_list")).toBe(true);
+  it("restricts DNS to Judge Referee before start and PC later", () => {
+    expect(canSetRiderStatus(["race_secretary"], "DNS", "scheduled")).toBe(false);
+    expect(canSetRiderStatus(["judge"], "DNS", "scheduled")).toBe(false);
+    expect(canSetRiderStatus(["judge_referee"], "DNS", "start_list")).toBe(true);
+    expect(canSetRiderStatus(["pc"], "DNS", "racing")).toBe(true);
   });
 
-  it("blocks Race Secretary from DNS once the race is racing", () => {
-    expect(canSetRiderStatus(["race_secretary"], "DNS", "racing")).toBe(false);
+  it("lets Race Secretary set WD before the start", () => {
+    expect(canSetRiderStatus(["race_secretary"], "WD", "scheduled")).toBe(true);
     expect(canChangeRiderStatus(["race_secretary"], "WD", null, "racing")).toBe(false);
-    expect(canSetRiderStatus(["pc"], "DNS", "racing")).toBe(true);
+    expect(canSetRiderStatus(["pc"], "WD", "racing")).toBe(true);
   });
 
   it("blocks Race Secretary close/open while racing", () => {

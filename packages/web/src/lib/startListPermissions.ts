@@ -53,7 +53,16 @@ export function canSetRiderStatus(
     return false;
   }
   const beforeStart = isRaceBeforeStart(raceStatus);
-  if ((status === "DNS" || status === "WD" || status === "DNQ") && !beforeStart) {
+  if (status === "DNS") {
+    if (roles.includes("pc")) {
+      return true;
+    }
+    if (!canPerform(roles, "set_dns")) {
+      return false;
+    }
+    return beforeStart;
+  }
+  if ((status === "WD" || status === "DNQ") && !beforeStart) {
     return roles.includes("pc");
   }
   if (
@@ -79,4 +88,34 @@ export function canChangeRiderStatus(
     return false;
   }
   return canSetRiderStatus(roles, from, raceStatus);
+}
+
+export type SwipeAction = "dns" | "wd";
+
+export function swipeActionsForRoles(
+  roles: readonly Role[],
+  raceStatus: string,
+): { right?: SwipeAction; left?: SwipeAction } {
+  const out: { right?: SwipeAction; left?: SwipeAction } = {};
+  if (canChangeRiderStatus(roles, null, "DNS", raceStatus)) {
+    out.right = "dns";
+  }
+  if (canChangeRiderStatus(roles, null, "WD", raceStatus)) {
+    out.left = "wd";
+  }
+  return out;
+}
+
+export function isScratchLineStatus(status: RiderStatusCode | null): boolean {
+  return status === "DNS" || status === "WD";
+}
+
+export function isReadOnlyLineStatus(status: RiderStatusCode | null): boolean {
+  return (
+    status === "DNQ" ||
+    status === "DNF" ||
+    status === "DSQ" ||
+    status === "WBC" ||
+    status === "REL"
+  );
 }

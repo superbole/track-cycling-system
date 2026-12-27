@@ -19,6 +19,7 @@ import {
   RacesListResponseSchema,
   UpdateEntryInputSchema,
   UpdateRaceInputSchema,
+  UpdateMeetingInputSchema,
   UpdateRaceStatusInputSchema,
   PutStartListInputSchema,
   StartListResponseSchema,
@@ -44,6 +45,7 @@ import {
   type OfficialRole,
   type RaceResponse,
   type UpdateEntryInput,
+  type UpdateMeetingInput,
   type UpdateRaceInput,
   type UpdateRaceStatusInput,
   type PutStartListInput,
@@ -611,6 +613,27 @@ export async function updateRaceStatus(
       },
     },
     (data) => RaceResponseSchema.parse(data),
+  );
+}
+
+export async function patchMeeting(
+  meetingId: string,
+  input: UpdateMeetingInput,
+  idempotencyKey: string,
+  expectedVersion: number,
+): Promise<MeetingResponse> {
+  const body = UpdateMeetingInputSchema.parse({ ...input, version: expectedVersion });
+  return writeRaceJson(
+    `/api/v1/meetings/${meetingId}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify(body),
+      headers: {
+        [IDEMPOTENCY_KEY_HEADER]: idempotencyKey,
+        [IF_MATCH_HEADER]: String(expectedVersion),
+      },
+    },
+    (data) => MeetingResponseSchema.parse(data),
   );
 }
 
