@@ -78,6 +78,15 @@ _TODO: screenshots and step-by-step UI once meeting/programme screens land._
 - Choose the file, run **Dry run**, fix every listed row/column error, then **Import entries** to commit (writes are idempotent and audited).
 - API: `POST /api/v1/meetings/{id}/entries/import?dry_run=true` then `POST .../import` with `Idempotency-Key` and `{ "csv": "..." }` body. Race Secretary, Race Director and PC override may import.
 
+#### National records (1500 m)
+
+1. Open **Records** from the home screen or **Entries** nav (`/meetings/{meetingId}/records`).
+2. **Import file:** upload the Cycling SA workbook (`.xlsx`) or a CSV export. V1 reads the men's and women's **1500 m (Rolling Start)** blocks only. Use dry run, fix errors, then commit (audited, idempotent).
+3. **Category mapping:** match each event category to a workbook category (for example Masters Women Open → Open Masters). Leave **Excluded** for bands you do not use (for example 30–34).
+4. The PC locks records before racing; locked rows cannot be changed by re-import.
+
+API: `POST /api/v1/meetings/{id}/records/import`, `GET/PUT .../records/mapping`, `GET .../records`, `POST .../records/lock` (PC). Upload limit 4 MB (typical national workbook ~2 MB).
+
 ### Start lists
 
 - [ ] Build the start list; assign start positions (and rail / blue band if used).

@@ -1,0 +1,188 @@
+import type { AuthMeResponse, RecordsMappingResponse } from "@tcs/shared";
+import { useEffect, useState } from "react";
+import { fetchAuthMe, fetchMeeting, isApiError } from "../../api";
+import {
+  fetchRecordsMapping,
+  isRecordsApiError,
+  saveRecordsMapping,
+} from "../../api/recordsApi";
+import { effectiveOfficialRoles } from "../../lib/entryPermissions";
+import { newIdempotencyKey } from "../../lib/idempotency";
+import { canImportRecords } from "../../lib/recordsPermissions";
+
+export type RecordsMappingPageProps = { meetingId: string };
+
+type Phase =
+  | { kind: "loading" }
+  | { kind: "denied"; message: string }
+  | { kind: "ready"; meetingName: string }
+  | { kind: "error"; message: string };
+
+function resolveMeetingId(auth: AuthMeResponse, routeMeetingId: string): string | null {
+  if (auth.kind === "official") {
+    return auth.meetingId === routeMeetingId ? routeMeetingId : null;
+  }
+  return routeMeetingId;
+}
+
+export function RecordsMappingPage({ meetingId }: RecordsMappingPageProps) {
+  const [phase, setPhase] = useState<Phase>({ kind: "loading" });
+  const [mapping, setMapping] = useState<RecordsMappingResponse | null>(null);
+  const [draft, setDraft] = useState<Record<string, string | null>>({});
+  const [pending, setPending] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  const load = async () => {
+    setPhase({ kind: "loading" });
+    try {
+      const auth = await fetchAuthMe();
+      const scopedId = resolveMeetingId(auth, meetingId);
+      if (!scopedId) {
+        setPhase({ kind: "denied", message: "This meeting is outside your session scope." });
+        return;
+      }
+      if (!canImportRecords(effectiveOfficialRoles(auth))) {
+        setPhase({ kind: "denied", message: "Your role cannot edit record mapping." });
+        return;
+      }
+      const [data, meeting] = await Promise.all([
+        fetchRecordsMapping(scopedId),
+        fetchMeeting(scopedId),
+      ]);
+      setMapping(data);
+      setDraft(
+        Object.fromEntries(data.mappings.map((m) => [m.categoryId, m.recordCategory])),
+      );
+      setPhase({ kind: "ready", meetingName: meeting.name });
+    } catch (error) {
+      setPhase({
+        kind: "error",
+        message: isApiError(error) ? error.message : "Unable to load mapping",
+      });
+    }
+  };
+
+  useEffect(() => {
+    void load();
+  }, [meetingId]);
+
+  const optionsForGender = (gender: "M" | "W" | "X"): string[] => {
+    if (!mapping) {
+      return [];
+    }
+    if (gender === "M") {
+      return mapping.availableRecordCategories.M;
+    }
+    if (gender === "W") {
+      return mapping.availableRecordCategories.W;
+    }
+    return [...mapping.availableRecordCategories.M, ...mapping.availableRecordCategories.W];
+  };
+
+  const onSave = async () => {
+    if (!mapping) {
+      return;
+    }
+    setPending(true);
+    setMessage(null);
+    try {
+      await saveRecordsMapping(
+        meetingId,
+        {
+          mappings: mapping.mappings.map((row) => ({
+            categoryId: row.categoryId,
+            recordCategory: draft[row.categoryId] ?? null,
+          })),
+        },
+        newIdempotencyKey(),
+      );
+      setMessage("Mapping saved.");
+      await load();
+    } catch (error) {
+      setMessage(isRecordsApiError(error) ? error.message : "Save failed");
+    } finally {
+      setPending(false);
+    }
+  };
+
+  return (
+    <div className="shell shell--wide">
+      <header className="shell__header">
+        <p className="shell__eyebrow">Race Secretary</p>
+        <h1 className="shell__title">Record category mapping</h1>
+        <p className="shell__lede">
+          Map each event category to a record workbook category. Use empty to skip record checks
+          (for example 30–34 if not used).
+        </p>
+        <p className="shell__nav">
+          <a href={`/meetings/${meetingId}/records`}>Back to records</a>
+        </p>
+      </header>
+
+      {phase.kind === "loading" ? <p className="status__body">Loading…</p> : null}
+      {phase.kind === "denied" ? (
+        <p className="status__body status__body--error">{phase.message}</p>
+      ) : null}
+      {phase.kind === "error" ? (
+        <p className="status__body status__body--error">{phase.message}</p>
+      ) : null}
+
+      {phase.kind === "ready" && mapping ? (
+        <section className="status">
+          <p className="status__body">
+            Meeting: <strong>{phase.meetingName}</strong>. Women&apos;s Open Masters maps to a
+            single workbook band; men use age bands such as 45–49.
+          </p>
+          <div className="table-scroll">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th scope="col">Event category</th>
+                  <th scope="col">Record category</th>
+                </tr>
+              </thead>
+              <tbody>
+                {mapping.mappings.map((row) => (
+                  <tr key={row.categoryId}>
+                    <td>{row.categoryName}</td>
+                    <td>
+                      <select
+                        className="form-field__input"
+                        value={draft[row.categoryId] ?? ""}
+                        onChange={(event) => {
+                          const value = event.target.value;
+                          setDraft((prev) => ({
+                            ...prev,
+                            [row.categoryId]: value === "" ? null : value,
+                          }));
+                        }}
+                      >
+                        <option value="">— Excluded —</option>
+                        {optionsForGender(row.gender).map((opt) => (
+                          <option key={opt} value={opt}>
+                            {opt}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {message ? <p className="status__body">{message}</p> : null}
+          <p className="form-actions">
+            <button
+              type="button"
+              className="button button--primary"
+              disabled={pending}
+              onClick={() => void onSave()}
+            >
+              {pending ? "Saving…" : "Save mapping"}
+            </button>
+          </p>
+        </section>
+      ) : null}
+    </div>
+  );
+}
