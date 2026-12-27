@@ -1,16 +1,19 @@
-import type { HealthResponse } from "@tcs/shared";
+import type { AuthMeResponse, HealthResponse } from "@tcs/shared";
 import { useEffect, useState } from "react";
-import { fetchHealth } from "./api";
+import { fetchAuthMe, fetchHealth, isApiError } from "./api";
 import { AdminHomePage } from "./pages/AdminHomePage";
 import { AdminLoginPage } from "./pages/AdminLoginPage";
 import { AdminSetupPage } from "./pages/AdminSetupPage";
 import { AuditLogPage } from "./pages/AuditLogPage";
+import { EntriesPage } from "./pages/EntriesPage";
+import { OfficialLoginPage } from "./pages/OfficialLoginPage";
 
 type ConnectionState =
   { kind: "loading" } | { kind: "ok"; health: HealthResponse } | { kind: "error"; message: string };
 
 function HomePage() {
   const [connection, setConnection] = useState<ConnectionState>({ kind: "loading" });
+  const [session, setSession] = useState<AuthMeResponse | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -20,6 +23,16 @@ function HomePage() {
         const health = await fetchHealth();
         if (!cancelled) {
           setConnection({ kind: "ok", health });
+        }
+        try {
+          const me = await fetchAuthMe();
+          if (!cancelled) {
+            setSession(me);
+          }
+        } catch (error) {
+          if (!cancelled && (!isApiError(error) || error.status !== 401)) {
+            setSession(null);
+          }
         }
       } catch (error) {
         if (!cancelled) {
@@ -84,6 +97,18 @@ function HomePage() {
           </p>
         ) : null}
       </section>
+
+      {session?.kind === "official" ? (
+        <section className="status">
+          <h2 className="status__heading">Your session</h2>
+          <p className="status__body">
+            Signed in to <strong>{session.name ?? "Official"}</strong> ({session.roles.join(", ")})
+          </p>
+          <p className="shell__nav">
+            <a href={`/meetings/${session.meetingId}/entries`}>Entries</a>
+          </p>
+        </section>
+      ) : null}
     </div>
   );
 }
@@ -95,8 +120,20 @@ function currentPathname(): string {
   return window.location.pathname;
 }
 
+function matchEntriesMeetingId(pathname: string): string | null {
+  const match = pathname.match(/^\/meetings\/([^/]+)\/entries\/?$/);
+  return match?.[1] ?? null;
+}
+
 export function App() {
   const pathname = currentPathname();
+  const entriesMeetingId = matchEntriesMeetingId(pathname);
+  if (entriesMeetingId) {
+    return <EntriesPage meetingId={entriesMeetingId} />;
+  }
+  if (pathname === "/login" || pathname.startsWith("/login/")) {
+    return <OfficialLoginPage />;
+  }
   if (pathname === "/admin/login" || pathname.startsWith("/admin/login/")) {
     return <AdminLoginPage />;
   }

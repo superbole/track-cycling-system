@@ -17,3 +17,4 @@ dev-dist/
 session_secret
 qr_signing_key
 .claude/.last_wrap
+.walkthrough-data/

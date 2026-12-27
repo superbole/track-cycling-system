@@ -55,9 +55,24 @@ _TODO: screenshots and step-by-step UI once meeting/programme screens land._
 - API: `GET/POST /api/v1/meetings/{id}/entries`, `PATCH /api/v1/meetings/{id}/entries/{entryId}`, and rider read/edit under `/riders`. Writes need Race Secretary (or PC) permission, meeting scope, `Idempotency-Key`, and a version on edits.
 - [ ] Download the sample CSV (`docs/sample-entries.csv`) and prepare the entries file (synthetic data in demos).
 - [ ] Import with dry-run; fix row errors; commit.
-- [ ] Add or edit day entries; attach CSA ID when available (never shown publicly).
+- [x] **Add or edit day entries** in the app at `/meetings/{meetingId}/entries` after QR sign-in (Race Secretary or PC).
 
-_TODO: fill when CSV import and day-entry forms land._
+#### Add / edit rider form (V0.2)
+
+1. Open **Entries** from the home screen after QR login, or go to `/meetings/{meetingId}/entries`.
+2. Tap **Add rider** or **Edit** on an existing row.
+3. Fill in race number, names, gender, category, province/club, optional CSA ID, and events (Points, Scratch, 1500 m). There is no national ID field; a 13-digit lookalike in any text box is rejected.
+4. **Category changes:** Race Secretary and PC can change category in the app today. SPEC.md 5.6 requires that after racing starts, only the PC may change category; **server-side enforcement** with live race status is planned in issue #103. Until then, the UI follows the role matrix for who sees an editable category field, but the API does not yet block category changes based on race state.
+5. Tap **Save**. The app sends an `Idempotency-Key` and the entry `version` (and `If-Match`). The PATCH includes only fields you changed. When a rider field (name, gender, or CSA ID) changes, the request also sends `riderVersion` from the version you last loaded or reloaded from the server.
+
+#### Safe saving and 409 conflicts
+
+- Every save uses an **Idempotency-Key** tied to that exact request body. If the network drops after the server saved but before your phone got the response, retry the same save (same fields) and the same key returns the original success instead of duplicating the change. If you change the form after a failed save, the app issues a new key so the server does not respond with `idempotency_key_reuse`.
+- If someone else changed the same entry first, the server returns **409 Conflict** with the current entry (including fresh `version` and `riderVersion`).
+- The app shows a **Conflict on save** banner. Tap **Reload entry from server**, review the server copy beside your draft, adjust if needed, and save again. Do not discard your draft until you have compared the two.
+- If the save is not confirmed, the form stays open with your draft marked as unsaved until you retry or cancel (SPEC.md 6.4).
+
+_CSV import screen: separate issue; use the API or sample file until that UI lands._
 
 ### Start lists
 

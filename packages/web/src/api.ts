@@ -2,26 +2,44 @@ import {
   AdminSetupStatusSchema,
   ApiErrorResponseSchema,
   AuthMeResponseSchema,
+  CategoriesListResponseSchema,
+  CreateEntryInputSchema,
+  EntriesListResponseSchema,
+  EntryOfficialResponseSchema,
   HealthResponseSchema,
+  IDEMPOTENCY_KEY_HEADER,
+  IF_MATCH_HEADER,
   IssuedTokenResponseSchema,
   MeetingResponseSchema,
   OfficialResponseSchema,
+  UpdateEntryInputSchema,
+  VersionConflictResponseSchema,
   type AdminSetupStatus,
   type ApiError as SharedApiError,
   type AuthMeResponse,
+  type CategoriesListResponse,
+  type CreateEntryInput,
   type CreateMeetingInput,
   type CreateMeetingOfficialBody,
+  type EntriesListResponse,
+  type EntryOfficialResponse,
   type HealthResponse,
   type IssuedTokenResponse,
   type MeetingResponse,
   type OfficialResponse,
   type OfficialRole,
+  type UpdateEntryInput,
   SYSTEM_ADMIN_ROLE,
 } from "@tcs/shared";
 
 /** Client-facing API failure: HTTP status plus the shared error envelope fields. */
 export type ApiError = SharedApiError & {
   status: number;
+};
+
+export type EntryVersionConflictError = ApiError & {
+  code: "version_conflict";
+  current: EntryOfficialResponse;
 };
 
 async function parseError(response: Response): Promise<ApiError> {
@@ -64,6 +82,59 @@ async function requestJson<T>(
   return parse(await response.json());
 }
 
+async function parseEntryVersionConflict(response: Response): Promise<EntryVersionConflictError> {
+  const raw: unknown = await response.json();
+  const conflict = VersionConflictResponseSchema.safeParse(raw);
+  if (!conflict.success) {
+    throw await parseError(
+      new Response(JSON.stringify(raw), {
+        status: response.status,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+  }
+  const current = EntryOfficialResponseSchema.parse(conflict.data.current);
+  return {
+    status: 409,
+    code: "version_conflict",
+    message: conflict.data.error.message,
+    current,
+  };
+}
+
+async function writeEntryJson(
+  path: string,
+  init: RequestInit & { headers: Record<string, string> },
+  parse: (data: unknown) => EntryOfficialResponse,
+): Promise<EntryOfficialResponse> {
+  const response = await fetch(path, {
+    credentials: "same-origin",
+    ...init,
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      ...init.headers,
+    },
+  });
+  if (response.status === 409) {
+    throw await parseEntryVersionConflict(response);
+  }
+  if (!response.ok) {
+    throw await parseError(response);
+  }
+  return parse(await response.json());
+}
+
+export function isEntryVersionConflict(error: unknown): error is EntryVersionConflictError {
+  return (
+    isApiError(error) &&
+    error.status === 409 &&
+    error.code === "version_conflict" &&
+    "current" in error &&
+    typeof (error as EntryVersionConflictError).current === "object"
+  );
+}
+
 export function isApiError(error: unknown): error is ApiError {
   return (
     typeof error === "object" &&
@@ -86,6 +157,71 @@ export async function fetchHealth(): Promise<HealthResponse> {
 export async function fetchAuthMe(): Promise<AuthMeResponse> {
   return requestJson("/api/v1/auth/me", { method: "GET" }, (data) =>
     AuthMeResponseSchema.parse(data),
+  );
+}
+
+export async function qrLogin(token: string): Promise<AuthMeResponse> {
+  return requestJson(
+    "/api/v1/auth/qr",
+    { method: "POST", body: JSON.stringify({ token }) },
+    (data) => AuthMeResponseSchema.parse(data),
+  );
+}
+
+export async function fetchMeeting(meetingId: string): Promise<MeetingResponse> {
+  return requestJson(`/api/v1/meetings/${meetingId}`, { method: "GET" }, (data) =>
+    MeetingResponseSchema.parse(data),
+  );
+}
+
+export async function fetchMeetingCategories(meetingId: string): Promise<CategoriesListResponse> {
+  return requestJson(`/api/v1/meetings/${meetingId}/categories`, { method: "GET" }, (data) =>
+    CategoriesListResponseSchema.parse(data),
+  );
+}
+
+export async function fetchEntries(meetingId: string): Promise<EntriesListResponse> {
+  return requestJson(`/api/v1/meetings/${meetingId}/entries`, { method: "GET" }, (data) =>
+    EntriesListResponseSchema.parse(data),
+  );
+}
+
+export async function createEntry(
+  meetingId: string,
+  input: CreateEntryInput,
+  idempotencyKey: string,
+): Promise<EntryOfficialResponse> {
+  const body = CreateEntryInputSchema.parse(input);
+  return writeEntryJson(
+    `/api/v1/meetings/${meetingId}/entries`,
+    {
+      method: "POST",
+      body: JSON.stringify(body),
+      headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey },
+    },
+    (data) => EntryOfficialResponseSchema.parse(data),
+  );
+}
+
+export async function updateEntry(
+  meetingId: string,
+  entryId: string,
+  input: UpdateEntryInput,
+  idempotencyKey: string,
+  expectedVersion: number,
+): Promise<EntryOfficialResponse> {
+  const body = UpdateEntryInputSchema.parse({ ...input, version: expectedVersion });
+  return writeEntryJson(
+    `/api/v1/meetings/${meetingId}/entries/${entryId}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify(body),
+      headers: {
+        [IDEMPOTENCY_KEY_HEADER]: idempotencyKey,
+        [IF_MATCH_HEADER]: String(expectedVersion),
+      },
+    },
+    (data) => EntryOfficialResponseSchema.parse(data),
   );
 }
 
