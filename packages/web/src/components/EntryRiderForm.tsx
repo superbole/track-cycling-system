@@ -6,9 +6,9 @@ import {
   type EntryDiscipline,
   type EntryOfficialResponse,
 } from "@tcs/shared";
+import { useMemo, useState, type FormEvent } from "react";
 
 const ENTRY_DISCIPLINES: EntryDiscipline[] = ["points", "scratch", "1500m"];
-import { useMemo, useState, type FormEvent } from "react";
 
 export type EntryFormValues = {
   raceNumber: string;
@@ -244,7 +244,8 @@ export function EntryRiderForm({
       </select>
       {!canEditCategory ? (
         <p className="form__hint" data-testid="entry-category-locked">
-          Category cannot be changed after racing starts unless you are the PC.
+          Your role cannot change category here. After racing starts only the PC may change
+          category; the server will enforce that when race status lands (#103).
         </p>
       ) : null}
 

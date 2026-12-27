@@ -1,4 +1,4 @@
-import type { AuthMeResponse, EntryOfficialResponse } from "@tcs/shared";
+import type { AuthMeResponse, CategoryResponse, EntryOfficialResponse } from "@tcs/shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   createEntry,
@@ -12,13 +12,18 @@ import {
 } from "../api";
 import { DemoRoleBanner } from "../components/DemoRoleBanner";
 import { EntryRiderForm, type EntryRiderFormProps } from "../components/EntryRiderForm";
+import { buildEntryUpdatePatch, entryWriteFingerprint } from "../lib/entryWritePayload";
 import {
   canAddOrEditEntries,
   canChangeEntryCategory,
   canViewCsaId,
   effectiveOfficialRoles,
 } from "../lib/entryPermissions";
-import { newIdempotencyKey } from "../lib/idempotency";
+import {
+  clearIdempotentWriteBinding,
+  resolveIdempotencyKey,
+  type IdempotentWriteBinding,
+} from "../lib/idempotentWrite";
 
 export type EntriesPageProps = {
   meetingId: string;
@@ -31,8 +36,7 @@ type PageState =
       auth: AuthMeResponse;
       meetingName: string;
       entries: EntryOfficialResponse[];
-      categories: import("@tcs/shared").CategoryResponse[];
-      racingStarted: boolean;
+      categories: CategoryResponse[];
     }
   | { kind: "denied"; message: string }
   | { kind: "error"; message: string };
@@ -45,6 +49,11 @@ type ConflictState = {
   serverCopy: EntryOfficialResponse;
 };
 
+type EditVersionOverride = {
+  version: number;
+  riderVersion: number;
+};
+
 function resolveMeetingId(auth: AuthMeResponse, routeMeetingId: string): string | null {
   if (auth.kind === "official") {
     return auth.meetingId === routeMeetingId ? routeMeetingId : null;
@@ -52,11 +61,8 @@ function resolveMeetingId(auth: AuthMeResponse, routeMeetingId: string): string 
   return routeMeetingId;
 }
 
-function readRacingStartedFlag(): boolean {
-  if (typeof window === "undefined") {
-    return false;
-  }
-  return new URLSearchParams(window.location.search).get("racingStarted") === "1";
+function categoryLabel(categories: CategoryResponse[], categoryId: string): string {
+  return categories.find((category) => category.id === categoryId)?.name ?? categoryId;
 }
 
 export function EntriesPage({ meetingId }: EntriesPageProps) {
@@ -65,10 +71,17 @@ export function EntriesPage({ meetingId }: EntriesPageProps) {
   const [pending, setPending] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [conflict, setConflict] = useState<ConflictState | null>(null);
-  const idempotencyRef = useRef<string>(newIdempotencyKey());
+  const [editVersionOverride, setEditVersionOverride] = useState<EditVersionOverride | null>(null);
+  const idempotencyBindingRef = useRef<IdempotentWriteBinding | null>(null);
+
+  const resetWriteState = () => {
+    idempotencyBindingRef.current = clearIdempotentWriteBinding();
+    setEditVersionOverride(null);
+  };
 
   const loadEntries = useCallback(
     async (options: { showLoading?: boolean } = {}) => {
+      await Promise.resolve();
       if (options.showLoading !== false) {
         setPage({ kind: "loading" });
       }
@@ -95,9 +108,12 @@ export function EntriesPage({ meetingId }: EntriesPageProps) {
           meetingName: meeting.name,
           entries,
           categories: categories.categories,
-          racingStarted: readRacingStartedFlag(),
         });
       } catch (error) {
+        if (isApiError(error) && error.status === 401) {
+          setPage({ kind: "denied", message: error.message });
+          return;
+        }
         setPage({
           kind: "error",
           message: isApiError(error) ? error.message : "Unable to load entries",
@@ -129,7 +145,7 @@ export function EntriesPage({ meetingId }: EntriesPageProps) {
     return {
       roles,
       canWrite: canAddOrEditEntries(roles),
-      canEditCategory: canChangeEntryCategory(roles, page.racingStarted),
+      canEditCategory: canChangeEntryCategory(roles, false),
       showCsaId: canViewCsaId(roles),
     };
   }, [page]);
@@ -141,35 +157,78 @@ export function EntriesPage({ meetingId }: EntriesPageProps) {
     setPending(true);
     setFormError(null);
     setConflict(null);
-    const key = idempotencyRef.current;
+
+    const fingerprint =
+      payload.mode === "create"
+        ? entryWriteFingerprint({ kind: "create", meetingId, body: payload.body })
+        : (() => {
+            const initial =
+              editor.kind === "edit"
+                ? editor.entry
+                : page.entries.find((row) => row.id === payload.entryId);
+            if (!initial) {
+              return null;
+            }
+            const expectedVersion = editVersionOverride?.version ?? payload.version;
+            const patch = buildEntryUpdatePatch({
+              initial,
+              body: payload.body,
+              canEditCategory: permissions.canEditCategory,
+              showCsaId: permissions.showCsaId,
+            });
+            const riderVersion =
+              editVersionOverride?.riderVersion ??
+              (patch.riderVersion !== undefined ? payload.riderVersion : undefined);
+            if (riderVersion !== undefined) {
+              patch.riderVersion = riderVersion;
+            }
+            return entryWriteFingerprint({
+              kind: "edit",
+              meetingId,
+              entryId: payload.entryId,
+              expectedVersion,
+              patch,
+            });
+          })();
+
+    if (fingerprint === null) {
+      setFormError("Entry not found");
+      setPending(false);
+      return;
+    }
+
+    const binding = resolveIdempotencyKey(idempotencyBindingRef.current, fingerprint);
+    idempotencyBindingRef.current = binding;
+
     try {
       if (payload.mode === "create") {
-        await createEntry(meetingId, payload.body, key);
-        idempotencyRef.current = newIdempotencyKey();
+        await createEntry(meetingId, payload.body, binding.key);
+        resetWriteState();
         setEditor({ kind: "closed" });
         await loadEntries({ showLoading: false });
         return;
       }
-      const updated = await updateEntry(
-        meetingId,
-        payload.entryId,
-        {
-          raceNumber: payload.body.raceNumber,
-          firstName: payload.body.firstName,
-          lastName: payload.body.lastName,
-          gender: payload.body.gender,
-          categoryId: permissions.canEditCategory ? payload.body.categoryId : undefined,
-          provinceOrClub: payload.body.provinceOrClub,
-          events: payload.body.events,
-          csaId: payload.body.csaId,
-          riderVersion: payload.riderVersion,
-        },
-        key,
-        payload.version,
-      );
-      idempotencyRef.current = newIdempotencyKey();
+
+      const initial =
+        editor.kind === "edit" ? editor.entry : page.entries.find((e) => e.id === payload.entryId);
+      if (!initial) {
+        setFormError("Entry not found");
+        return;
+      }
+      const expectedVersion = editVersionOverride?.version ?? payload.version;
+      const patch = buildEntryUpdatePatch({
+        initial,
+        body: payload.body,
+        canEditCategory: permissions.canEditCategory,
+        showCsaId: permissions.showCsaId,
+      });
+      if (patch.riderVersion !== undefined) {
+        patch.riderVersion = editVersionOverride?.riderVersion ?? payload.riderVersion;
+      }
+
+      await updateEntry(meetingId, payload.entryId, patch, binding.key, expectedVersion);
+      resetWriteState();
       setEditor({ kind: "closed" });
-      void updated;
       await loadEntries({ showLoading: false });
     } catch (error) {
       if (isEntryVersionConflict(error) && error.current.id) {
@@ -189,10 +248,12 @@ export function EntriesPage({ meetingId }: EntriesPageProps) {
     if (!conflict) {
       return;
     }
-    setEditor({ kind: "edit", entry: conflict.serverCopy });
+    setEditVersionOverride({
+      version: conflict.serverCopy.version,
+      riderVersion: conflict.serverCopy.riderVersion,
+    });
     setConflict(null);
     setFormError(null);
-    idempotencyRef.current = newIdempotencyKey();
     if (page.kind === "ok") {
       setPage({
         ...page,
@@ -247,10 +308,10 @@ export function EntriesPage({ meetingId }: EntriesPageProps) {
             <section className="conflict" data-testid="entry-conflict" role="alert">
               <h2 className="status__heading">Conflict on save</h2>
               <p className="status__body">
-                {conflict.message} Reload the server copy, check the details, then save again with
-                the new version numbers.
+                {conflict.message} Your draft is still on the form. Reload the server version
+                numbers, adjust if needed, then save again.
               </p>
-              <p className="status__body">
+              <p className="status__body" data-testid="entry-conflict-server-copy">
                 Server has race {conflict.serverCopy.raceNumber}: {conflict.serverCopy.firstName}{" "}
                 {conflict.serverCopy.lastName} (entry v{conflict.serverCopy.version}, rider v
                 {conflict.serverCopy.riderVersion}).
@@ -269,7 +330,12 @@ export function EntriesPage({ meetingId }: EntriesPageProps) {
               pending={pending}
               formError={formError}
               onSubmit={onSubmit}
-              setEditor={setEditor}
+              setEditor={(state) => {
+                if (state.kind !== "closed") {
+                  resetWriteState();
+                }
+                setEditor(state);
+              }}
             />
 
             <h2 className="status__heading">Entered riders ({page.entries.length})</h2>
@@ -297,7 +363,7 @@ export function EntriesPage({ meetingId }: EntriesPageProps) {
                         <td>
                           {entry.firstName} {entry.lastName}
                         </td>
-                        <td>{entry.categoryId}</td>
+                        <td>{categoryLabel(page.categories, entry.categoryId)}</td>
                         <td>{entry.provinceOrClub || "—"}</td>
                         <td>{entry.events.join(", ")}</td>
                         <td>
@@ -306,10 +372,10 @@ export function EntriesPage({ meetingId }: EntriesPageProps) {
                               className="button button--secondary button--small"
                               type="button"
                               onClick={() => {
+                                resetWriteState();
                                 setEditor({ kind: "edit", entry });
                                 setFormError(null);
                                 setConflict(null);
-                                idempotencyRef.current = newIdempotencyKey();
                               }}
                             >
                               Edit

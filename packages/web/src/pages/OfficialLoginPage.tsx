@@ -32,6 +32,11 @@ export function OfficialLoginPage() {
     let cancelled = false;
     const run = async () => {
       try {
+        window.history.replaceState(
+          null,
+          "",
+          `${window.location.pathname}${window.location.search}`,
+        );
         const me = await qrLogin(token);
         if (cancelled) {
           return;
