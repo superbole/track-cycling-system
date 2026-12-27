@@ -251,3 +251,11 @@ describe("isOfficialRole / isRole", () => {
     expect(isRole("commentator")).toBe(false);
   });
 });
+
+describe("decidePermission — unknown action", () => {
+  it("denies an action that is not in the matrix", () => {
+    expect(decidePermission(["race_secretary"], "not_an_action" as PermissionAction)).toEqual({
+      allowed: false,
+    });
+  });
+});
