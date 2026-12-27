@@ -112,10 +112,6 @@ export function isScratchLineStatus(status: RiderStatusCode | null): boolean {
 
 export function isReadOnlyLineStatus(status: RiderStatusCode | null): boolean {
   return (
-    status === "DNQ" ||
-    status === "DNF" ||
-    status === "DSQ" ||
-    status === "WBC" ||
-    status === "REL"
+    status === "DNQ" || status === "DNF" || status === "DSQ" || status === "WBC" || status === "REL"
   );
 }

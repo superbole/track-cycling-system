@@ -529,9 +529,7 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
                         editable={false}
                         swipe={{}}
                         onSwipeAction={() => {}}
-                        {...(canClear
-                          ? { onClearScratch: () => void setStatus(row, null) }
-                          : {})}
+                        {...(canClear ? { onClearScratch: () => void setStatus(row, null) } : {})}
                       />
                     );
                   })}

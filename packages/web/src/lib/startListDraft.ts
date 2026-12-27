@@ -13,10 +13,7 @@ export function officialRows(list: StartListResponse): StartListEntryOfficial[] 
   return list.entries.filter((row): row is StartListEntryOfficial => "csaId" in row.entry);
 }
 
-export function initDraft(
-  list: StartListResponse,
-  useRailSides: boolean,
-): DraftState {
+export function initDraft(list: StartListResponse, useRailSides: boolean): DraftState {
   const rows = officialRows(list).sort((a, b) => a.startPosition - b.startPosition);
   const sides: Record<string, StartSide | null> = {};
   const versions: Record<string, number> = {};
@@ -50,10 +47,7 @@ export function orderedActiveIds(draft: DraftState, useRailSides: boolean): stri
   return useRailSides ? [...draft.railOrder, ...draft.blueOrder] : draft.plainOrder;
 }
 
-export function renumberDraft(
-  draft: DraftState,
-  useRailSides: boolean,
-): DraftState {
+export function renumberDraft(draft: DraftState, useRailSides: boolean): DraftState {
   if (!useRailSides) {
     return draft;
   }

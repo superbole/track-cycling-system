@@ -140,11 +140,13 @@ export function StartListRiderRow({
         )}
         <span className="start-list-row__pos">{position}</span>
         <span className="start-list-row__name">{label}</span>
-        {readOnlyStatus ? (
-          <span className="start-list-row__badge">{readOnlyStatus}</span>
-        ) : null}
+        {readOnlyStatus ? <span className="start-list-row__badge">{readOnlyStatus}</span> : null}
         {scratch ? (
-          <button type="button" className="button button--ghost button--small" onClick={onClearScratch}>
+          <button
+            type="button"
+            className="button button--ghost button--small"
+            onClick={onClearScratch}
+          >
             Clear {row.status}
           </button>
         ) : null}

@@ -77,16 +77,19 @@ export async function registerMeetingRoutes(
     const parsed = UpdateMeetingInputSchema.safeParse(request.body ?? {});
     if (parsed.success) {
       const keys = Object.keys(parsed.data).filter(
-        (key) =>
-          key !== "version" &&
-          parsed.data[key as keyof typeof parsed.data] !== undefined,
+        (key) => key !== "version" && parsed.data[key as keyof typeof parsed.data] !== undefined,
       );
       if (keys.length === 1 && keys[0] === "startListUseRailSides") {
         action = "manage_start_list";
       }
     }
     if (!canPerform(request.rbac!.roles, action)) {
-      return sendApiError(reply, 403, "forbidden", "You do not have permission to perform this action");
+      return sendApiError(
+        reply,
+        403,
+        "forbidden",
+        "You do not have permission to perform this action",
+      );
     }
   };
 
