@@ -43,10 +43,7 @@ export type OfficialRow = {
 };
 
 export type MeetingUpdateErrorCode =
-  | "invalid_dates"
-  | "province_required"
-  | "meeting_published"
-  | "start_list_sides_locked";
+  "invalid_dates" | "province_required" | "meeting_published" | "start_list_sides_locked";
 
 export type PublishMeetingErrorCode = "not_found" | "already_published";
 

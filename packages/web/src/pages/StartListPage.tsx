@@ -435,9 +435,9 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
               : undefined;
             const canSwipeRow = Boolean(
               canSwipeStatuses &&
-                !readOnly &&
-                ((swipe.right && canChangeRiderStatus(roles, row.status, "DNS", raceStatus)) ||
-                  (swipe.left && canChangeRiderStatus(roles, row.status, "WD", raceStatus))),
+              !readOnly &&
+              ((swipe.right && canChangeRiderStatus(roles, row.status, "DNS", raceStatus)) ||
+                (swipe.left && canChangeRiderStatus(roles, row.status, "WD", raceStatus))),
             );
             return (
               <StartListRiderRow
