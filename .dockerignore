@@ -24,6 +24,8 @@ dev-dist
 
 # Docs and planning (not needed to build the image)
 docs
+!docs/
+!docs/sample-entries.csv
 briefs
 *.md
 !package.json

@@ -164,6 +164,53 @@ describe("entries CSV import", () => {
     }
   });
 
+  it("replays a successful commit when the same Idempotency-Key is retried", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = createMeeting(db, {
+        name: "Idempotent Import Meeting",
+        startDate: "2026-12-25",
+        endDate: "2026-12-26",
+        venue: "Synthetic Velodrome",
+        trackLengthM: 250,
+        level: "national",
+      });
+      const cookie = await raceSecretaryCookie(db, paths, sessionSecret, meeting.id);
+      const idempotencyKey = "import-replay-1";
+      const payload = { csv: sampleCsv() };
+
+      const first = await app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meeting.id}/entries/import`,
+        headers: { cookie, [IDEMPOTENCY_KEY_HEADER]: idempotencyKey },
+        payload,
+      });
+      expect(first.statusCode).toBe(200);
+      const firstBody = EntriesImportCommitResponseSchema.parse(first.json());
+      expect(firstBody.importedCount).toBe(13);
+
+      const replay = await app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meeting.id}/entries/import`,
+        headers: { cookie, [IDEMPOTENCY_KEY_HEADER]: idempotencyKey },
+        payload,
+      });
+      expect(replay.statusCode).toBe(200);
+      expect(EntriesImportCommitResponseSchema.parse(replay.json())).toEqual(firstBody);
+
+      const listed = await app.inject({
+        method: "GET",
+        url: `/api/v1/meetings/${meeting.id}/entries`,
+        headers: { cookie },
+      });
+      expect(EntriesListResponseSchema.parse(listed.json()).entries).toHaveLength(13);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
   it("reports row errors on dry run without writing", async () => {
     const { db, paths, sessionSecret } = await openTestDb();
     const app = await buildTestApp(db, paths, sessionSecret);

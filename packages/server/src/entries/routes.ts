@@ -162,24 +162,15 @@ export async function registerEntryRoutes(
       }
 
       const dryRun = isDryRunQuery(request);
-      const validation = parseMeetingEntriesCsv(db, meeting, parsedBody.data.csv);
 
       if (dryRun) {
+        const validation = parseMeetingEntriesCsv(db, meeting, parsedBody.data.csv);
         return EntriesImportDryRunResponseSchema.parse({
           dryRun: true,
           valid: validation.valid,
           rowCount: validation.rowCount,
           errors: validation.errors,
         });
-      }
-
-      if (!validation.valid) {
-        return sendApiError(
-          reply,
-          400,
-          "csv_invalid",
-          "CSV has validation errors; run a dry run and fix the file",
-        );
       }
 
       const rawKey = parseIdempotencyKey(request, reply);

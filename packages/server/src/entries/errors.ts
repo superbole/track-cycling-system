@@ -7,7 +7,8 @@ export type EntryWriteErrorCode =
   | "csa_id_taken"
   | "rider_already_entered"
   | "rider_identity_conflict"
-  | "national_id_rejected";
+  | "national_id_rejected"
+  | "csv_invalid";
 
 export class EntryWriteError extends Error {
   readonly code: EntryWriteErrorCode;

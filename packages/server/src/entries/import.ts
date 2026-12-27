@@ -28,22 +28,18 @@ export function commitParsedEntriesImport(
 ): EntriesImportCommitResponse {
   const parsed = parseMeetingEntriesCsv(db, meeting, csvText);
   if (!parsed.valid) {
-    const error = new Error("CSV validation failed at commit");
-    throw error;
+    throw new EntryWriteError(
+      "csv_invalid",
+      400,
+      "CSV has validation errors; run a dry run and fix the file",
+    );
   }
 
   const run = db.transaction(() => {
     let importedCount = 0;
     for (const row of parsed.rows) {
-      try {
-        createEntry(db, meeting, row);
-        importedCount += 1;
-      } catch (writeError) {
-        if (writeError instanceof EntryWriteError) {
-          throw writeError;
-        }
-        throw writeError;
-      }
+      createEntry(db, meeting, row);
+      importedCount += 1;
     }
     return importedCount;
   });
