@@ -149,7 +149,7 @@ export async function registerStartListRoutes(
               roles,
             );
           },
-          buildAudit: (_before, after) => ({
+          buildAudit: () => ({
             meetingId: getRaceById(db, raceId)!.meetingId,
             raceId,
             actor: auditActorFromOfficialRequest(request, "manage_start_list"),
