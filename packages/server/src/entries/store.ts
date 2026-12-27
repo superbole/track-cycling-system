@@ -104,6 +104,7 @@ export function toEntryResponse(
     lastName: row.lastName,
     gender: row.gender,
     version: row.version,
+    riderVersion: row.riderVersion,
   };
   if (!includeCsaId) {
     return base;
@@ -429,6 +430,9 @@ export function applyEntryUpdate(
 
   const rider = getRiderById(db, current.riderId);
   if (!rider) {
+    return null;
+  }
+  if (rider.version !== current.riderVersion) {
     return null;
   }
 

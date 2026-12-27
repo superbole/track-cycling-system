@@ -1,7 +1,8 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import * as qrSvg from "./qr-svg.js";
 import { listAuditEntries } from "../audit/index.js";
 import { buildApp } from "../app.js";
 import { initDatabase, resolveDataPaths, type SqliteDatabase } from "../db/index.js";
@@ -965,6 +966,111 @@ describe("admin route edge cases", () => {
     } finally {
       await app.close();
       await noPublicUrlApp.close();
+      db.close();
+    }
+  });
+
+  it("maps known meeting validation failures to fixed admin error messages", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const keys = loadQrSigningKey(paths);
+    const resolveAuth = createResolveAuth({ getDb: () => db, sessionSecret });
+    const app = await buildApp({
+      db,
+      resolveAuth,
+      sessionSecret,
+      qrPublicKey: keys.publicKey,
+      qrPrivateKey: keys.privateKey,
+      cookieSecure: false,
+      adminPassword: ADMIN_PASSWORD,
+    });
+    try {
+      const login = await app.inject({
+        method: "POST",
+        url: "/api/v1/admin/login",
+        payload: { password: ADMIN_PASSWORD },
+      });
+      const cookie = cookieHeader(readSetCookieSessionId(login.headers["set-cookie"], sessionSecret), sessionSecret);
+
+      const invalid = await app.inject({
+        method: "POST",
+        url: "/api/v1/meetings",
+        headers: { cookie },
+        payload: {
+          name: "Bad Dates",
+          startDate: "2026-12-27",
+          endDate: "2026-12-26",
+          venue: "Synthetic Velodrome",
+          trackLengthM: 250,
+          level: "national",
+        },
+      });
+      expect(invalid.statusCode).toBe(400);
+      expect(invalid.json()).toEqual({
+        error: {
+          code: "bad_request",
+          message: "End date must be on or after start date",
+        },
+      });
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("returns a generic 500 for unexpected admin token generation failures", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const keys = loadQrSigningKey(paths);
+    const resolveAuth = createResolveAuth({ getDb: () => db, sessionSecret });
+    const app = await buildApp({
+      db,
+      resolveAuth,
+      sessionSecret,
+      qrPublicKey: keys.publicKey,
+      qrPrivateKey: keys.privateKey,
+      cookieSecure: false,
+      adminPassword: ADMIN_PASSWORD,
+      publicUrl: PUBLIC_URL,
+    });
+    try {
+      const login = await app.inject({
+        method: "POST",
+        url: "/api/v1/admin/login",
+        payload: { password: ADMIN_PASSWORD },
+      });
+      const cookie = cookieHeader(readSetCookieSessionId(login.headers["set-cookie"], sessionSecret), sessionSecret);
+      const meeting = createMeeting(db, {
+        name: "Token Error Meeting",
+        startDate: "2026-12-25",
+        endDate: "2026-12-26",
+        venue: "Synthetic Velodrome",
+        trackLengthM: 250,
+        level: "national",
+      });
+      const official = createOfficialWithRoles(db, {
+        meetingId: meeting.id,
+        personName: "Official One",
+        roles: ["judge"],
+      });
+
+      vi.spyOn(qrSvg, "renderQrSvg").mockRejectedValueOnce(new Error("synthetic qr renderer failure"));
+
+      const response = await app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meeting.id}/tokens/generate`,
+        headers: { cookie },
+        payload: { officialId: official.id },
+      });
+      expect(response.statusCode).toBe(500);
+      expect(response.json()).toEqual({
+        error: {
+          code: "internal_error",
+          message: "Internal server error",
+        },
+      });
+      expect(String(response.body)).not.toContain("synthetic qr renderer failure");
+    } finally {
+      vi.restoreAllMocks();
+      await app.close();
       db.close();
     }
   });

@@ -9,6 +9,7 @@ const CORE_COVERAGE_INCLUDE = ["src/rbac/**/*.ts", "src/audit/**/*.ts", "src/aut
 export default defineConfig({
   test: {
     environment: "node",
+    setupFiles: ["src/vitest.setup.ts"],
     include: ["src/**/*.test.ts"],
     coverage: {
       provider: "v8",

@@ -453,6 +453,73 @@ describe("V0.2 categories, riders and entries", () => {
     }
   });
 
+  it("returns 409 with current riderVersion when rider fields race on entry PATCH", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = createMeeting(db, {
+        name: "Rider Version Meeting",
+        startDate: "2026-12-25",
+        endDate: "2026-12-26",
+        venue: "Synthetic Velodrome",
+        trackLengthM: 250,
+        level: "national",
+      });
+      const cookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["race_secretary"],
+        "Synthetic Secretary",
+      );
+      const created = await app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meeting.id}/entries`,
+        headers: { cookie, [IDEMPOTENCY_KEY_HEADER]: "rider-version-create" },
+        payload: sampleEntry({ csaId: null, firstName: "Alex", lastName: "Sample" }),
+      });
+      expect(created.statusCode).toBe(201);
+      const entry = EntryOfficialResponseSchema.parse(created.json());
+      expect(entry.riderVersion).toBe(0);
+
+      db.prepare(`UPDATE Rider SET first_name = ?, version = version + 1 WHERE id = ?`).run(
+        "Updated",
+        entry.riderId,
+      );
+
+      const conflict = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/meetings/${meeting.id}/entries/${entry.id}`,
+        headers: {
+          cookie,
+          [IDEMPOTENCY_KEY_HEADER]: "rider-version-patch",
+          [IF_MATCH_HEADER]: String(entry.version),
+        },
+        payload: { firstName: "Should Not Apply" },
+      });
+      expect(conflict.statusCode).toBe(409);
+      const body = VersionConflictResponseSchema.parse(conflict.json());
+      expect(body.error.code).toBe("version_conflict");
+      const current = EntryOfficialResponseSchema.parse(body.current);
+      expect(current.firstName).toBe("Updated");
+      expect(current.riderVersion).toBe(1);
+      expect(current.version).toBe(entry.version);
+
+      const riderRow = db
+        .prepare(`SELECT first_name AS firstName, version FROM Rider WHERE id = ?`)
+        .get(entry.riderId) as { firstName: string; version: number };
+      expect(riderRow).toEqual({ firstName: "Updated", version: 1 });
+      const entryRow = db
+        .prepare(`SELECT version FROM Entry WHERE id = ?`)
+        .get(entry.id) as { version: number };
+      expect(entryRow.version).toBe(entry.version);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
   it("replays a successful entry create and returns 409 on a stale entry version", async () => {
     const { db, paths, sessionSecret } = await openTestDb();
     const app = await buildTestApp(db, paths, sessionSecret);

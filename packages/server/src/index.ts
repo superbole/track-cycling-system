@@ -1,6 +1,7 @@
 import { buildApp, defaultWebDistPath } from "./app.js";
 import { createResolveAuth, loadQrSigningKey } from "./auth/index.js";
 import { ensureDataDir, loadConfig, type AppConfig } from "./config.js";
+import { warnInsecureCookiesOnPublicHost } from "./config/cookie-warning.js";
 import {
   acquireServerLock,
   applyPendingRestore,
@@ -31,6 +32,7 @@ function startConfig(): AppConfig {
 }
 
 const config = startConfig();
+warnInsecureCookiesOnPublicHost(config);
 const bootPaths = resolveDataPaths(process.env);
 const serverLock: HeldServerLock = acquireServerLock(bootPaths);
 

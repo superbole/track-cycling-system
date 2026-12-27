@@ -13,10 +13,10 @@ import {
   RidersListResponseSchema,
   UpdateEntryInputSchema,
   UpdateRiderInputSchema,
-  decidePermission,
 } from "@tcs/shared";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { getMeetingById, type ResolveAuth } from "../auth/index.js";
+import { auditActorFromOfficialRequest } from "../audit/request-actor.js";
 import type { SqliteDatabase } from "../db/open.js";
 import { sendApiError, validateRequest } from "../http/index.js";
 import { createRbacGuards } from "../rbac/index.js";
@@ -71,27 +71,6 @@ function parseIdempotencyKey(
     return null;
   }
   return rawKey;
-}
-
-function auditActorFromRequest(
-  request: FastifyRequest,
-  action: "add_scratch_before_close" | "view_races",
-): {
-  tokenId?: string | null;
-  role: string;
-  name?: string | null;
-} {
-  const auth = request.auth;
-  const rbac = request.rbac;
-  if (!auth) {
-    return { role: "unknown" };
-  }
-  if (auth.kind === "system_admin") {
-    return { role: "system_admin", tokenId: null };
-  }
-  const decision = rbac ? decidePermission(rbac.roles, action) : { allowed: false as const };
-  const role = decision.allowed ? decision.via : (rbac?.roles[0] ?? "official");
-  return { role, tokenId: auth.tokenId };
 }
 
 function sendWriteError(reply: FastifyReply, error: unknown): FastifyReply | undefined {
@@ -243,7 +222,7 @@ export async function registerEntryRoutes(
           },
           buildAudit: (after) => ({
             meetingId: meeting.id,
-            actor: auditActorFromRequest(request, "add_scratch_before_close"),
+            actor: auditActorFromOfficialRequest(request, "add_scratch_before_close"),
             action: "entry.create",
             entity: "entry",
             entityId: after.id,
@@ -311,7 +290,7 @@ export async function registerEntryRoutes(
           },
           buildAudit: (before, after) => ({
             meetingId: meeting.id,
-            actor: auditActorFromRequest(request, "add_scratch_before_close"),
+            actor: auditActorFromOfficialRequest(request, "add_scratch_before_close"),
             action: "entry.update",
             entity: "entry",
             entityId: params.data.entryId,
@@ -432,7 +411,7 @@ export async function registerEntryRoutes(
           },
           buildAudit: (before, after) => ({
             meetingId: meeting.id,
-            actor: auditActorFromRequest(request, "add_scratch_before_close"),
+            actor: auditActorFromOfficialRequest(request, "add_scratch_before_close"),
             action: "rider.update",
             entity: "rider",
             entityId: params.data.riderId,

@@ -118,6 +118,8 @@ const EntryPublicFieldsSchema = z.object({
   lastName: z.string(),
   gender: CategoryGenderSchema,
   version: z.number().int(),
+  /** Rider row version when entry embeds denormalized rider fields (entry PATCH). */
+  riderVersion: z.number().int(),
 });
 
 /** Public / live-screen entry: never includes CSA ID (SPEC.md 6.3, 8.2). */

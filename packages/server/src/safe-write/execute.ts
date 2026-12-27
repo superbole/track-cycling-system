@@ -1,4 +1,4 @@
-import { versionConflictResponse } from "@tcs/shared";
+import { IdempotencyKeySchema, versionConflictResponse } from "@tcs/shared";
 import type { WriteAuditEntryInput } from "../audit/write.js";
 import { writeAuditEntry } from "../audit/write.js";
 import type { SqliteDatabase } from "../db/open.js";
@@ -11,10 +11,78 @@ import {
 
 export type SafeWriteErrorCode =
   | "idempotency_key_required"
+  | "bad_request"
   | "version_required"
   | "idempotency_key_reuse"
   | "version_conflict"
   | "not_found";
+
+const IDEMPOTENCY_KEY_INVALID_MESSAGE =
+  "Idempotency-Key must be 1–128 printable ASCII characters without spaces";
+
+type IdempotencyGateResult<TResponse> =
+  | { kind: "ready"; key: string; requestHash: string }
+  | { kind: "outcome"; outcome: SafeWriteOutcome<TResponse> };
+
+function resolveIdempotencyGate<TResponse>(options: {
+  db: SqliteDatabase;
+  sessionId: string;
+  idempotencyKey: string | undefined;
+  method: string;
+  path: string;
+  body: unknown;
+}): IdempotencyGateResult<TResponse> {
+  const key = options.idempotencyKey;
+  if (!key) {
+    return {
+      kind: "outcome",
+      outcome: {
+        kind: "error",
+        status: 400,
+        code: "idempotency_key_required",
+        message: "Idempotency-Key header is required",
+      },
+    };
+  }
+
+  if (!IdempotencyKeySchema.safeParse(key).success) {
+    return {
+      kind: "outcome",
+      outcome: {
+        kind: "error",
+        status: 400,
+        code: "bad_request",
+        message: IDEMPOTENCY_KEY_INVALID_MESSAGE,
+      },
+    };
+  }
+
+  const requestHash = hashWriteRequest(options.method, options.path, options.body);
+  const existing = findIdempotencyRecord(options.db, options.sessionId, key);
+  if (existing) {
+    if (existing.requestHash !== requestHash) {
+      return {
+        kind: "outcome",
+        outcome: {
+          kind: "error",
+          status: 422,
+          code: "idempotency_key_reuse",
+          message: "Idempotency-Key was already used with a different request",
+        },
+      };
+    }
+    return {
+      kind: "outcome",
+      outcome: {
+        kind: "replay",
+        status: existing.responseStatus,
+        body: parseStoredResponseBody(existing.responseBody),
+      },
+    };
+  }
+
+  return { kind: "ready", key, requestHash };
+}
 
 export type SafeWriteOutcome<TResponse> =
   | { kind: "replay"; status: number; body: unknown }
@@ -67,33 +135,11 @@ export function executeVersionedWrite<TResource extends VersionedResource, TResp
   successStatus?: number;
   conflictMessage?: string;
 }): SafeWriteOutcome<TResponse> {
-  const key = options.idempotencyKey;
-  if (!key) {
-    return {
-      kind: "error",
-      status: 400,
-      code: "idempotency_key_required",
-      message: "Idempotency-Key header is required",
-    };
+  const gate = resolveIdempotencyGate<TResponse>(options);
+  if (gate.kind === "outcome") {
+    return gate.outcome;
   }
-
-  const requestHash = hashWriteRequest(options.method, options.path, options.body);
-  const existing = findIdempotencyRecord(options.db, options.sessionId, key);
-  if (existing) {
-    if (existing.requestHash !== requestHash) {
-      return {
-        kind: "error",
-        status: 422,
-        code: "idempotency_key_reuse",
-        message: "Idempotency-Key was already used with a different request",
-      };
-    }
-    return {
-      kind: "replay",
-      status: existing.responseStatus,
-      body: parseStoredResponseBody(existing.responseBody),
-    };
-  }
+  const { key, requestHash } = gate;
 
   if (options.expectedVersion === undefined) {
     return {
@@ -193,33 +239,11 @@ export function executeIdempotentWrite<TResponse>(options: {
   buildAudit: (after: TResponse) => WriteAuditEntryInput;
   successStatus?: number;
 }): SafeWriteOutcome<TResponse> {
-  const key = options.idempotencyKey;
-  if (!key) {
-    return {
-      kind: "error",
-      status: 400,
-      code: "idempotency_key_required",
-      message: "Idempotency-Key header is required",
-    };
+  const gate = resolveIdempotencyGate<TResponse>(options);
+  if (gate.kind === "outcome") {
+    return gate.outcome;
   }
-
-  const requestHash = hashWriteRequest(options.method, options.path, options.body);
-  const existing = findIdempotencyRecord(options.db, options.sessionId, key);
-  if (existing) {
-    if (existing.requestHash !== requestHash) {
-      return {
-        kind: "error",
-        status: 422,
-        code: "idempotency_key_reuse",
-        message: "Idempotency-Key was already used with a different request",
-      };
-    }
-    return {
-      kind: "replay",
-      status: existing.responseStatus,
-      body: parseStoredResponseBody(existing.responseBody),
-    };
-  }
+  const { key, requestHash } = gate;
 
   const successStatus = options.successStatus ?? 200;
   const run = options.db.transaction(() => {

@@ -49,12 +49,12 @@ function readAuth(request: FastifyRequest): RequestAuth | undefined {
   return request.auth;
 }
 
-function sendUnauthorized(reply: FastifyReply): void {
-  void reply.status(401).send(UNAUTHORIZED_BODY);
+function sendUnauthorized(reply: FastifyReply): FastifyReply {
+  return reply.status(401).send(UNAUTHORIZED_BODY);
 }
 
-function sendForbidden(reply: FastifyReply): void {
-  void reply.status(403).send(FORBIDDEN_BODY);
+function sendForbidden(reply: FastifyReply): FastifyReply {
+  return reply.status(403).send(FORBIDDEN_BODY);
 }
 
 /**
@@ -75,7 +75,7 @@ export function createRbacGuards(getDb: GetDatabase): RbacGuards {
   const attachRoles: preHandlerHookHandler = async (request, reply) => {
     const resolved = resolveAndAttach(request);
     if (!resolved) {
-      sendUnauthorized(reply);
+      return sendUnauthorized(reply);
     }
   };
 
@@ -83,12 +83,11 @@ export function createRbacGuards(getDb: GetDatabase): RbacGuards {
     return async (request, reply) => {
       const resolved = resolveAndAttach(request);
       if (!resolved) {
-        sendUnauthorized(reply);
-        return;
+        return sendUnauthorized(reply);
       }
 
       if (!canPerform(resolved.roles, action)) {
-        sendForbidden(reply);
+        return sendForbidden(reply);
       }
     };
   };
@@ -96,8 +95,7 @@ export function createRbacGuards(getDb: GetDatabase): RbacGuards {
   const requireMeetingScope: preHandlerHookHandler = async (request, reply) => {
     const auth = readAuth(request);
     if (!auth) {
-      sendUnauthorized(reply);
-      return;
+      return sendUnauthorized(reply);
     }
     if (auth.kind === "system_admin") {
       return;
@@ -105,7 +103,7 @@ export function createRbacGuards(getDb: GetDatabase): RbacGuards {
     const params = request.params as { meetingId?: string } | undefined;
     const meetingId = params?.meetingId;
     if (!meetingId || meetingId !== auth.meetingId) {
-      sendForbidden(reply);
+      return sendForbidden(reply);
     }
   };
 
