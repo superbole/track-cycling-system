@@ -222,24 +222,21 @@ export function assertEntryPatchAllowed(
 
   if (isCorrectionOnlyEntryPatch(patch)) {
     auditAction = correctionPatchAuditAction(roles);
-  } else {
-    if (categoryChanging) {
-      auditAction = assertCategoryChangeAllowed(
-        roles,
-        races,
-        currentSnap,
-        nextCategoryId,
-        nextEvents,
-      );
-    }
+  } else if (categoryChanging) {
+    auditAction = assertCategoryChangeAllowed(
+      roles,
+      races,
+      currentSnap,
+      nextCategoryId,
+      nextEvents,
+    );
     if (isStructuralEntryPatch(patch)) {
-      const structuralAction = assertStructuralPatchAllowed(roles, races, currentSnap, patch);
-      if (!categoryChanging) {
-        auditAction = structuralAction;
-      }
-    } else if (!categoryChanging) {
-      auditAction = correctionPatchAuditAction(roles);
+      assertStructuralPatchAllowed(roles, races, currentSnap, patch);
     }
+  } else if (isStructuralEntryPatch(patch)) {
+    auditAction = assertStructuralPatchAllowed(roles, races, currentSnap, patch);
+  } else {
+    auditAction = correctionPatchAuditAction(roles);
   }
 
   return { auditAction };
