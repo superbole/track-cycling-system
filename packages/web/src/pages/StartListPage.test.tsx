@@ -1,0 +1,199 @@
+import {
+  MeetingResponseSchema,
+  RaceResponseSchema,
+  StartListResponseSchema,
+  type StartListEntryOfficial,
+} from "@tcs/shared";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { StartListPage } from "./StartListPage";
+
+const meetingId = "00000000-0000-4000-8000-0000000000aa";
+const raceId = "00000000-0000-4000-8000-0000000000bb";
+
+function officialRow(
+  entryId: string,
+  raceNumber: string,
+  status: StartListEntryOfficial["status"] = null,
+): StartListEntryOfficial {
+  return {
+    id: entryId,
+    entryId,
+    startPosition: 1,
+    startSide: null,
+    status,
+    statusNote: null,
+    relToPlace: null,
+    version: 2,
+    entry: {
+      id: entryId,
+      meetingId,
+      riderId: "00000000-0000-4000-8000-0000000000c1",
+      raceNumber,
+      categoryId: "elite-men",
+      provinceOrClub: "Club",
+      events: ["points"],
+      firstName: "Rider",
+      lastName: raceNumber,
+      gender: "M",
+      version: 1,
+      riderVersion: 1,
+      csaId: "CSA-TEST-1",
+    },
+  };
+}
+
+const meeting = MeetingResponseSchema.parse({
+  id: meetingId,
+  name: "Test meeting",
+  startDate: "2030-01-01",
+  endDate: "2030-01-02",
+  venue: "Track",
+  trackLengthM: 250,
+  level: "national",
+  province: null,
+  publishedAt: null,
+  closedAt: null,
+  startListUseRailSides: false,
+  version: 1,
+});
+
+const race = RaceResponseSchema.parse({
+  id: raceId,
+  meetingId,
+  eventNo: 1,
+  day: 1,
+  discipline: "points",
+  round: null,
+  raceGroup: "Elite Men",
+  categories: ["elite-men"],
+  distanceValue: 10,
+  distanceUnit: "km",
+  laps: 40,
+  riddenDistanceM: 10_000,
+  sprintIntervalLaps: 10,
+  startTime: null,
+  status: "scheduled",
+  cancelReason: null,
+  startListClosedAt: null,
+  version: 3,
+});
+
+vi.mock("../api", () => ({
+  fetchAuthMe: vi.fn(),
+  fetchMeeting: vi.fn(),
+  fetchRace: vi.fn(),
+  fetchStartList: vi.fn(),
+  putStartList: vi.fn(),
+  closeStartList: vi.fn(),
+  openStartList: vi.fn(),
+  updateStartListRiderStatus: vi.fn(),
+  isApiError: (error: unknown) =>
+    typeof error === "object" &&
+    error !== null &&
+    "status" in error &&
+    "code" in error &&
+    "message" in error,
+  isStartListVersionConflict: () => false,
+}));
+
+import * as api from "../api";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+function mockPage(roles: string[], startListClosedAt: string | null) {
+  const entry = officialRow("00000000-0000-4000-8000-000000000001", "7");
+  const startList = StartListResponseSchema.parse({
+    raceId,
+    startListClosedAt,
+    eligibleEntryCount: 1,
+    entries: [entry],
+  });
+  vi.mocked(api.fetchAuthMe).mockResolvedValue({
+    kind: "official",
+    sessionId: "sess-1",
+    meetingId,
+    officialId: "off-1",
+    tokenId: "tok-1",
+    name: "Official",
+    roles,
+    tokenRoles: roles,
+  } as Awaited<ReturnType<typeof api.fetchAuthMe>>);
+  vi.mocked(api.fetchMeeting).mockResolvedValue(meeting);
+  vi.mocked(api.fetchRace).mockResolvedValue({ ...race, startListClosedAt });
+  vi.mocked(api.fetchStartList).mockResolvedValue(startList);
+  return { entry, startList };
+}
+
+describe("StartListPage", () => {
+  it("shows Withdrawn action for Race Secretary when the list is closed", async () => {
+    mockPage(["race_secretary"], "2030-01-01T12:00:00.000Z");
+    render(<StartListPage meetingId={meetingId} raceId={raceId} />);
+    await waitFor(() => {
+      expect(screen.getByTestId("start-list-page")).toBeInTheDocument();
+    });
+    expect(screen.getByRole("button", { name: "Withdrawn" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "DNS" })).not.toBeInTheDocument();
+  });
+
+  it("shows DNS for Judge Referee when the list is closed", async () => {
+    mockPage(["judge_referee"], "2030-01-01T12:00:00.000Z");
+    render(<StartListPage meetingId={meetingId} raceId={raceId} />);
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "DNS" })).toBeInTheDocument();
+    });
+    expect(screen.queryByRole("button", { name: "Withdrawn" })).not.toBeInTheDocument();
+  });
+
+  it("omits startSide when saving with rail sides off", async () => {
+    const user = userEvent.setup();
+    const entryA = officialRow("00000000-0000-4000-8000-000000000001", "7");
+    const entryB = officialRow("00000000-0000-4000-8000-000000000002", "8");
+    entryB.startPosition = 2;
+    vi.mocked(api.fetchAuthMe).mockResolvedValue({
+      kind: "official",
+      sessionId: "sess-1",
+      meetingId,
+      officialId: "off-1",
+      tokenId: "tok-1",
+      name: "Official",
+      roles: ["race_secretary"],
+      tokenRoles: ["race_secretary"],
+    } as Awaited<ReturnType<typeof api.fetchAuthMe>>);
+    vi.mocked(api.fetchMeeting).mockResolvedValue({ ...meeting, startListUseRailSides: false });
+    vi.mocked(api.fetchRace).mockResolvedValue(race);
+    vi.mocked(api.fetchStartList).mockResolvedValue(
+      StartListResponseSchema.parse({
+        raceId,
+        startListClosedAt: null,
+        eligibleEntryCount: 2,
+        entries: [entryA, entryB],
+      }),
+    );
+    vi.mocked(api.putStartList).mockResolvedValue(
+      StartListResponseSchema.parse({
+        raceId,
+        startListClosedAt: null,
+        eligibleEntryCount: 2,
+        entries: [entryA, entryB],
+      }),
+    );
+    vi.mocked(api.fetchRace).mockResolvedValue(race);
+    render(<StartListPage meetingId={meetingId} raceId={raceId} />);
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    });
+    const handle = screen.getByRole("button", { name: /Reorder rider 7/i });
+    handle.focus();
+    await user.keyboard("{ArrowDown}");
+    const save = screen.getByRole("button", { name: "Save" });
+    await waitFor(() => expect(save).not.toBeDisabled());
+    await user.click(save);
+    await waitFor(() => expect(api.putStartList).toHaveBeenCalled());
+    const body = vi.mocked(api.putStartList).mock.calls[0]![1];
+    expect(body.entries.every((row) => !("startSide" in row))).toBe(true);
+  });
+});

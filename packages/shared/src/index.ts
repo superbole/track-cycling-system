@@ -82,6 +82,15 @@ export {
   UpdateEntryInputSchema,
   UpdateRaceInputSchema,
   UpdateRaceStatusInputSchema,
+  PutStartListInputSchema,
+  RaceEntryParamsSchema,
+  StartListRaceVersionInputSchema,
+  StartListResponseSchema,
+  StartListVersionConflictResponseSchema,
+  UpdateStartListRiderStatusInputSchema,
+  isStartListClosed,
+  RIDER_STATUS_CODES,
+  RiderStatusCodeSchema,
   UpdateMeetingInputSchema,
   UpdateRiderInputSchema,
   UtcIsoTimestampSchema,
@@ -158,6 +167,11 @@ export {
   type UpdateEntryInput,
   type UpdateRaceInput,
   type UpdateRaceStatusInput,
+  type PutStartListInput,
+  type StartListEntryOfficial,
+  type StartListResponse,
+  type StartSide,
+  type UpdateStartListRiderStatusInput,
   type UpdateMeetingInput,
   type UpdateRiderInput,
   type VersionConflictResponse,
@@ -209,6 +223,10 @@ export {
   type PermissionAllowance,
   type PermissionDecision,
 } from "./permissions.js";
+export {
+  permissionForRiderStatus,
+  RIDER_STATUS_PERMISSION_ACTIONS,
+} from "./rider-status-permission.js";
 export {
   FINAL_SPRINT_POINTS,
   FULL_1500M_TARGET_M,

@@ -18,6 +18,7 @@ import { registerEntryRoutes } from "./entries/index.js";
 import { registerRecordRoutes } from "./records/index.js";
 import { registerMeetingRoutes } from "./meetings/index.js";
 import { registerRaceRoutes } from "./races/index.js";
+import { registerStartListRoutes } from "./start-list/index.js";
 import { logMissingAuthConfiguration } from "./app-auth-warnings.js";
 import { registerSecurityHeaders } from "./security-headers.js";
 
@@ -137,25 +138,17 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       ...(sessionSecret !== undefined ? { sessionSecret } : {}),
     });
 
-    await registerMeetingRoutes(app, {
-      getDb: () => db,
-      resolveAuth,
-    });
+    const routeOpts = { getDb: () => db, resolveAuth, demoMode };
 
-    await registerEntryRoutes(app, {
-      getDb: () => db,
-      resolveAuth,
-    });
+    await registerMeetingRoutes(app, routeOpts);
 
-    await registerRaceRoutes(app, {
-      getDb: () => db,
-      resolveAuth,
-    });
+    await registerEntryRoutes(app, routeOpts);
 
-    await registerRecordRoutes(app, {
-      getDb: () => db,
-      resolveAuth,
-    });
+    await registerRaceRoutes(app, routeOpts);
+
+    await registerStartListRoutes(app, routeOpts);
+
+    await registerRecordRoutes(app, routeOpts);
   }
 
   const webDistPath = options.webDistPath;

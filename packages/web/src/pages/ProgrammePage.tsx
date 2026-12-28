@@ -1,6 +1,7 @@
 import {
   RACE_STATUSES,
   RACE_STATUS_API_SETTABLE,
+  canPerform,
   computeLaps,
   defaultSprintIntervalLaps,
   suggestCombinedDistance,
@@ -18,6 +19,7 @@ import {
   fetchRaces,
   isApiError,
   isRaceVersionConflict,
+  patchMeeting,
   publishMeeting,
   updateRace,
   updateRaceStatus,
@@ -29,6 +31,7 @@ import {
   canSelectRaceStatusTarget,
 } from "../lib/racePermissions";
 import { effectiveOfficialRoles } from "../lib/entryPermissions";
+import { canManageStartList } from "../lib/startListPermissions";
 import {
   clearIdempotentWriteBinding,
   resolveIdempotencyKey,
@@ -339,6 +342,34 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
     }
   };
 
+  const toggleStartListSides = async (checked: boolean) => {
+    if (page.kind !== "ok" || !canToggleStartListSides) {
+      return;
+    }
+    const binding = resolveIdempotencyKey(
+      idempotencyBindingRef.current,
+      `start-list-sides-${checked}-${page.meeting.version}`,
+    );
+    idempotencyBindingRef.current = binding;
+    setPending(true);
+    setFormError(null);
+    try {
+      const meeting = await patchMeeting(
+        page.meeting.id,
+        { startListUseRailSides: checked },
+        binding.key,
+        page.meeting.version,
+      );
+      setPage({ ...page, meeting });
+      idempotencyBindingRef.current = clearIdempotentWriteBinding();
+    } catch (error) {
+      setFormError(isApiError(error) ? error.message : "Could not update start list setting");
+      idempotencyBindingRef.current = clearIdempotentWriteBinding();
+    } finally {
+      setPending(false);
+    }
+  };
+
   const confirmCancel = async () => {
     if (page.kind !== "ok" || !statusRaceId || !cancelReason.trim()) {
       setFormError("Cancel reason is required.");
@@ -387,6 +418,10 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
   const roles = effectiveOfficialRoles(page.auth);
   const canEdit = canBuildProgramme(roles) && !page.meeting.publishedAt;
   const canPublish = canBuildProgramme(roles) && !page.meeting.publishedAt;
+  const canToggleStartListSides = canManageStartList(roles);
+  const startListSidesLocked = page.races.some((race) =>
+    ["racing", "provisional", "official", "corrected"].includes(race.status),
+  );
   const canStatus = canChangeRaceStatus(roles);
 
   const isRaceSetupLocked = (race: RaceResponse): boolean =>
@@ -429,6 +464,29 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
       ) : null}
 
       <section className="status">
+        {canToggleStartListSides ? (
+          <div className="programme-start-list-sides-wrap">
+            <label className="programme-start-list-sides" data-testid="start-list-rail-sides">
+              <input
+                type="checkbox"
+                checked={page.meeting.startListUseRailSides}
+                disabled={pending || startListSidesLocked}
+                onChange={(event) => void toggleStartListSides(event.target.checked)}
+              />
+              Use rail and blue band on start lists
+            </label>
+            {startListSidesLocked ? (
+              <p className="status__body status__body--compact">
+                Locked after the first race has started. Turning the setting off only hides sides;
+                stored rail and blue assignments stay on the server.
+              </p>
+            ) : page.meeting.publishedAt ? (
+              <p className="status__body status__body--compact">
+                You can change this after publication until a race starts.
+              </p>
+            ) : null}
+          </div>
+        ) : null}
         <div className="entries-toolbar">
           {canEdit ? (
             <button type="button" className="button" onClick={openCreate}>
@@ -455,6 +513,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
               <thead>
                 <tr>
                   <th>Event</th>
+                  <th className="programme-col-start-list">Start list</th>
                   <th>Group</th>
                   <th>Discipline</th>
                   <th>Distance</th>
@@ -466,6 +525,16 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                 {page.races.map((race) => (
                   <tr key={race.id}>
                     <td>{race.eventNo}</td>
+                    <td className="programme-col-start-list">
+                      {canPerform(roles, "view_races") ? (
+                        <a
+                          href={`/meetings/${page.meeting.id}/races/${race.id}/start-list`}
+                          className="button button--ghost button--small"
+                        >
+                          Open
+                        </a>
+                      ) : null}
+                    </td>
                     <td>
                       {race.raceGroup}
                       <br />

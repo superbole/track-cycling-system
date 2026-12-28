@@ -11,7 +11,13 @@ import type { RequestAuth, ResolvedRoles } from "./types.js";
 
 export type GetDatabase = () => SqliteDatabase;
 
+export type CreateRbacGuardsOptions = {
+  /** TCS_DEMO_MODE on the server; gates admin session demo_role overlay. */
+  demoMode?: boolean;
+};
+
 export type RbacGuards = {
+  requireAnyPermission: (actions: readonly PermissionAction[]) => preHandlerHookHandler;
   /**
    * Fastify preHandler: require a session and permission for `action`.
    * Loads roles from SQLite on every request for official sessions.
@@ -61,13 +67,17 @@ function sendForbidden(reply: FastifyReply): FastifyReply {
  * Build reusable RBAC guards. Pass a `getDb` so restore/reopen can swap the handle.
  * Wire `requirePermission(...)` on every write route (and on admin-only reads).
  */
-export function createRbacGuards(getDb: GetDatabase): RbacGuards {
+export function createRbacGuards(
+  getDb: GetDatabase,
+  options: CreateRbacGuardsOptions = {},
+): RbacGuards {
+  const demoMode = options.demoMode === true;
   const resolveAndAttach = (request: FastifyRequest): ResolvedRoles | undefined => {
     const auth = readAuth(request);
     if (!auth) {
       return undefined;
     }
-    const resolved = resolveRolesForAuth(getDb(), auth);
+    const resolved = resolveRolesForAuth(getDb(), auth, { demoMode });
     request.rbac = resolved;
     return resolved;
   };
@@ -107,8 +117,21 @@ export function createRbacGuards(getDb: GetDatabase): RbacGuards {
     }
   };
 
+  const requireAnyPermission = (actions: readonly PermissionAction[]): preHandlerHookHandler => {
+    return async (request, reply) => {
+      const resolved = resolveAndAttach(request);
+      if (!resolved) {
+        return sendUnauthorized(reply);
+      }
+      if (!actions.some((action) => canPerform(resolved.roles, action))) {
+        return sendForbidden(reply);
+      }
+    };
+  };
+
   return {
     requirePermission,
+    requireAnyPermission,
     attachRoles,
     requireMeetingScope,
     assertPermission: (roles, action) => decidePermission(roles, action),

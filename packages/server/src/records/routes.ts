@@ -46,6 +46,7 @@ export const RECORDS_IMPORT_JSON_BODY_LIMIT =
 export type RegisterRecordRoutesOptions = {
   getDb: () => SqliteDatabase;
   resolveAuth: ResolveAuth;
+  demoMode?: boolean;
 };
 
 function isDryRunQuery(request: FastifyRequest): boolean {
@@ -131,7 +132,10 @@ export async function registerRecordRoutes(
   app: FastifyInstance,
   options: RegisterRecordRoutesOptions,
 ): Promise<void> {
-  const guards = createRbacGuards(options.getDb);
+  const guards = createRbacGuards(
+    options.getDb,
+    options.demoMode === true ? { demoMode: true } : {},
+  );
 
   const attachAuth = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
     const auth = await options.resolveAuth(request);

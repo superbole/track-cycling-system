@@ -1,10 +1,13 @@
 import {
+  canPerform,
   MeetingIdParamsSchema,
   MeetingResponseSchema,
   UpdateMeetingInputSchema,
   type MeetingResponse,
+  type PermissionAction,
+  type UpdateMeetingInput,
 } from "@tcs/shared";
-import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest, preHandlerHookHandler } from "fastify";
 import {
   MeetingUpdateError,
   PublishMeetingError,
@@ -28,7 +31,20 @@ import {
 export type RegisterMeetingRoutesOptions = {
   getDb: () => SqliteDatabase;
   resolveAuth: ResolveAuth;
+  demoMode?: boolean;
 };
+
+function meetingPatchAuditPermission(
+  fields: Omit<UpdateMeetingInput, "version">,
+): PermissionAction {
+  const keys = Object.keys(fields).filter(
+    (key) => key !== "version" && fields[key as keyof typeof fields] !== undefined,
+  );
+  if (keys.length === 1 && keys[0] === "startListUseRailSides") {
+    return "manage_start_list";
+  }
+  return "edit_meeting_before_publication";
+}
 
 function meetingToResponse(meeting: MeetingRow): MeetingResponse {
   return MeetingResponseSchema.parse({
@@ -42,6 +58,7 @@ function meetingToResponse(meeting: MeetingRow): MeetingResponse {
     province: meeting.province,
     publishedAt: meeting.publishedAt,
     closedAt: meeting.closedAt,
+    startListUseRailSides: Boolean(meeting.startListUseRailSides),
     version: meeting.version,
   });
 }
@@ -54,7 +71,10 @@ export async function registerMeetingRoutes(
   app: FastifyInstance,
   options: RegisterMeetingRoutesOptions,
 ): Promise<void> {
-  const guards = createRbacGuards(options.getDb);
+  const guards = createRbacGuards(
+    options.getDb,
+    options.demoMode === true ? { demoMode: true } : {},
+  );
 
   const attachAuth = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
     const auth = await options.resolveAuth(request);
@@ -64,6 +84,30 @@ export async function registerMeetingRoutes(
     }
     delete request.auth;
     void sendApiError(reply, 401, "unauthorized", "Authentication required");
+  };
+
+  const requireMeetingPatchPermission: preHandlerHookHandler = async (request, reply) => {
+    if (!request.rbac) {
+      return sendApiError(reply, 401, "unauthorized", "Authentication required");
+    }
+    let action: PermissionAction = "edit_meeting_before_publication";
+    const parsed = UpdateMeetingInputSchema.safeParse(request.body ?? {});
+    if (parsed.success) {
+      const keys = Object.keys(parsed.data).filter(
+        (key) => key !== "version" && parsed.data[key as keyof typeof parsed.data] !== undefined,
+      );
+      if (keys.length === 1 && keys[0] === "startListUseRailSides") {
+        action = "manage_start_list";
+      }
+    }
+    if (!canPerform(request.rbac!.roles, action)) {
+      return sendApiError(
+        reply,
+        403,
+        "forbidden",
+        "You do not have permission to perform this action",
+      );
+    }
   };
 
   app.get(
@@ -90,7 +134,8 @@ export async function registerMeetingRoutes(
       // Permissions (RBAC) first — before idempotency or version (SPEC.md 6.1).
       preHandler: [
         attachAuth,
-        guards.requirePermission("edit_meeting_before_publication"),
+        guards.attachRoles,
+        requireMeetingPatchPermission,
         guards.requireMeetingScope,
       ],
     },
@@ -135,7 +180,7 @@ export async function registerMeetingRoutes(
           },
           buildAudit: (before, after) => ({
             meetingId,
-            actor: auditActorFromOfficialRequest(request, "edit_meeting_before_publication"),
+            actor: auditActorFromOfficialRequest(request, meetingPatchAuditPermission(fields)),
             action: "meeting.update",
             entity: "meeting",
             entityId: meetingId,

@@ -10,6 +10,7 @@ import { EntriesImportPage } from "./pages/EntriesImportPage";
 import { EntriesPage } from "./pages/EntriesPage";
 import { OfficialLoginPage } from "./pages/OfficialLoginPage";
 import { ProgrammePage } from "./pages/ProgrammePage";
+import { StartListPage } from "./pages/StartListPage";
 import { tryRecordsRoute } from "./recordsAppRoutes";
 
 type ConnectionState =
@@ -152,6 +153,14 @@ function matchProgrammeMeetingId(pathname: string): string | null {
   return match?.[1] ?? null;
 }
 
+function matchStartListRoute(pathname: string): { meetingId: string; raceId: string } | null {
+  const match = pathname.match(/^\/meetings\/([^/]+)\/races\/([^/]+)\/start-list\/?$/);
+  if (!match?.[1] || !match[2]) {
+    return null;
+  }
+  return { meetingId: match[1], raceId: match[2] };
+}
+
 export function App() {
   const pathname = currentPathname();
   const recordsPage = tryRecordsRoute(pathname);
@@ -169,6 +178,10 @@ export function App() {
   const programmeMeetingId = matchProgrammeMeetingId(pathname);
   if (programmeMeetingId) {
     return <ProgrammePage meetingId={programmeMeetingId} />;
+  }
+  const startListRoute = matchStartListRoute(pathname);
+  if (startListRoute) {
+    return <StartListPage meetingId={startListRoute.meetingId} raceId={startListRoute.raceId} />;
   }
   if (pathname === "/login" || pathname.startsWith("/login/")) {
     return <OfficialLoginPage />;

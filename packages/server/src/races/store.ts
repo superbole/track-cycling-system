@@ -85,6 +85,19 @@ export function listRacesForMeeting(db: SqliteDatabase, meetingId: string): Race
     .all(meetingId) as RaceRow[];
 }
 
+/** Locks meeting start-list side setting once any race has started (SPEC.md 5.6). */
+export function meetingHasStartedRace(db: SqliteDatabase, meetingId: string): boolean {
+  const row = db
+    .prepare(
+      `SELECT 1 AS ok FROM Race
+       WHERE meeting_id = ?
+         AND status IN ('racing', 'provisional', 'official', 'corrected')
+       LIMIT 1`,
+    )
+    .get(meetingId) as { ok: 1 } | undefined;
+  return row != null;
+}
+
 function assertCategories(db: SqliteDatabase, categoryIds: string[], meeting: MeetingRow): void {
   const allowed = new Set(
     listCategories(db, { meetingLevel: meeting.level }).map((category) => category.id),

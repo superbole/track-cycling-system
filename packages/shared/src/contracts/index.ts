@@ -154,6 +154,30 @@ export {
 } from "./entries.js";
 
 export {
+  isStartListClosed,
+  PutStartListEntryInputSchema,
+  PutStartListInputSchema,
+  RaceEntryParamsSchema,
+  RiderStatusCodeSchema,
+  RIDER_STATUS_CODES,
+  StartListEntryOfficialSchema,
+  StartListEntryPublicSchema,
+  StartListRaceVersionInputSchema,
+  StartListResponseSchema,
+  StartListVersionConflictResponseSchema,
+  StartSideSchema,
+  UpdateStartListRiderStatusInputSchema,
+  type PutStartListInput,
+  type RaceEntryParams,
+  type RiderStatusCode,
+  type StartListEntryOfficial,
+  type StartListEntryPublic,
+  type StartListResponse,
+  type StartSide,
+  type UpdateStartListRiderStatusInput,
+} from "./start-list.js";
+
+export {
   CreateRaceInputSchema,
   DistanceUnitSchema,
   RACE_STATUSES,

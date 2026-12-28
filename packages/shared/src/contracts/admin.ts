@@ -29,6 +29,8 @@ export const CreateMeetingInputSchema = z.object({
   trackLengthM: TrackLengthMSchema,
   level: z.enum(["national", "provincial"]),
   province: z.string().min(1).max(100).nullable().optional(),
+  /** When true, start lists use Rail and Blue band sections (meeting-wide). */
+  startListUseRailSides: z.boolean().optional(),
 });
 
 export type CreateMeetingInput = z.infer<typeof CreateMeetingInputSchema>;
@@ -68,6 +70,7 @@ export const MeetingResponseSchema = z.object({
   province: z.string().nullable(),
   publishedAt: z.string().nullable(),
   closedAt: z.string().nullable(),
+  startListUseRailSides: z.boolean(),
   version: z.number().int(),
 });
 
