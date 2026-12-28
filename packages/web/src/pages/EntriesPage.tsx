@@ -1,5 +1,4 @@
 import {
-  entryRacingStarted,
   type AuthMeResponse,
   type CategoryResponse,
   type EntryOfficialResponse,
@@ -23,6 +22,7 @@ import { buildEntryUpdatePatch, entryWriteFingerprint } from "../lib/entryWriteP
 import {
   canAddOrEditEntries,
   canChangeEntryCategory,
+  entryCategoryOrGenderLocked,
   canImportEntriesCsv,
   canViewCsaId,
   effectiveOfficialRoles,
@@ -183,7 +183,7 @@ export function EntriesPage({ meetingId }: EntriesPageProps) {
             const expectedVersion = editVersionOverride?.version ?? payload.version;
             const canEditCategory = canChangeEntryCategory(
               permissions.roles,
-              entryRacingStarted(page.races, initial.categoryId, initial.events),
+              entryCategoryOrGenderLocked(page.races, initial.categoryId, initial.events),
             );
             const patch = buildEntryUpdatePatch({
               initial,
@@ -233,7 +233,7 @@ export function EntriesPage({ meetingId }: EntriesPageProps) {
       const expectedVersion = editVersionOverride?.version ?? payload.version;
       const canEditCategory = canChangeEntryCategory(
         permissions.roles,
-        entryRacingStarted(page.races, initial.categoryId, initial.events),
+        entryCategoryOrGenderLocked(page.races, initial.categoryId, initial.events),
       );
       const patch = buildEntryUpdatePatch({
         initial,

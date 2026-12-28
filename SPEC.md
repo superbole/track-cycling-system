@@ -616,8 +616,8 @@ Legend: **Yes** = allowed; **No** = not allowed; **Override** = allowed as PC ov
 | Open/close start list, seed/reorder start list, assign start positions | Yes | No | No | Override | No | No | No |
 | Add/scratch a rider **before** start list closes | Yes | No | No | Yes | No | No | No |
 | Add/scratch a rider **after** start list closes | No | No | No | Yes | No | No | No |
-| Change rider's category **before** the race starts | Yes (with entry-time validation) | No | No | Yes | No | No | No |
-| Change rider's category **after** racing starts | No | No | No | Yes | No | No | No |
+| Change rider's category **before** a relevant start list closes and before racing starts | Yes (with entry-time validation) | No | No | Yes | No | No | No |
+| Change rider's category **after** a relevant start list closes **or** after racing starts on a relevant race | No | No | No | Yes | No | No | No |
 | Create a meeting (design review) | No | No | No | No | No | No | Yes |
 | Edit meeting details **before publication** (design review) | Yes | No | No | Yes | Yes | No | Yes |
 | Build programme, schedule and distances **before publication** | Yes (proposed) | No | No | Yes | Yes | No | No |
@@ -638,7 +638,13 @@ Legend: **Yes** = allowed; **No** = not allowed; **Override** = allowed as PC ov
 
 **Replacing a status** (decided PR #191): swapping one start-list rider status for another requires permission to clear the existing code and to set the new one. For example, Race Secretary cannot overwrite Judge Referee DNS with WD or DNQ; Judge Referee cannot overwrite WD or DNQ with DNS. PC may replace any status. An official with multiple roles may replace between statuses their combined roles allow. Setting a status when none is set, and clearing a status, are unchanged.
 
-**Entry and rider writes vs race state (decided 28 Dec 2026):** An entry is one row per rider per meeting; start lists and race status are per race. For add/scratch on entry creates, entry PATCH, rider PATCH, and each row of an entries CSV import, the server applies the before/after start-list close split and the category-change lock against **relevant races** only: non-`cancelled` races in the same meeting whose programme categories include the entry's category (or, for a category change, the current or requested category) and whose discipline appears in the entry's `events` list (same rule as start-list eligibility). `add_scratch_before_close` vs `add_scratch_after_close` is chosen from whether any relevant race has a non-null `start_list_closed_at`. Category changes use `change_category_before_racing` vs `change_category_after_racing` from whether any relevant race (current category, or current or new category when the category field changes) has status `racing`, `provisional`, `official`, or `corrected`. While category change is locked after racing starts, gender cannot be changed unless it still matches the stored category. Cancelled races are ignored for these checks.
+**Entry and rider writes vs race state (decided 28 Dec 2026):** An entry is one row per rider per meeting; start lists and race status are per race. **Relevant races** are non-`cancelled` races in the same meeting whose programme categories include the entry's category and whose discipline appears in the entry's `events` list (same rule as start-list eligibility). When evaluating a write, use the **union** of the stored snapshot and the requested snapshot (current and new category/events) so officials cannot bypass locks by dropping events or changing category out of a closed race.
+
+**Structural** writes (create entry, change `events`, change `categoryId`) apply `add_scratch_before_close` vs `add_scratch_after_close` when any relevant race in that union has a non-null `start_list_closed_at` **or** has status `racing`, `provisional`, `official`, or `corrected` (racing counts as closed for add/scratch even if the list was never formally closed). Category changes also use `change_category_before_racing` vs `change_category_after_racing` when any relevant race in the union is programme-locked or has racing started. Gender cannot be changed while category change is locked.
+
+**Corrections** (race number, names, province/club, CSA ID) stay open to the Race Secretary after a relevant start list closes; only structural writes need the after-close add/scratch permission. Race Director CSV import uses `import_entries_or_records` before close and PC override after close, with the same per-row structural rules and full rollback on denial.
+
+Guards run inside the write transaction where practical so race state cannot change between check and persist. Cancelled races are ignored for these checks.
 
 Pending TD notes:
 - **Starter / Assistant Starter** line-side powers: adding a missing, legitimately entered rider at the start pen and marking DNS for no-shows. Pending TD check on the exact title. Not in the V1 app.

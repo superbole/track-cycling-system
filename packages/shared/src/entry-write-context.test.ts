@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  entryProgrammeLocked,
+  entryProgrammeLockedAny,
   entryRacingStarted,
-  entryStartListClosed,
   raceAppliesToEntry,
 } from "./entry-write-context.js";
 
@@ -25,7 +26,7 @@ describe("entry write race context", () => {
     expect(raceAppliesToEntry(elitePointsOpen, "elite-men", ["scratch"])).toBe(false);
   });
 
-  it("detects closed start lists and racing only on relevant races", () => {
+  it("treats closed start lists and racing as programme-locked for add/scratch", () => {
     const races = [
       elitePointsOpen,
       {
@@ -39,9 +40,26 @@ describe("entry write race context", () => {
         status: "racing" as const,
       },
     ];
-    expect(entryStartListClosed(races, "elite-men", ["points"])).toBe(false);
-    expect(entryStartListClosed(races, "elite-men", ["scratch"])).toBe(true);
+    expect(entryProgrammeLocked(races, { categoryId: "elite-men", events: ["points"] })).toBe(
+      false,
+    );
+    expect(entryProgrammeLocked(races, { categoryId: "elite-men", events: ["scratch"] })).toBe(
+      true,
+    );
     expect(entryRacingStarted(races, "elite-men", ["points"])).toBe(false);
     expect(entryRacingStarted(races, "junior-men", ["points"])).toBe(true);
+  });
+
+  it("uses the union of snapshots for bypass resistance", () => {
+    const races = [
+      {
+        ...elitePointsOpen,
+        startListClosedAt: "2026-12-01T10:00:00.000Z",
+      },
+    ];
+    const current = { categoryId: "elite-men", events: ["points"] as const };
+    const next = { categoryId: "elite-men", events: ["scratch"] as const };
+    expect(entryProgrammeLocked(races, next)).toBe(false);
+    expect(entryProgrammeLockedAny(races, [current, next])).toBe(true);
   });
 });

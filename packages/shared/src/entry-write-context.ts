@@ -1,7 +1,7 @@
 import type { EntryDiscipline } from "./contracts/entries.js";
 import type { RaceStatus } from "./contracts/races.js";
 
-/** Race statuses that count as racing having started for entry category locks (SPEC.md 4.7). */
+/** Race statuses that count as racing having started (SPEC.md 4.7). */
 export const ENTRY_RACING_STARTED_STATUSES = [
   "racing",
   "provisional",
@@ -16,8 +16,24 @@ export type EntryWriteRace = {
   startListClosedAt: string | null;
 };
 
+export type EntryWriteSnapshot = {
+  categoryId: string;
+  events: readonly EntryDiscipline[];
+};
+
 export function raceCountsForEntryLocks(status: RaceStatus): boolean {
   return status !== "cancelled";
+}
+
+/** Relevant race is in the add/scratch-after-close phase (SPEC.md 5.6). */
+export function raceAddScratchLocked(race: EntryWriteRace): boolean {
+  if (!raceCountsForEntryLocks(race.status)) {
+    return false;
+  }
+  return (
+    race.startListClosedAt != null ||
+    (ENTRY_RACING_STARTED_STATUSES as readonly RaceStatus[]).includes(race.status)
+  );
 }
 
 /** Same eligibility rule as start-list seeding (SPEC.md workflow + start-list store). */
@@ -43,14 +59,21 @@ export function entryRelevantRaces<T extends EntryWriteRace>(
   return races.filter((race) => raceAppliesToEntry(race, categoryId, events));
 }
 
-export function entryStartListClosed(
+export function entryProgrammeLocked(
   races: readonly EntryWriteRace[],
-  categoryId: string,
-  events: readonly EntryDiscipline[],
+  snapshot: EntryWriteSnapshot,
 ): boolean {
-  return entryRelevantRaces(races, categoryId, events).some(
-    (race) => race.startListClosedAt != null,
+  return entryRelevantRaces(races, snapshot.categoryId, snapshot.events).some((race) =>
+    raceAddScratchLocked(race),
   );
+}
+
+/** True when any snapshot would match a programme-locked relevant race. */
+export function entryProgrammeLockedAny(
+  races: readonly EntryWriteRace[],
+  snapshots: readonly EntryWriteSnapshot[],
+): boolean {
+  return snapshots.some((snapshot) => entryProgrammeLocked(races, snapshot));
 }
 
 export function entryRacingStarted(
@@ -60,5 +83,17 @@ export function entryRacingStarted(
 ): boolean {
   return entryRelevantRaces(races, categoryId, events).some((race) =>
     (ENTRY_RACING_STARTED_STATUSES as readonly RaceStatus[]).includes(race.status),
+  );
+}
+
+/** Category or gender edits are PC-only when programme is locked or racing has started. */
+export function entryCategoryOrGenderLockedAny(
+  races: readonly EntryWriteRace[],
+  snapshots: readonly EntryWriteSnapshot[],
+): boolean {
+  return snapshots.some(
+    (snapshot) =>
+      entryProgrammeLocked(races, snapshot) ||
+      entryRacingStarted(races, snapshot.categoryId, snapshot.events),
   );
 }

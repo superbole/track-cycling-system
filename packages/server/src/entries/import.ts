@@ -26,7 +26,7 @@ export function commitParsedEntriesImport(
   db: SqliteDatabase,
   meeting: { id: string; level: "national" | "provincial" },
   csvText: string,
-  roles?: readonly Role[],
+  roles: readonly Role[],
 ): EntriesImportCommitResponse {
   const parsed = parseMeetingEntriesCsv(db, meeting, csvText);
   if (!parsed.valid) {
@@ -37,17 +37,16 @@ export function commitParsedEntriesImport(
     );
   }
 
-  const races = roles ? loadMeetingWriteRaces(db, meeting.id) : null;
-
   const run = db.transaction(() => {
+    const races = loadMeetingWriteRaces(db, meeting.id);
     let importedCount = 0;
     for (const row of parsed.rows) {
-      if (roles && races) {
-        assertAddScratchPermission(roles, races, {
-          categoryId: row.categoryId,
-          events: row.events,
-        });
-      }
+      assertAddScratchPermission(
+        roles,
+        races,
+        { categoryId: row.categoryId, events: row.events },
+        { forImport: true },
+      );
       createEntry(db, meeting, row);
       importedCount += 1;
     }

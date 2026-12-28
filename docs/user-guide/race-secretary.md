@@ -21,7 +21,7 @@ Allowed (see SPEC.md 5.6 for the full matrix):
 - View races, start lists and results
 - Enter manual 1500m times from handwritten timesheets
 - Mark WD on the start list (swipe); open/close start lists; drag to reorder and add eligible riders
-- Add or scratch riders before the start list closes; change category before racing starts
+- Add or scratch riders before a relevant start list closes; change category before a relevant start list closes and before racing starts; correct rider details (names, club, race number, CSA ID) after close
 - Edit meeting details and build programme/schedule/distances **before publication**
 - Cancel a race before racing starts (proposed)
 - Import entries CSV or records; manage officials and QR tokens; invalidate leaked tokens
@@ -67,7 +67,7 @@ API: `GET/POST /api/v1/meetings/{id}/races`, `GET/PATCH /api/v1/races/{id}`, `PA
 1. Open **Entries** from the home screen after QR login, or go to `/meetings/{meetingId}/entries`.
 2. Tap **Add rider** or **Edit** on an existing row.
 3. Fill in race number, names, gender, category, province/club, optional CSA ID, and events (Points, Scratch, 1500 m). There is no national ID field; a 13-digit lookalike in any text box is rejected.
-4. **Category and gender:** Before any relevant race has started (`racing` or later), Race Secretary and PC may change category. After racing starts for a relevant programme race (same category and discipline eligibility as the start list), only the PC may change category or gender; the Entries form loads programme races and locks those fields to match the server.
+4. **Category, gender, and events:** The app loads programme races and locks category, gender, and events when a relevant start list is closed or racing has started (same category and discipline eligibility as the start list). Race Secretary may still fix names, club, race number, and CSA ID after close. Only the PC may add or remove riders, change events, or change category or gender once locked.
 5. Tap **Save**. The app sends an `Idempotency-Key` and the entry `version` (and `If-Match`). The PATCH includes only fields you changed. When a rider field (name, gender, or CSA ID) changes, the request also sends `riderVersion` from the version you last loaded or reloaded from the server.
 
 #### Safe saving and 409 conflicts

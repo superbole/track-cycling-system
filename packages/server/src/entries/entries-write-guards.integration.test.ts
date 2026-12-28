@@ -7,6 +7,7 @@ import {
   IDEMPOTENCY_KEY_HEADER,
   IF_MATCH_HEADER,
   RaceResponseSchema,
+  type OfficialRole,
 } from "@tcs/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildApp } from "../app.js";
@@ -21,6 +22,7 @@ import {
   signSessionCookieValue,
 } from "../auth/index.js";
 import { initDatabase, resolveDataPaths, type SqliteDatabase } from "../db/index.js";
+import { listEntriesForMeeting } from "./store.js";
 
 const PUBLIC_URL = "https://tcs.example.local";
 const tempDirs: string[] = [];
@@ -86,7 +88,7 @@ async function officialCookie(
   paths: ReturnType<typeof resolveDataPaths>,
   sessionSecret: string,
   meetingId: string,
-  roles: Array<"race_secretary" | "pc">,
+  roles: OfficialRole[],
   personName: string,
 ): Promise<string> {
   const keys = loadQrSigningKey(paths);
@@ -107,54 +109,143 @@ async function officialCookie(
   return cookieHeader(session.id, sessionSecret);
 }
 
-async function createRaceAndEntry(
+async function createRace(
   app: Awaited<ReturnType<typeof buildTestApp>>,
   meetingId: string,
   rsCookie: string,
+  options: {
+    idempotencyKey: string;
+    discipline: "points" | "scratch" | "1500m";
+    eventNo: number;
+  },
 ) {
   const raceRes = await app.inject({
     method: "POST",
     url: `/api/v1/meetings/${meetingId}/races`,
-    headers: { cookie: rsCookie, [IDEMPOTENCY_KEY_HEADER]: "prog-race-1" },
+    headers: { cookie: rsCookie, [IDEMPOTENCY_KEY_HEADER]: options.idempotencyKey },
     payload: {
-      eventNo: 1,
-      discipline: "points",
+      eventNo: options.eventNo,
+      discipline: options.discipline,
       raceGroup: "Elite Men",
       categories: ["elite-men"],
       distanceValue: 10,
       distanceUnit: "km",
-      sprintIntervalLaps: 10,
+      ...(options.discipline === "points" ? { sprintIntervalLaps: 10 } : {}),
     },
   });
   expect(raceRes.statusCode).toBe(201);
-  const race = RaceResponseSchema.parse(raceRes.json());
+  return RaceResponseSchema.parse(raceRes.json());
+}
 
+async function createEntry(
+  app: Awaited<ReturnType<typeof buildTestApp>>,
+  meetingId: string,
+  cookie: string,
+  idempotencyKey: string,
+  payload: {
+    raceNumber: string;
+    events: Array<"points" | "scratch" | "1500m">;
+    categoryId?: string;
+  },
+) {
   const entryRes = await app.inject({
     method: "POST",
     url: `/api/v1/meetings/${meetingId}/entries`,
-    headers: { cookie: rsCookie, [IDEMPOTENCY_KEY_HEADER]: "entry-201" },
+    headers: { cookie, [IDEMPOTENCY_KEY_HEADER]: idempotencyKey },
     payload: {
-      raceNumber: "201",
+      raceNumber: payload.raceNumber,
       firstName: "Guard",
       lastName: "Rider",
       gender: "M",
-      categoryId: "elite-men",
+      categoryId: payload.categoryId ?? "elite-men",
       provinceOrClub: "Club",
-      events: ["points"],
+      events: payload.events,
     },
   });
-  expect(entryRes.statusCode).toBe(201);
-  const entry = EntryOfficialResponseSchema.parse(entryRes.json());
-  return { race, entry };
+  return entryRes;
 }
 
 describe("entry write guards (#103, #147)", () => {
-  it("rejects Race Secretary entry writes after start list close and allows PC", async () => {
+  it("allows Race Secretary detail corrections after start list close", async () => {
     const { db, paths, sessionSecret } = await openTestDb();
     const app = await buildTestApp(db, paths, sessionSecret);
     try {
       const meeting = createMeeting(db, {
-        name: "Close Split Meeting",
+        name: "Correction Meeting",
+        ...meetingDatesFromNow(),
+        venue: "Synthetic Velodrome",
+        trackLengthM: 250,
+        level: "national",
+      });
+      const rsCookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["race_secretary"],
+        "Synthetic Secretary",
+      );
+      const race = await createRace(app, meeting.id, rsCookie, {
+        idempotencyKey: "prog-race-1",
+        discipline: "points",
+        eventNo: 1,
+      });
+      const entryRes = await createEntry(app, meeting.id, rsCookie, "entry-201", {
+        raceNumber: "201",
+        events: ["points"],
+      });
+      expect(entryRes.statusCode).toBe(201);
+      const entry = EntryOfficialResponseSchema.parse(entryRes.json());
+
+      const close = await app.inject({
+        method: "POST",
+        url: `/api/v1/races/${race.id}/start-list/close`,
+        headers: {
+          cookie: rsCookie,
+          [IDEMPOTENCY_KEY_HEADER]: "close-1",
+          [IF_MATCH_HEADER]: String(race.version),
+        },
+        payload: { version: race.version },
+      });
+      expect(close.statusCode).toBe(200);
+      const closedRace = RaceResponseSchema.parse(close.json());
+      expect(closedRace.startListClosedAt).toBeTruthy();
+
+      const nameFix = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/meetings/${meeting.id}/riders/${entry.riderId}`,
+        headers: {
+          cookie: rsCookie,
+          [IDEMPOTENCY_KEY_HEADER]: "rs-name-fix",
+          [IF_MATCH_HEADER]: String(entry.riderVersion),
+        },
+        payload: { firstName: "Fixed", version: entry.riderVersion },
+      });
+      expect(nameFix.statusCode).toBe(200);
+
+      const clubFix = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/meetings/${meeting.id}/entries/${entry.id}`,
+        headers: {
+          cookie: rsCookie,
+          [IDEMPOTENCY_KEY_HEADER]: "rs-club-fix",
+          [IF_MATCH_HEADER]: String(entry.version),
+        },
+        payload: { provinceOrClub: "Updated Club", version: entry.version },
+      });
+      expect(clubFix.statusCode).toBe(200);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("rejects Race Secretary removing an event from a closed race", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = createMeeting(db, {
+        name: "Event Removal",
         ...meetingDatesFromNow(),
         venue: "Synthetic Velodrome",
         trackLengthM: 250,
@@ -176,30 +267,43 @@ describe("entry write guards (#103, #147)", () => {
         ["pc"],
         "Synthetic PC",
       );
-      const { race, entry } = await createRaceAndEntry(app, meeting.id, rsCookie);
+      await createRace(app, meeting.id, rsCookie, {
+        idempotencyKey: "race-points",
+        discipline: "points",
+        eventNo: 1,
+      });
+      const scratchRace = await createRace(app, meeting.id, rsCookie, {
+        idempotencyKey: "race-scratch",
+        discipline: "scratch",
+        eventNo: 2,
+      });
+      const entryRes = await createEntry(app, meeting.id, rsCookie, "entry-dual", {
+        raceNumber: "202",
+        events: ["points", "scratch"],
+      });
+      const entry = EntryOfficialResponseSchema.parse(entryRes.json());
 
-      const close = await app.inject({
+      const closeScratch = await app.inject({
         method: "POST",
-        url: `/api/v1/races/${race.id}/start-list/close`,
+        url: `/api/v1/races/${scratchRace.id}/start-list/close`,
         headers: {
           cookie: rsCookie,
-          [IDEMPOTENCY_KEY_HEADER]: "close-1",
-          [IF_MATCH_HEADER]: String(race.version),
+          [IDEMPOTENCY_KEY_HEADER]: "close-scratch",
+          [IF_MATCH_HEADER]: String(scratchRace.version),
         },
-        payload: { version: race.version },
+        payload: { version: scratchRace.version },
       });
-      expect(close.statusCode).toBe(200);
-      const closedRace = RaceResponseSchema.parse(close.json());
+      expect(closeScratch.statusCode).toBe(200);
 
       const denied = await app.inject({
         method: "PATCH",
         url: `/api/v1/meetings/${meeting.id}/entries/${entry.id}`,
         headers: {
           cookie: rsCookie,
-          [IDEMPOTENCY_KEY_HEADER]: "rs-after-close",
+          [IDEMPOTENCY_KEY_HEADER]: "rs-drop-scratch",
           [IF_MATCH_HEADER]: String(entry.version),
         },
-        payload: { provinceOrClub: "Other", version: entry.version },
+        payload: { events: ["points"], version: entry.version },
       });
       expect(denied.statusCode).toBe(403);
       expect(ApiErrorResponseSchema.parse(denied.json()).error.code).toBe("entry_write_forbidden");
@@ -209,14 +313,238 @@ describe("entry write guards (#103, #147)", () => {
         url: `/api/v1/meetings/${meeting.id}/entries/${entry.id}`,
         headers: {
           cookie: pcCookie,
-          [IDEMPOTENCY_KEY_HEADER]: "pc-after-close",
+          [IDEMPOTENCY_KEY_HEADER]: "pc-drop-scratch",
           [IF_MATCH_HEADER]: String(entry.version),
         },
-        payload: { provinceOrClub: "PC Club", version: entry.version },
+        payload: { events: ["points"], version: entry.version },
       });
       expect(allowed.statusCode).toBe(200);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
 
-      expect(closedRace.startListClosedAt).toBeTruthy();
+  it("rejects Race Secretary changing category out of a closed race", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = createMeeting(db, {
+        name: "Category Exit",
+        ...meetingDatesFromNow(),
+        venue: "Synthetic Velodrome",
+        trackLengthM: 250,
+        level: "national",
+      });
+      const rsCookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["race_secretary"],
+        "Synthetic Secretary",
+      );
+      const race = await createRace(app, meeting.id, rsCookie, {
+        idempotencyKey: "race-points",
+        discipline: "points",
+        eventNo: 1,
+      });
+      const entryRes = await createEntry(app, meeting.id, rsCookie, "entry-cat", {
+        raceNumber: "203",
+        events: ["points"],
+      });
+      const entry = EntryOfficialResponseSchema.parse(entryRes.json());
+
+      const close = await app.inject({
+        method: "POST",
+        url: `/api/v1/races/${race.id}/start-list/close`,
+        headers: {
+          cookie: rsCookie,
+          [IDEMPOTENCY_KEY_HEADER]: "close-points",
+          [IF_MATCH_HEADER]: String(race.version),
+        },
+        payload: { version: race.version },
+      });
+      expect(close.statusCode).toBe(200);
+
+      const denied = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/meetings/${meeting.id}/entries/${entry.id}`,
+        headers: {
+          cookie: rsCookie,
+          [IDEMPOTENCY_KEY_HEADER]: "rs-cat-junior",
+          [IF_MATCH_HEADER]: String(entry.version),
+        },
+        payload: {
+          categoryId: "junior-men",
+          version: entry.version,
+          riderVersion: entry.riderVersion,
+        },
+      });
+      expect(denied.statusCode).toBe(403);
+      expect(ApiErrorResponseSchema.parse(denied.json()).error.code).toBe(
+        "category_change_forbidden",
+      );
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("rejects Race Secretary create after close and allows PC", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = createMeeting(db, {
+        name: "Create After Close",
+        ...meetingDatesFromNow(),
+        venue: "Synthetic Velodrome",
+        trackLengthM: 250,
+        level: "national",
+      });
+      const rsCookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["race_secretary"],
+        "Synthetic Secretary",
+      );
+      const pcCookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["pc"],
+        "Synthetic PC",
+      );
+      const race = await createRace(app, meeting.id, rsCookie, {
+        idempotencyKey: "race-points",
+        discipline: "points",
+        eventNo: 1,
+      });
+      await createEntry(app, meeting.id, rsCookie, "entry-first", {
+        raceNumber: "204",
+        events: ["points"],
+      });
+
+      const close = await app.inject({
+        method: "POST",
+        url: `/api/v1/races/${race.id}/start-list/close`,
+        headers: {
+          cookie: rsCookie,
+          [IDEMPOTENCY_KEY_HEADER]: "close-points",
+          [IF_MATCH_HEADER]: String(race.version),
+        },
+        payload: { version: race.version },
+      });
+      expect(close.statusCode).toBe(200);
+
+      const denied = await createEntry(app, meeting.id, rsCookie, "entry-rs-denied", {
+        raceNumber: "205",
+        events: ["points"],
+      });
+      expect(denied.statusCode).toBe(403);
+
+      const allowed = await createEntry(app, meeting.id, pcCookie, "entry-pc-ok", {
+        raceNumber: "206",
+        events: ["points"],
+      });
+      expect(allowed.statusCode).toBe(201);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("allows Race Director CSV import before close and applies after-close rules", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = createMeeting(db, {
+        name: "CSV Import",
+        ...meetingDatesFromNow(),
+        venue: "Synthetic Velodrome",
+        trackLengthM: 250,
+        level: "national",
+      });
+      const rsCookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["race_secretary"],
+        "Synthetic Secretary",
+      );
+      const rdCookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["race_director"],
+        "Synthetic Director",
+      );
+      const pcCookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["pc"],
+        "Synthetic PC",
+      );
+      const race = await createRace(app, meeting.id, rsCookie, {
+        idempotencyKey: "race-points",
+        discipline: "points",
+        eventNo: 1,
+      });
+      const beforeCloseCsv = [
+        "race_number,first_name,last_name,gender,category,province_or_club,csa_id,events",
+        "301,Import,One,M,Elite Men,Club,,points",
+      ].join("\n");
+
+      const rdImport = await app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meeting.id}/entries/import`,
+        headers: { cookie: rdCookie, [IDEMPOTENCY_KEY_HEADER]: "rd-import-1" },
+        payload: { csv: beforeCloseCsv },
+      });
+      expect(rdImport.statusCode).toBe(200);
+
+      const close = await app.inject({
+        method: "POST",
+        url: `/api/v1/races/${race.id}/start-list/close`,
+        headers: {
+          cookie: rsCookie,
+          [IDEMPOTENCY_KEY_HEADER]: "close-points",
+          [IF_MATCH_HEADER]: String(race.version),
+        },
+        payload: { version: race.version },
+      });
+      expect(close.statusCode).toBe(200);
+
+      const countBefore = listEntriesForMeeting(db, meeting.id).length;
+      const afterCloseCsv = [
+        "race_number,first_name,last_name,gender,category,province_or_club,csa_id,events",
+        "302,Import,Two,M,Elite Men,Club,,points",
+      ].join("\n");
+
+      const rsDenied = await app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meeting.id}/entries/import`,
+        headers: { cookie: rsCookie, [IDEMPOTENCY_KEY_HEADER]: "rs-import-denied" },
+        payload: { csv: afterCloseCsv },
+      });
+      expect(rsDenied.statusCode).toBe(403);
+      expect(listEntriesForMeeting(db, meeting.id).length).toBe(countBefore);
+
+      const pcAllowed = await app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meeting.id}/entries/import`,
+        headers: { cookie: pcCookie, [IDEMPOTENCY_KEY_HEADER]: "pc-import-ok" },
+        payload: { csv: afterCloseCsv },
+      });
+      expect(pcAllowed.statusCode).toBe(200);
+      expect(listEntriesForMeeting(db, meeting.id).length).toBe(countBefore + 1);
     } finally {
       await app.close();
       db.close();
@@ -250,7 +578,16 @@ describe("entry write guards (#103, #147)", () => {
         ["pc"],
         "Synthetic PC",
       );
-      const { race, entry } = await createRaceAndEntry(app, meeting.id, rsCookie);
+      const race = await createRace(app, meeting.id, rsCookie, {
+        idempotencyKey: "prog-race-1",
+        discipline: "points",
+        eventNo: 1,
+      });
+      const entryRes = await createEntry(app, meeting.id, rsCookie, "entry-201", {
+        raceNumber: "201",
+        events: ["points"],
+      });
+      const entry = EntryOfficialResponseSchema.parse(entryRes.json());
 
       const beforeRacing = await app.inject({
         method: "PATCH",

@@ -208,12 +208,16 @@ export {
 } from "./records-import/index.js";
 export {
   ENTRY_RACING_STARTED_STATUSES,
+  entryCategoryOrGenderLockedAny,
+  entryProgrammeLocked,
+  entryProgrammeLockedAny,
   entryRacingStarted,
   entryRelevantRaces,
-  entryStartListClosed,
+  raceAddScratchLocked,
   raceAppliesToEntry,
   raceCountsForEntryLocks,
   type EntryWriteRace,
+  type EntryWriteSnapshot,
 } from "./entry-write-context.js";
 export {
   OFFICIAL_ROLES,
