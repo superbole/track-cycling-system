@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -19,12 +20,15 @@ import {
   issueQrToken,
   loadQrSigningKey,
   loginWithQrToken,
+  revokeQrToken,
+  sessionOrIpKey,
   setSessionCookie,
   signQrToken,
   signSessionCookieValue,
   verifyQrTokenJws,
   verifySessionCookieValue,
 } from "./index.js";
+import { displayRolesFromClaims } from "./tokens.js";
 
 const tempDirs: string[] = [];
 
@@ -228,6 +232,95 @@ describe("auth coverage edges", () => {
 
       writeFileSync(paths.qrSigningKeyPath, "not-a-key", { mode: 0o600 });
       expect(() => loadQrSigningKey(paths)).toThrow();
+    } finally {
+      db.close();
+    }
+  });
+
+  it("covers displayRolesFromClaims, sessionOrIpKey and idempotent revoke", async () => {
+    expect(displayRolesFromClaims(["judge", "not-a-role", 3])).toEqual(["judge"]);
+    expect(displayRolesFromClaims("judge")).toEqual([]);
+
+    const { db, paths, sessionSecret } = await openTestDb();
+    const keys = loadQrSigningKey(paths);
+    const admin = createSystemAdminSession(db);
+    const cookie = `${SESSION_COOKIE_NAME}=${signSessionCookieValue(admin.id, sessionSecret)}`;
+    const now = new Date("2026-12-25T12:00:00.000Z");
+    const resolveAuth = createResolveAuth({
+      getDb: () => db,
+      sessionSecret,
+      now: () => now,
+    });
+    const app = await buildApp({
+      db,
+      resolveAuth,
+      sessionSecret,
+      qrPublicKey: keys.publicKey,
+      cookieSecure: false,
+    });
+    try {
+      const me = await app.inject({
+        method: "GET",
+        url: "/api/v1/auth/me",
+        headers: { cookie },
+      });
+      expect(me.statusCode).toBe(200);
+
+      const meeting = createMeeting(db, {
+        name: "Revoke",
+        startDate: "2026-12-25",
+        endDate: "2026-12-26",
+        venue: "V",
+        trackLengthM: 250,
+        level: "national",
+      });
+      const official = createOfficialWithRoles(db, {
+        meetingId: meeting.id,
+        roles: ["judge"],
+      });
+      const issued = await issueQrToken(db, keys.privateKey, {
+        officialId: official.id,
+        publicUrl: "https://tcs.example.local",
+        actor: { role: "system_admin" },
+      });
+      const first = revokeQrToken(db, {
+        tokenId: issued.id,
+        actor: { role: "system_admin" },
+        reason: "test",
+      });
+      const second = revokeQrToken(db, {
+        tokenId: issued.id,
+        actor: { role: "system_admin" },
+        reason: "test",
+      });
+      expect(second.revoked_at).toBe(first.revoked_at);
+
+      const sessionKey = sessionOrIpKey(
+        {
+          cookies: { [SESSION_COOKIE_NAME]: signSessionCookieValue(admin.id, sessionSecret) },
+          ip: "203.0.113.1",
+        } as import("fastify").FastifyRequest,
+        sessionSecret,
+      );
+      expect(sessionKey).toBe(`session:${admin.id}`);
+      const ipKey = sessionOrIpKey(
+        { cookies: {}, ip: "203.0.113.5" } as import("fastify").FastifyRequest,
+        sessionSecret,
+      );
+      expect(ipKey).toBe("ip:203.0.113.5");
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("rejects a non-Ed25519 QR signing key", async () => {
+    const { db, paths } = await openTestDb();
+    try {
+      const rsa = generateKeyPairSync("rsa", { modulusLength: 2048 });
+      const privateKeyPem = rsa.privateKey.export({ type: "pkcs8", format: "pem" });
+      writeFileSync(paths.qrSigningKeyPath, privateKeyPem, { mode: 0o600 });
+      expect(() => loadQrSigningKey(paths)).toThrow(/Ed25519/);
     } finally {
       db.close();
     }

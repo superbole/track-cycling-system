@@ -159,6 +159,21 @@ describe("loadOfficialRoles", () => {
     db.close();
   });
 
+  it("deduplicates repeated assignment rows for the same role", async () => {
+    const db = await openTestDb();
+    const meetingId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    const officialId = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+    seedOfficial(db, { meetingId, officialId, roles: ["judge"] });
+    const now = "2026-12-25T00:00:00.000Z";
+    db.prepare(
+      `INSERT INTO OfficialAssignment (id, official_id, role, note, created_at, updated_at)
+       VALUES (?, ?, ?, NULL, ?, ?)`,
+    ).run("ffffffff-ffff-4fff-8fff-ffffffffffff", officialId, "judge", now, now);
+
+    expect(loadOfficialRoles(db, officialId)).toEqual(["judge"]);
+    db.close();
+  });
+
   it("returns a fresh set after the PC changes assignments (token roles ignored)", async () => {
     const db = await openTestDb();
     const meetingId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -200,6 +215,23 @@ describe("resolveRolesForAuth", () => {
       kind: "system_admin",
       sessionId: "sess-admin",
     });
+    expect(resolved).toEqual({
+      roles: ["system_admin"],
+      officialRoles: [],
+    });
+    db.close();
+  });
+
+  it("keeps system_admin when demo mode is on but no demo role is stored", async () => {
+    const db = await openTestDb();
+    const resolved = resolveRolesForAuth(
+      db,
+      {
+        kind: "system_admin",
+        sessionId: "sess-demo-empty",
+      },
+      { demoMode: true },
+    );
     expect(resolved).toEqual({
       roles: ["system_admin"],
       officialRoles: [],
@@ -267,6 +299,50 @@ describe("resolveRolesForAuth", () => {
 });
 
 describe("createRbacGuards behaviour", () => {
+  it("requireAnyPermission allows when any listed action is granted", async () => {
+    const db = await openTestDb();
+    const guards = createRbacGuards(() => db);
+    const meetingId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    const officialId = "88888888-8888-4888-8888-888888888888";
+    seedOfficial(db, { meetingId, officialId, roles: ["judge"] });
+
+    const handler = guards.requireAnyPermission([
+      "manage_start_list",
+      "enter_sprint_places",
+    ] as const);
+
+    let statusCode = 200;
+    let sent = false;
+    const reply = {
+      status(code: number) {
+        statusCode = code;
+        return this;
+      },
+      send() {
+        sent = true;
+        return this;
+      },
+    } as unknown as FastifyReply;
+
+    const request = {
+      auth: {
+        kind: "official",
+        sessionId: "sess-any",
+        officialId,
+        meetingId,
+        tokenId: "tok-any",
+      } satisfies RequestAuth,
+      headers: {},
+      rbac: undefined,
+    } as unknown as FastifyRequest;
+
+    await handler(request, reply);
+    expect(sent).toBe(false);
+    expect(statusCode).toBe(200);
+    expect(request.rbac?.roles).toEqual(["judge"]);
+
+    db.close();
+  });
   it("returns 401 when no session is present", async () => {
     const db = await openTestDb();
     const outcome = await runRequirePermission(db, undefined, "set_dns");

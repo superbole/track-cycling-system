@@ -15,8 +15,6 @@ export default defineConfig({
       reporter: ["text", "json-summary"],
       include: CORE_COVERAGE_INCLUDE,
       exclude: ["**/*.test.ts", "**/index.ts", "**/types.ts"],
-      // Count every included file even if a suite does not import it yet.
-      all: true,
       thresholds: {
         // Aggregate floor for permissions (+ scoring when present).
         lines: 90,

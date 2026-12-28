@@ -98,6 +98,20 @@ describe("applyRelegations — branch coverage", () => {
     ]);
   });
 
+  it("moves a rider up when rel_to_place is between 1 and the current place", () => {
+    const field = [
+      { entryId: "a", place: 1 },
+      { entryId: "b", place: 2 },
+      { entryId: "c", place: 3 },
+    ];
+    const out = applyRelegations(field, [row("c", "REL", { relToPlace: 2 })]);
+    expect(out.placed).toEqual([
+      { entryId: "a", place: 1 },
+      { entryId: "c", place: 2 },
+      { entryId: "b", place: 3 },
+    ]);
+  });
+
   it("leaves the order alone when the target equals the current place", () => {
     const out = applyRelegations(placed, [row("a"), row("b", "REL", { relToPlace: 2 }), row("c")]);
     expect(out.placed).toEqual(placed);
@@ -130,7 +144,11 @@ describe("applyRelegations — branch coverage", () => {
       row("k", "REL", { relToPlace: 2 }),
       row("z"),
     ]);
-    expect(out.placed).toHaveLength(3);
+    expect(out.placed).toEqual([
+      { entryId: "z", place: 1 },
+      { entryId: "k", place: 1 },
+      { entryId: "m", place: 2 },
+    ]);
   });
 });
 
@@ -240,9 +258,7 @@ describe("record helpers — branch coverage", () => {
 
   it("uses the rider province at a national meeting", () => {
     const records = [rec({ scope: "provincial", province: "WP" })];
-    expect(run({ records, entry: row("a", null, { province: "WP" }) })).toBe(
-      "provincial_equalled",
-    );
+    expect(run({ records, entry: row("a", null, { province: "WP" }) })).toBe("provincial_equalled");
     expect(run({ records, entry: row("a", null, { province: null }) })).toBe("none");
     expect(run({ records })).toBe("none");
   });
