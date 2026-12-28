@@ -55,4 +55,19 @@ describe("buildEntryUpdatePatch", () => {
     expect(patch.firstName).toBe("Blair");
     expect(patch.riderVersion).toBe(1);
   });
+
+  it("omits gender when category editing is locked", () => {
+    const patch = buildEntryUpdatePatch({
+      initial: baseEntry,
+      body: {
+        ...baseEntry,
+        gender: "W",
+        events: ["points"],
+      },
+      canEditCategory: false,
+      showCsaId: true,
+    });
+    expect(patch).not.toHaveProperty("gender");
+    expect(patch).not.toHaveProperty("categoryId");
+  });
 });

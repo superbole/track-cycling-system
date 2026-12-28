@@ -41,12 +41,18 @@ import {
   listCategories,
   listEntriesForMeeting,
   listRidersForMeeting,
+  type EntryJoinRow,
   riderEnteredInMeeting,
   toEntryResponse,
   toRiderResponse,
 } from "./store.js";
 import { commitParsedEntriesImport, parseMeetingEntriesCsv } from "./import.js";
 import { resolveSampleEntriesCsvPath } from "./sample-path.js";
+import {
+  assertCreateEntryStructuralAllowed,
+  assertEntryPatchAllowed,
+  type EntryWriteAuditPermissions,
+} from "./write-guards.js";
 
 export type RegisterEntryRoutesOptions = {
   getDb: () => SqliteDatabase;
@@ -197,6 +203,7 @@ export async function registerEntryRoutes(
               db,
               { id: meeting.id, level: meeting.level },
               parsedBody.data.csv,
+              request.rbac?.roles ?? [],
             ),
           buildAudit: (after) => ({
             meetingId: meeting.id,
@@ -301,7 +308,12 @@ export async function registerEntryRoutes(
     {
       preHandler: [
         attachAuth,
-        guards.requirePermission("add_scratch_before_close"),
+        guards.requireAnyPermission([
+          "add_scratch_before_close",
+          "add_scratch_after_close",
+          "change_category_before_racing",
+          "change_category_after_racing",
+        ]),
         guards.requireMeetingScope,
       ],
     },
@@ -326,7 +338,10 @@ export async function registerEntryRoutes(
         return sendApiError(reply, 404, "not_found", "Meeting not found");
       }
 
+      const roles = request.rbac!.roles;
+
       try {
+        let writeAudit: EntryWriteAuditPermissions | undefined;
         const outcome = executeIdempotentWrite({
           db,
           sessionId: auth.sessionId,
@@ -336,12 +351,22 @@ export async function registerEntryRoutes(
           body: request.body ?? {},
           successStatus: 201,
           apply: () => {
+            writeAudit = assertCreateEntryStructuralAllowed(
+              db,
+              roles,
+              meeting.id,
+              {
+                categoryId: parsed.data.categoryId,
+                events: parsed.data.events,
+              },
+              { forImport: false },
+            );
             const created = createEntry(db, meeting, parsed.data);
             return toEntryResponse(created, includeCsaId(request));
           },
           buildAudit: (after) => ({
             meetingId: meeting.id,
-            actor: auditActorFromOfficialRequest(request, "add_scratch_before_close"),
+            actor: auditActorFromOfficialRequest(request, writeAudit!.auditAction),
             action: "entry.create",
             entity: "entry",
             entityId: after.id,
@@ -364,7 +389,12 @@ export async function registerEntryRoutes(
     {
       preHandler: [
         attachAuth,
-        guards.requirePermission("add_scratch_before_close"),
+        guards.requireAnyPermission([
+          "add_scratch_before_close",
+          "add_scratch_after_close",
+          "change_category_before_racing",
+          "change_category_after_racing",
+        ]),
         guards.requireMeetingScope,
       ],
     },
@@ -392,8 +422,10 @@ export async function registerEntryRoutes(
       const { version: bodyVersion, ...fields } = parsed.data;
       const expectedVersion = resolveExpectedVersion(request, bodyVersion);
       const showCsaId = includeCsaId(request);
+      const roles = request.rbac!.roles;
 
       try {
+        let writeAudit: EntryWriteAuditPermissions | undefined;
         const outcome = executeVersionedWrite({
           db,
           sessionId: auth.sessionId,
@@ -404,12 +436,13 @@ export async function registerEntryRoutes(
           expectedVersion,
           loadCurrent: () => getEntryJoin(db, meeting.id, params.data.entryId) ?? null,
           apply: (current) => {
+            writeAudit = assertEntryPatchAllowed(db, roles, meeting.id, current, fields);
             const updated = applyEntryUpdate(db, meeting, current, current.version, fields);
             return updated ? toEntryResponse(updated, showCsaId) : null;
           },
           buildAudit: (before, after) => ({
             meetingId: meeting.id,
-            actor: auditActorFromOfficialRequest(request, "add_scratch_before_close"),
+            actor: auditActorFromOfficialRequest(request, writeAudit!.auditAction),
             action: "entry.update",
             entity: "entry",
             entityId: params.data.entryId,
@@ -482,7 +515,12 @@ export async function registerEntryRoutes(
     {
       preHandler: [
         attachAuth,
-        guards.requirePermission("add_scratch_before_close"),
+        guards.requireAnyPermission([
+          "add_scratch_before_close",
+          "add_scratch_after_close",
+          "change_category_before_racing",
+          "change_category_after_racing",
+        ]),
         guards.requireMeetingScope,
       ],
     },
@@ -513,8 +551,18 @@ export async function registerEntryRoutes(
       const { version: bodyVersion, ...fields } = parsed.data;
       const expectedVersion = resolveExpectedVersion(request, bodyVersion);
       const showCsaId = includeCsaId(request);
+      const roles = request.rbac!.roles;
+
+      const entryRowBefore = listEntriesForMeeting(db, meeting.id).find(
+        (row): row is EntryJoinRow => row.riderId === params.data.riderId,
+      );
+
+      if (!entryRowBefore) {
+        return sendApiError(reply, 404, "not_found", "Rider not found");
+      }
 
       try {
+        let writeAudit: EntryWriteAuditPermissions | undefined;
         const outcome = executeVersionedWrite({
           db,
           sessionId: auth.sessionId,
@@ -525,12 +573,19 @@ export async function registerEntryRoutes(
           expectedVersion,
           loadCurrent: () => getRiderById(db, params.data.riderId) ?? null,
           apply: (current) => {
+            const entryRow = listEntriesForMeeting(db, meeting.id).find(
+              (row): row is EntryJoinRow => row.riderId === params.data.riderId,
+            );
+            if (!entryRow) {
+              return null;
+            }
+            writeAudit = assertEntryPatchAllowed(db, roles, meeting.id, entryRow, fields);
             const updated = applyRiderUpdate(db, current.id, current.version, fields);
             return updated ? toRiderResponse(updated, showCsaId) : null;
           },
           buildAudit: (before, after) => ({
             meetingId: meeting.id,
-            actor: auditActorFromOfficialRequest(request, "add_scratch_before_close"),
+            actor: auditActorFromOfficialRequest(request, writeAudit!.auditAction),
             action: "rider.update",
             entity: "rider",
             entityId: params.data.riderId,

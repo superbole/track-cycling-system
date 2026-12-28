@@ -21,7 +21,7 @@ Allowed (see SPEC.md 5.6 for the full matrix):
 - View races, start lists and results
 - Enter manual 1500m times from handwritten timesheets
 - Mark WD on the start list (swipe); open/close start lists; drag to reorder and add eligible riders
-- Add or scratch riders before the start list closes; change category before racing starts
+- Add or scratch riders before a relevant start list closes; change category before a relevant start list closes and before racing starts; correct rider details (names, club, race number, CSA ID) after close
 - Edit meeting details and build programme/schedule/distances **before publication**
 - Cancel a race before racing starts (proposed)
 - Import entries CSV or records; manage officials and QR tokens; invalidate leaked tokens
@@ -67,7 +67,7 @@ API: `GET/POST /api/v1/meetings/{id}/races`, `GET/PATCH /api/v1/races/{id}`, `PA
 1. Open **Entries** from the home screen after QR login, or go to `/meetings/{meetingId}/entries`.
 2. Tap **Add rider** or **Edit** on an existing row.
 3. Fill in race number, names, gender, category, province/club, optional CSA ID, and events (Points, Scratch, 1500 m). There is no national ID field; a 13-digit lookalike in any text box is rejected.
-4. **Category changes:** Race Secretary and PC can change category in the app today. SPEC.md 5.6 requires that after racing starts, only the PC may change category; **server-side enforcement** with live race status is planned in issue #103. Until then, the UI follows the role matrix for who sees an editable category field, but the API does not yet block category changes based on race state.
+4. **Category, gender, and events:** The app loads programme races and locks category, gender, and events when a relevant start list is closed or racing has started (same category and discipline eligibility as the start list). Race Secretary may still fix names, club, race number, and CSA ID after close. Only the PC may add or remove riders, change events, or change category or gender once locked.
 5. Tap **Save**. The app sends an `Idempotency-Key` and the entry `version` (and `If-Match`). The PATCH includes only fields you changed. When a rider field (name, gender, or CSA ID) changes, the request also sends `riderVersion` from the version you last loaded or reloaded from the server.
 
 #### Safe saving and 409 conflicts
@@ -105,7 +105,7 @@ On **Programme**, tick **Use rail and blue band on start lists** when the meetin
 - [ ] Swipe a rider **left** for **WD** until the race starts; cleared scratch riders return to the list when permitted. **DNS** is recorded by the **Judge Referee** or **PC** (not Race Secretary; Starter is out of the V1 app).
 - [ ] **Close start list** before racing when you are ready. Confirm if you have unsaved order changes. While closed, only the PC can reorder (override). **Close** and **reopen** after the race is **racing** or **provisional** are **PC only**.
 - [ ] **DNF**, **DSQ**, **WBC**, **REL** and **DNQ** are not set from this screen; use the race workflow and permission matrix.
-- [ ] After close, adding or scratching riders on **Entries** is **PC only** (enforcement on entry writes is issue #103).
+- [ ] After close, adding or editing riders on **Entries** for that race's category and discipline is **PC only** (server-enforced; CSV import uses the same rule per row).
 - [ ] If a status change fails because someone else saved the list first, reload and retry (common after a reorder bumps row versions).
 
 API: `GET/PUT /api/v1/races/{id}/start-list`, `POST .../start-list/close` and `.../open` (race `version` + `Idempotency-Key`), `PATCH .../riders/{entryId}/status` (row `version`). `Race.startListClosedAt` is set on close for downstream entry checks.

@@ -47,7 +47,7 @@ export function buildEntryUpdatePatch(options: {
   if (body.lastName !== initial.lastName) {
     patch.lastName = body.lastName;
   }
-  if (body.gender !== initial.gender) {
+  if (canEditCategory && body.gender !== initial.gender) {
     patch.gender = body.gender;
   }
   if (showCsaId && nextCsa !== prevCsa) {

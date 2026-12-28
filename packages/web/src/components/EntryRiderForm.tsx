@@ -5,8 +5,16 @@ import {
   type CreateEntryInput,
   type EntryDiscipline,
   type EntryOfficialResponse,
+  type RaceResponse,
+  type Role,
 } from "@tcs/shared";
 import { useMemo, useState, type FormEvent } from "react";
+import {
+  canChangeEntryCategory,
+  canChangeEntryProgramme,
+  entryCategoryOrGenderLocked,
+  entryProgrammeStructuralLocked,
+} from "../lib/entryPermissions";
 
 const ENTRY_DISCIPLINES: EntryDiscipline[] = ["points", "scratch", "1500m"];
 
@@ -34,8 +42,9 @@ type SubmitPayload =
 export type EntryRiderFormProps = {
   mode: "create" | "edit";
   categories: CategoryResponse[];
+  races: RaceResponse[];
+  roles: readonly Role[];
   initial?: EntryOfficialResponse | undefined;
-  canEditCategory: boolean;
   showCsaIdField: boolean;
   pending: boolean;
   formError: string | null;
@@ -88,8 +97,9 @@ function toCreateBody(values: EntryFormValues): CreateEntryInput {
 export function EntryRiderForm({
   mode,
   categories,
+  races,
+  roles,
   initial,
-  canEditCategory,
   showCsaIdField,
   pending,
   formError,
@@ -104,7 +114,30 @@ export function EntryRiderForm({
     [categories, values.gender],
   );
 
+  const initialSnap = initial
+    ? { categoryId: initial.categoryId, events: initial.events }
+    : undefined;
+  const categoryLocked = entryCategoryOrGenderLocked(
+    races,
+    initialSnap?.categoryId ?? values.categoryId,
+    initialSnap?.events ?? values.events,
+    values.categoryId,
+    values.events,
+  );
+  const programmeLocked = entryProgrammeStructuralLocked(
+    races,
+    initialSnap?.categoryId ?? values.categoryId,
+    initialSnap?.events ?? values.events,
+    values.categoryId,
+    values.events,
+  );
+  const canEditCategory = canChangeEntryCategory(roles, categoryLocked);
+  const canEditProgramme = canChangeEntryProgramme(roles, programmeLocked);
+
   const toggleEvent = (discipline: EntryDiscipline) => {
+    if (!canEditProgramme) {
+      return;
+    }
     setValues((prev) => {
       const has = prev.events.includes(discipline);
       const events = has
@@ -211,14 +244,18 @@ export function EntryRiderForm({
       <select
         id="entry-gender"
         className="form__input"
-        disabled={pending}
         value={values.gender}
         onChange={(event) => {
           const gender = event.target.value as CategoryGender;
-          const nextCategory =
-            categories.find((category) => category.gender === gender)?.id ?? values.categoryId;
-          setValues({ ...values, gender, categoryId: nextCategory });
+          if (canEditCategory) {
+            const nextCategory =
+              categories.find((category) => category.gender === gender)?.id ?? values.categoryId;
+            setValues({ ...values, gender, categoryId: nextCategory });
+            return;
+          }
+          setValues({ ...values, gender });
         }}
+        disabled={pending || !canEditCategory}
       >
         <option value="M">Men</option>
         <option value="W">Women</option>
@@ -244,8 +281,9 @@ export function EntryRiderForm({
       </select>
       {!canEditCategory ? (
         <p className="form__hint" data-testid="entry-category-locked">
-          Your role cannot change category here. After racing starts only the PC may change
-          category; the server will enforce that when race status lands (#103).
+          {categoryLocked
+            ? "The start list is closed or racing has started for this rider's programme. Only the PC may change category or gender."
+            : "Your role cannot change category here."}
         </p>
       ) : null}
 
@@ -278,13 +316,19 @@ export function EntryRiderForm({
         </>
       ) : null}
 
-      <fieldset className="form__fieldset">
+      <fieldset className="form__fieldset" disabled={pending || !canEditProgramme}>
         <legend className="form__label">Events</legend>
+        {!canEditProgramme ? (
+          <p className="form__hint" data-testid="entry-events-locked">
+            The start list is closed or racing has started for an event on this entry. Only the PC
+            may change events.
+          </p>
+        ) : null}
         {ENTRY_DISCIPLINES.map((discipline) => (
           <label key={discipline} className="form__check">
             <input
               type="checkbox"
-              disabled={pending}
+              disabled={pending || !canEditProgramme}
               checked={values.events.includes(discipline)}
               onChange={() => toggleEvent(discipline)}
             />

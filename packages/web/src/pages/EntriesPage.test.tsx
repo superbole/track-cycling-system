@@ -37,6 +37,7 @@ vi.mock("../api", () => ({
   fetchMeeting: vi.fn(),
   fetchMeetingCategories: vi.fn(),
   fetchEntries: vi.fn(),
+  fetchRaces: vi.fn(),
   createEntry: vi.fn(),
   updateEntry: vi.fn(),
   isApiError: (error: unknown) =>
@@ -53,6 +54,28 @@ vi.mock("../api", () => ({
 }));
 
 import * as api from "../api";
+
+function mockEntriesPageLoads() {
+  vi.mocked(api.fetchMeeting).mockResolvedValue({
+    id: meetingId,
+    name: "Demo Meeting",
+    startDate: "2026-12-27",
+    endDate: "2026-12-30",
+    venue: "Track",
+    trackLengthM: 250,
+    level: "national",
+    province: null,
+    publishedAt: null,
+    closedAt: null,
+    startListUseRailSides: false,
+    version: 0,
+  });
+  vi.mocked(api.fetchMeetingCategories).mockResolvedValue({
+    categories: [...CANONICAL_CATEGORIES],
+  });
+  vi.mocked(api.fetchEntries).mockResolvedValue({ entries: [sampleEntry] });
+  vi.mocked(api.fetchRaces).mockResolvedValue({ races: [] });
+}
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -88,24 +111,7 @@ describe("EntriesPage", () => {
 
   it("rotates the idempotency key when the edit payload changes after a failure", async () => {
     vi.mocked(api.fetchAuthMe).mockResolvedValue(officialMe);
-    vi.mocked(api.fetchMeeting).mockResolvedValue({
-      id: meetingId,
-      name: "Demo Meeting",
-      startDate: "2026-12-27",
-      endDate: "2026-12-30",
-      venue: "Track",
-      trackLengthM: 250,
-      level: "national",
-      province: null,
-      publishedAt: null,
-      closedAt: null,
-      startListUseRailSides: false,
-      version: 0,
-    });
-    vi.mocked(api.fetchMeetingCategories).mockResolvedValue({
-      categories: [...CANONICAL_CATEGORIES],
-    });
-    vi.mocked(api.fetchEntries).mockResolvedValue({ entries: [sampleEntry] });
+    mockEntriesPageLoads();
 
     vi.mocked(api.updateEntry).mockRejectedValue({
       status: 500,
@@ -141,24 +147,7 @@ describe("EntriesPage", () => {
 
   it("reuses the idempotency key when retrying the same edit payload", async () => {
     vi.mocked(api.fetchAuthMe).mockResolvedValue(officialMe);
-    vi.mocked(api.fetchMeeting).mockResolvedValue({
-      id: meetingId,
-      name: "Demo Meeting",
-      startDate: "2026-12-27",
-      endDate: "2026-12-30",
-      venue: "Track",
-      trackLengthM: 250,
-      level: "national",
-      province: null,
-      publishedAt: null,
-      closedAt: null,
-      startListUseRailSides: false,
-      version: 0,
-    });
-    vi.mocked(api.fetchMeetingCategories).mockResolvedValue({
-      categories: [...CANONICAL_CATEGORIES],
-    });
-    vi.mocked(api.fetchEntries).mockResolvedValue({ entries: [sampleEntry] });
+    mockEntriesPageLoads();
 
     vi.mocked(api.updateEntry)
       .mockRejectedValueOnce({ status: 500, code: "request_failed", message: "Server error" })
@@ -191,24 +180,7 @@ describe("EntriesPage", () => {
 
   it("shows conflict banner and preserves draft until reload", async () => {
     vi.mocked(api.fetchAuthMe).mockResolvedValue(officialMe);
-    vi.mocked(api.fetchMeeting).mockResolvedValue({
-      id: meetingId,
-      name: "Demo Meeting",
-      startDate: "2026-12-27",
-      endDate: "2026-12-30",
-      venue: "Track",
-      trackLengthM: 250,
-      level: "national",
-      province: null,
-      publishedAt: null,
-      closedAt: null,
-      startListUseRailSides: false,
-      version: 0,
-    });
-    vi.mocked(api.fetchMeetingCategories).mockResolvedValue({
-      categories: [...CANONICAL_CATEGORIES],
-    });
-    vi.mocked(api.fetchEntries).mockResolvedValue({ entries: [sampleEntry] });
+    mockEntriesPageLoads();
 
     const serverCopy = { ...sampleEntry, version: 2, riderVersion: 1, firstName: "Server" };
     vi.mocked(api.updateEntry)

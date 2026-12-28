@@ -616,8 +616,8 @@ Legend: **Yes** = allowed; **No** = not allowed; **Override** = allowed as PC ov
 | Open/close start list, seed/reorder start list, assign start positions | Yes | No | No | Override | No | No | No |
 | Add/scratch a rider **before** start list closes | Yes | No | No | Yes | No | No | No |
 | Add/scratch a rider **after** start list closes | No | No | No | Yes | No | No | No |
-| Change rider's category **before** the race starts | Yes (with entry-time validation) | No | No | Yes | No | No | No |
-| Change rider's category **after** racing starts | No | No | No | Yes | No | No | No |
+| Change rider's category **before** a relevant start list closes and before racing starts | Yes (with entry-time validation) | No | No | Yes | No | No | No |
+| Change rider's category **after** a relevant start list closes **or** after racing starts on a relevant race | No | No | No | Yes | No | No | No |
 | Create a meeting (design review) | No | No | No | No | No | No | Yes |
 | Edit meeting details **before publication** (design review) | Yes | No | No | Yes | Yes | No | Yes |
 | Build programme, schedule and distances **before publication** | Yes (proposed) | No | No | Yes | Yes | No | No |
@@ -637,6 +637,14 @@ Legend: **Yes** = allowed; **No** = not allowed; **Override** = allowed as PC ov
 | Access audit log | No | No | No | No | No | No | Yes (only) |
 
 **Replacing a status** (decided PR #191): swapping one start-list rider status for another requires permission to clear the existing code and to set the new one. For example, Race Secretary cannot overwrite Judge Referee DNS with WD or DNQ; Judge Referee cannot overwrite WD or DNQ with DNS. PC may replace any status. An official with multiple roles may replace between statuses their combined roles allow. Setting a status when none is set, and clearing a status, are unchanged.
+
+**Entry and rider writes vs race state (decided 28 Dec 2026):** An entry is one row per rider per meeting; start lists and race status are per race. **Relevant races** are non-`cancelled` races in the same meeting whose programme categories include the entry's category and whose discipline appears in the entry's `events` list (same rule as start-list eligibility). When evaluating a write, use the **union** of the stored snapshot and the requested snapshot (current and new category/events) so officials cannot bypass locks by dropping events or changing category out of a closed race.
+
+**Structural** writes (create entry, change `events`, change `categoryId`) apply `add_scratch_before_close` vs `add_scratch_after_close` when any relevant race in that union has a non-null `start_list_closed_at` **or** has status `racing`, `provisional`, `official`, or `corrected` (racing counts as closed for add/scratch even if the list was never formally closed). Category changes also use `change_category_before_racing` vs `change_category_after_racing` when any relevant race in the union is programme-locked or has racing started. Gender cannot be changed while category change is locked.
+
+**Corrections** (race number, names, province/club, CSA ID) stay open to the Race Secretary after a relevant start list closes; only structural writes need the after-close add/scratch permission. Race Director CSV import uses `import_entries_or_records` before close and PC override after close, with the same per-row structural rules and full rollback on denial.
+
+Guards run inside the write transaction where practical so race state cannot change between check and persist. Cancelled races are ignored for these checks.
 
 Pending TD notes:
 - **Starter / Assistant Starter** line-side powers: adding a missing, legitimately entered rider at the start pen and marking DNS for no-shows. Pending TD check on the exact title. Not in the V1 app.
@@ -691,16 +699,16 @@ Pending TD notes:
 | POST | `/api/v1/meetings/{id}/publish` | §5.6 | Publish programme; locks distances |
 | GET | `/api/v1/entries/sample.csv` | §5.6 | Download sample entries CSV (decided) |
 | POST | `/api/v1/meetings/{id}/entries/import?dry_run=true` | §5.6 | Validate CSV, return row errors |
-| POST | `/api/v1/meetings/{id}/entries/import` | §5.6 | Commit import |
+| POST | `/api/v1/meetings/{id}/entries/import` | §5.6 + entry write rules per row | Commit import |
 | GET | `/api/v1/categories` | `view_races` | List canonical category definitions |
 | GET | `/api/v1/meetings/{id}/categories` | `view_races` | List categories for the meeting's level |
 | GET | `/api/v1/meetings/{id}/entries` | `view_races` | List entries for the meeting |
 | GET | `/api/v1/meetings/{id}/entries/{entryId}` | `view_races` | Get one entry |
-| POST | `/api/v1/meetings/{id}/entries` | `add_scratch_before_close` | Create a day entry |
-| PATCH | `/api/v1/meetings/{id}/entries/{entryId}` | `add_scratch_before_close` | Update entry fields |
+| POST | `/api/v1/meetings/{id}/entries` | `add_scratch_before_close` or `add_scratch_after_close` (see entry write rules above) | Create a day entry |
+| PATCH | `/api/v1/meetings/{id}/entries/{entryId}` | same + category change permissions | Update entry fields |
 | GET | `/api/v1/meetings/{id}/riders` | `view_races` | List riders entered in the meeting |
 | GET | `/api/v1/meetings/{id}/riders/{riderId}` | `view_races` | Get one rider (must be entered in this meeting) |
-| PATCH | `/api/v1/meetings/{id}/riders/{riderId}` | `add_scratch_before_close` | Update rider identity fields |
+| PATCH | `/api/v1/meetings/{id}/riders/{riderId}` | `add_scratch_before_close` or `add_scratch_after_close` | Update rider identity fields |
 | POST | `/api/v1/meetings/{id}/records/import` | §5.6 | Import national (or provincial) records |
 | GET/PUT | `/api/v1/meetings/{id}/records/mapping` | §5.6 | Map event categories to record categories |
 | POST | `/api/v1/meetings/{id}/records/lock` | §5.6 | PC locks records |
