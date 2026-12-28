@@ -3,7 +3,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "./app.js";
-import { CONTENT_SECURITY_POLICY, SECURITY_HEADERS } from "./security-headers.js";
+import {
+  CONTENT_SECURITY_POLICY,
+  CREDENTIAL_CACHE_CONTROL,
+  SECURITY_HEADERS,
+} from "./security-headers.js";
 import type { FastifyInstance } from "fastify";
 
 function expectSecurityHeaders(headers: Record<string, string | string[] | undefined>): void {
@@ -50,6 +54,16 @@ describe("security headers (SPEC.md 8.1)", () => {
     expect(response.statusCode).toBe(200);
     expect(response.body).toContain("Track Cycling System");
     expectSecurityHeaders(response.headers);
+  });
+
+  it("does not set Cache-Control: no-store on health", async () => {
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/v1/health",
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.headers["cache-control"]).toBeUndefined();
+    expect(CREDENTIAL_CACHE_CONTROL).toBe("no-store");
   });
 
   it("sends the required headers on a 404 response", async () => {

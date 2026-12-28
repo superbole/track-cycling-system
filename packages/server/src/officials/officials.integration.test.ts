@@ -136,6 +136,7 @@ describe("officials and QR routes (SPEC.md 5.6)", () => {
       if (generated.statusCode !== 201) {
         throw new Error(`generate: ${generated.statusCode} ${JSON.stringify(generated.json())}`);
       }
+      expect(generated.headers["cache-control"]).toBe("no-store");
 
       const noop = await app.inject({
         method: "PATCH",

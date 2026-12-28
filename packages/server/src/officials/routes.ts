@@ -32,6 +32,7 @@ import {
 } from "../auth/tokens.js";
 import type { SqliteDatabase } from "../db/open.js";
 import { sendApiError, validateRequest } from "../http/index.js";
+import { applyCredentialNoStore } from "../security-headers.js";
 import { createRbacGuards } from "../rbac/index.js";
 import { hashWriteRequest } from "../safe-write/hash.js";
 import { insertIdempotencyRecord } from "../safe-write/idempotency.js";
@@ -263,11 +264,13 @@ export async function registerOfficialRoutes(
           };
         }),
       );
-      return PrintableQrSheetResponseSchema.parse({
+      const body = PrintableQrSheetResponseSchema.parse({
         meetingId: meeting.id,
         meetingName: meeting.name,
         items,
       });
+      applyCredentialNoStore(reply);
+      return reply.send(body);
     },
   );
 
@@ -539,6 +542,7 @@ export async function registerOfficialRoutes(
           status: 201,
           response: toIssuedTokenIdempotencyStub(body),
         });
+        applyCredentialNoStore(reply);
         return reply.status(201).send(body);
       } catch (error) {
         return sendOfficialWriteError(reply, error);
@@ -699,6 +703,9 @@ export async function registerOfficialRoutes(
           status: 200,
           response: stripRevokeResponseForIdempotency(body),
         });
+        if (body.reissued) {
+          applyCredentialNoStore(reply);
+        }
         return reply.send(body);
       } catch (error) {
         return sendOfficialWriteError(reply, error);

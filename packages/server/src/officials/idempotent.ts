@@ -10,6 +10,7 @@ import {
   insertIdempotencyRecord,
   parseStoredResponseBody,
 } from "../safe-write/idempotency.js";
+import { applyCredentialNoStore } from "../security-headers.js";
 import { sendSafeWriteOutcome } from "../safe-write/index.js";
 
 /** Stored in IdempotencyKey instead of loginUrl / qrSvg (SPEC.md 5.1 — credentials not at rest). */
@@ -165,6 +166,7 @@ export async function replayIdempotentIfPresentAsync(
       );
       return true;
     }
+    applyCredentialNoStore(reply);
     void sendSafeWriteOutcome(reply, {
       kind: "replay",
       status: cached.responseStatus,
@@ -184,6 +186,7 @@ export async function replayIdempotentIfPresentAsync(
       );
       return true;
     }
+    applyCredentialNoStore(reply);
     void sendSafeWriteOutcome(reply, {
       kind: "replay",
       status: cached.responseStatus,
