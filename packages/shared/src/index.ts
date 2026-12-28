@@ -207,6 +207,15 @@ export {
   type SheetRows,
 } from "./records-import/index.js";
 export {
+  ENTRY_RACING_STARTED_STATUSES,
+  entryRacingStarted,
+  entryRelevantRaces,
+  entryStartListClosed,
+  raceAppliesToEntry,
+  raceCountsForEntryLocks,
+  type EntryWriteRace,
+} from "./entry-write-context.js";
+export {
   OFFICIAL_ROLES,
   SYSTEM_ADMIN_ROLE,
   ROLES,

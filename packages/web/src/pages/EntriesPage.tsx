@@ -1,4 +1,10 @@
-import type { AuthMeResponse, CategoryResponse, EntryOfficialResponse } from "@tcs/shared";
+import {
+  entryRacingStarted,
+  type AuthMeResponse,
+  type CategoryResponse,
+  type EntryOfficialResponse,
+  type RaceResponse,
+} from "@tcs/shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   createEntry,
@@ -6,6 +12,7 @@ import {
   fetchEntries,
   fetchMeeting,
   fetchMeetingCategories,
+  fetchRaces,
   isApiError,
   isEntryVersionConflict,
   updateEntry,
@@ -38,6 +45,7 @@ type PageState =
       meetingName: string;
       entries: EntryOfficialResponse[];
       categories: CategoryResponse[];
+      races: RaceResponse[];
     }
   | { kind: "denied"; message: string }
   | { kind: "error"; message: string };
@@ -94,10 +102,11 @@ export function EntriesPage({ meetingId }: EntriesPageProps) {
           setPage({ kind: "denied", message: "This meeting is outside your session scope." });
           return;
         }
-        const [meeting, categories, list] = await Promise.all([
+        const [meeting, categories, list, raceList] = await Promise.all([
           fetchMeeting(scopedId),
           fetchMeetingCategories(scopedId),
           fetchEntries(scopedId),
+          fetchRaces(scopedId),
         ]);
         const entries = list.entries.map((entry) => ({
           ...entry,
@@ -109,6 +118,7 @@ export function EntriesPage({ meetingId }: EntriesPageProps) {
           meetingName: meeting.name,
           entries,
           categories: categories.categories,
+          races: raceList.races,
         });
       } catch (error) {
         if (isApiError(error) && error.status === 401) {
@@ -147,7 +157,6 @@ export function EntriesPage({ meetingId }: EntriesPageProps) {
       roles,
       canWrite: canAddOrEditEntries(roles),
       canImport: canImportEntriesCsv(roles),
-      canEditCategory: canChangeEntryCategory(roles, false),
       showCsaId: canViewCsaId(roles),
     };
   }, [page]);
@@ -172,10 +181,14 @@ export function EntriesPage({ meetingId }: EntriesPageProps) {
               return null;
             }
             const expectedVersion = editVersionOverride?.version ?? payload.version;
+            const canEditCategory = canChangeEntryCategory(
+              permissions.roles,
+              entryRacingStarted(page.races, initial.categoryId, initial.events),
+            );
             const patch = buildEntryUpdatePatch({
               initial,
               body: payload.body,
-              canEditCategory: permissions.canEditCategory,
+              canEditCategory,
               showCsaId: permissions.showCsaId,
             });
             const riderVersion =
@@ -218,10 +231,14 @@ export function EntriesPage({ meetingId }: EntriesPageProps) {
         return;
       }
       const expectedVersion = editVersionOverride?.version ?? payload.version;
+      const canEditCategory = canChangeEntryCategory(
+        permissions.roles,
+        entryRacingStarted(page.races, initial.categoryId, initial.events),
+      );
       const patch = buildEntryUpdatePatch({
         initial,
         body: payload.body,
-        canEditCategory: permissions.canEditCategory,
+        canEditCategory,
         showCsaId: permissions.showCsaId,
       });
       if (patch.riderVersion !== undefined) {
@@ -418,7 +435,7 @@ function Form({
 }: {
   permissions: {
     canWrite: boolean;
-    canEditCategory: boolean;
+    roles: ReturnType<typeof effectiveOfficialRoles>;
     showCsaId: boolean;
   };
   editor: EditorState;
@@ -455,8 +472,9 @@ function Form({
     <EntryRiderForm
       mode={editor.kind}
       categories={page.categories}
+      races={page.races}
+      roles={permissions.roles}
       {...(editor.kind === "edit" ? { initial: editor.entry } : {})}
-      canEditCategory={permissions.canEditCategory}
       showCsaIdField={permissions.showCsaId}
       pending={pending}
       formError={formError}

@@ -27,7 +27,10 @@ export function canChangeEntryCategory(roles: readonly Role[], racingStarted: bo
 }
 
 export function canAddOrEditEntries(roles: readonly Role[]): boolean {
-  return canPerform(roles, "add_scratch_before_close");
+  return (
+    canPerform(roles, "add_scratch_before_close") ||
+    canPerform(roles, "add_scratch_after_close")
+  );
 }
 
 export function canImportEntriesCsv(roles: readonly Role[]): boolean {

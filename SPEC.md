@@ -638,6 +638,8 @@ Legend: **Yes** = allowed; **No** = not allowed; **Override** = allowed as PC ov
 
 **Replacing a status** (decided PR #191): swapping one start-list rider status for another requires permission to clear the existing code and to set the new one. For example, Race Secretary cannot overwrite Judge Referee DNS with WD or DNQ; Judge Referee cannot overwrite WD or DNQ with DNS. PC may replace any status. An official with multiple roles may replace between statuses their combined roles allow. Setting a status when none is set, and clearing a status, are unchanged.
 
+**Entry and rider writes vs race state (decided 28 Dec 2026):** An entry is one row per rider per meeting; start lists and race status are per race. For add/scratch on entry creates, entry PATCH, rider PATCH, and each row of an entries CSV import, the server applies the before/after start-list close split and the category-change lock against **relevant races** only: non-`cancelled` races in the same meeting whose programme categories include the entry's category (or, for a category change, the current or requested category) and whose discipline appears in the entry's `events` list (same rule as start-list eligibility). `add_scratch_before_close` vs `add_scratch_after_close` is chosen from whether any relevant race has a non-null `start_list_closed_at`. Category changes use `change_category_before_racing` vs `change_category_after_racing` from whether any relevant race (current category, or current or new category when the category field changes) has status `racing`, `provisional`, `official`, or `corrected`. While category change is locked after racing starts, gender cannot be changed unless it still matches the stored category. Cancelled races are ignored for these checks.
+
 Pending TD notes:
 - **Starter / Assistant Starter** line-side powers: adding a missing, legitimately entered rider at the start pen and marking DNS for no-shows. Pending TD check on the exact title. Not in the V1 app.
 - **Program Director** (nationals / later): may delay, reorder or reshuffle events on the day for crashes or weather, but still cannot change distances or category rules. Pending TD confirmation.
@@ -691,16 +693,16 @@ Pending TD notes:
 | POST | `/api/v1/meetings/{id}/publish` | §5.6 | Publish programme; locks distances |
 | GET | `/api/v1/entries/sample.csv` | §5.6 | Download sample entries CSV (decided) |
 | POST | `/api/v1/meetings/{id}/entries/import?dry_run=true` | §5.6 | Validate CSV, return row errors |
-| POST | `/api/v1/meetings/{id}/entries/import` | §5.6 | Commit import |
+| POST | `/api/v1/meetings/{id}/entries/import` | §5.6 + entry write rules per row | Commit import |
 | GET | `/api/v1/categories` | `view_races` | List canonical category definitions |
 | GET | `/api/v1/meetings/{id}/categories` | `view_races` | List categories for the meeting's level |
 | GET | `/api/v1/meetings/{id}/entries` | `view_races` | List entries for the meeting |
 | GET | `/api/v1/meetings/{id}/entries/{entryId}` | `view_races` | Get one entry |
-| POST | `/api/v1/meetings/{id}/entries` | `add_scratch_before_close` | Create a day entry |
-| PATCH | `/api/v1/meetings/{id}/entries/{entryId}` | `add_scratch_before_close` | Update entry fields |
+| POST | `/api/v1/meetings/{id}/entries` | `add_scratch_before_close` or `add_scratch_after_close` (see entry write rules above) | Create a day entry |
+| PATCH | `/api/v1/meetings/{id}/entries/{entryId}` | same + category change permissions | Update entry fields |
 | GET | `/api/v1/meetings/{id}/riders` | `view_races` | List riders entered in the meeting |
 | GET | `/api/v1/meetings/{id}/riders/{riderId}` | `view_races` | Get one rider (must be entered in this meeting) |
-| PATCH | `/api/v1/meetings/{id}/riders/{riderId}` | `add_scratch_before_close` | Update rider identity fields |
+| PATCH | `/api/v1/meetings/{id}/riders/{riderId}` | `add_scratch_before_close` or `add_scratch_after_close` | Update rider identity fields |
 | POST | `/api/v1/meetings/{id}/records/import` | §5.6 | Import national (or provincial) records |
 | GET/PUT | `/api/v1/meetings/{id}/records/mapping` | §5.6 | Map event categories to record categories |
 | POST | `/api/v1/meetings/{id}/records/lock` | §5.6 | PC locks records |

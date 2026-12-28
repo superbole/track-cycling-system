@@ -2,6 +2,8 @@ export type EntryWriteErrorCode =
   | "not_found"
   | "unknown_category"
   | "category_gender_mismatch"
+  | "category_change_forbidden"
+  | "entry_write_forbidden"
   | "u23_national_only"
   | "race_number_taken"
   | "csa_id_taken"

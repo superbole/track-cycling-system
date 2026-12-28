@@ -1,12 +1,16 @@
 import {
+  entryRacingStarted,
   isNationalIdLike,
   type CategoryGender,
   type CategoryResponse,
   type CreateEntryInput,
   type EntryDiscipline,
   type EntryOfficialResponse,
+  type RaceResponse,
+  type Role,
 } from "@tcs/shared";
 import { useMemo, useState, type FormEvent } from "react";
+import { canChangeEntryCategory } from "../lib/entryPermissions";
 
 const ENTRY_DISCIPLINES: EntryDiscipline[] = ["points", "scratch", "1500m"];
 
@@ -34,8 +38,9 @@ type SubmitPayload =
 export type EntryRiderFormProps = {
   mode: "create" | "edit";
   categories: CategoryResponse[];
+  races: RaceResponse[];
+  roles: readonly Role[];
   initial?: EntryOfficialResponse | undefined;
-  canEditCategory: boolean;
   showCsaIdField: boolean;
   pending: boolean;
   formError: string | null;
@@ -88,8 +93,9 @@ function toCreateBody(values: EntryFormValues): CreateEntryInput {
 export function EntryRiderForm({
   mode,
   categories,
+  races,
+  roles,
   initial,
-  canEditCategory,
   showCsaIdField,
   pending,
   formError,
@@ -103,6 +109,9 @@ export function EntryRiderForm({
     () => categories.filter((category) => category.gender === values.gender),
     [categories, values.gender],
   );
+
+  const racingStarted = entryRacingStarted(races, values.categoryId, values.events);
+  const canEditCategory = canChangeEntryCategory(roles, racingStarted);
 
   const toggleEvent = (discipline: EntryDiscipline) => {
     setValues((prev) => {
@@ -211,14 +220,18 @@ export function EntryRiderForm({
       <select
         id="entry-gender"
         className="form__input"
-        disabled={pending}
         value={values.gender}
         onChange={(event) => {
           const gender = event.target.value as CategoryGender;
-          const nextCategory =
-            categories.find((category) => category.gender === gender)?.id ?? values.categoryId;
-          setValues({ ...values, gender, categoryId: nextCategory });
+          if (canEditCategory) {
+            const nextCategory =
+              categories.find((category) => category.gender === gender)?.id ?? values.categoryId;
+            setValues({ ...values, gender, categoryId: nextCategory });
+            return;
+          }
+          setValues({ ...values, gender });
         }}
+        disabled={pending || !canEditCategory}
       >
         <option value="M">Men</option>
         <option value="W">Women</option>
@@ -244,8 +257,9 @@ export function EntryRiderForm({
       </select>
       {!canEditCategory ? (
         <p className="form__hint" data-testid="entry-category-locked">
-          Your role cannot change category here. After racing starts only the PC may change
-          category; the server will enforce that when race status lands (#103).
+          {racingStarted
+            ? "Racing has started for this rider's events. Only the PC may change category or gender."
+            : "Your role cannot change category here."}
         </p>
       ) : null}
 

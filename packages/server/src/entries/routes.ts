@@ -41,12 +41,18 @@ import {
   listCategories,
   listEntriesForMeeting,
   listRidersForMeeting,
+  type EntryJoinRow,
   riderEnteredInMeeting,
   toEntryResponse,
   toRiderResponse,
 } from "./store.js";
 import { commitParsedEntriesImport, parseMeetingEntriesCsv } from "./import.js";
 import { resolveSampleEntriesCsvPath } from "./sample-path.js";
+import {
+  assertAddScratchPermission,
+  assertEntryPatchAllowed,
+  loadMeetingWriteRaces,
+} from "./write-guards.js";
 
 export type RegisterEntryRoutesOptions = {
   getDb: () => SqliteDatabase;
@@ -197,6 +203,7 @@ export async function registerEntryRoutes(
               db,
               { id: meeting.id, level: meeting.level },
               parsedBody.data.csv,
+              request.rbac?.roles ?? [],
             ),
           buildAudit: (after) => ({
             meetingId: meeting.id,
@@ -301,7 +308,7 @@ export async function registerEntryRoutes(
     {
       preHandler: [
         attachAuth,
-        guards.requirePermission("add_scratch_before_close"),
+        guards.requireAnyPermission(["add_scratch_before_close", "add_scratch_after_close"]),
         guards.requireMeetingScope,
       ],
     },
@@ -326,7 +333,14 @@ export async function registerEntryRoutes(
         return sendApiError(reply, 404, "not_found", "Meeting not found");
       }
 
+      const roles = request.rbac!.roles;
+
       try {
+        const races = loadMeetingWriteRaces(db, meeting.id);
+        const addScratchAction = assertAddScratchPermission(roles, races, {
+          categoryId: parsed.data.categoryId,
+          events: parsed.data.events,
+        });
         const outcome = executeIdempotentWrite({
           db,
           sessionId: auth.sessionId,
@@ -341,7 +355,7 @@ export async function registerEntryRoutes(
           },
           buildAudit: (after) => ({
             meetingId: meeting.id,
-            actor: auditActorFromOfficialRequest(request, "add_scratch_before_close"),
+            actor: auditActorFromOfficialRequest(request, addScratchAction),
             action: "entry.create",
             entity: "entry",
             entityId: after.id,
@@ -364,7 +378,7 @@ export async function registerEntryRoutes(
     {
       preHandler: [
         attachAuth,
-        guards.requirePermission("add_scratch_before_close"),
+        guards.requireAnyPermission(["add_scratch_before_close", "add_scratch_after_close"]),
         guards.requireMeetingScope,
       ],
     },
@@ -392,8 +406,21 @@ export async function registerEntryRoutes(
       const { version: bodyVersion, ...fields } = parsed.data;
       const expectedVersion = resolveExpectedVersion(request, bodyVersion);
       const showCsaId = includeCsaId(request);
+      const roles = request.rbac!.roles;
+
+      const currentForGuard = getEntryJoin(db, meeting.id, params.data.entryId);
+      if (!currentForGuard) {
+        return sendApiError(reply, 404, "not_found", "Entry not found");
+      }
 
       try {
+        const addScratchAction = assertEntryPatchAllowed(
+          db,
+          roles,
+          meeting.id,
+          currentForGuard,
+          fields,
+        );
         const outcome = executeVersionedWrite({
           db,
           sessionId: auth.sessionId,
@@ -409,7 +436,7 @@ export async function registerEntryRoutes(
           },
           buildAudit: (before, after) => ({
             meetingId: meeting.id,
-            actor: auditActorFromOfficialRequest(request, "add_scratch_before_close"),
+            actor: auditActorFromOfficialRequest(request, addScratchAction),
             action: "entry.update",
             entity: "entry",
             entityId: params.data.entryId,
@@ -482,7 +509,7 @@ export async function registerEntryRoutes(
     {
       preHandler: [
         attachAuth,
-        guards.requirePermission("add_scratch_before_close"),
+        guards.requireAnyPermission(["add_scratch_before_close", "add_scratch_after_close"]),
         guards.requireMeetingScope,
       ],
     },
@@ -513,8 +540,24 @@ export async function registerEntryRoutes(
       const { version: bodyVersion, ...fields } = parsed.data;
       const expectedVersion = resolveExpectedVersion(request, bodyVersion);
       const showCsaId = includeCsaId(request);
+      const roles = request.rbac!.roles;
+
+      const entryRow = listEntriesForMeeting(db, meeting.id).find(
+        (row): row is EntryJoinRow => row.riderId === params.data.riderId,
+      );
+
+      if (!entryRow) {
+        return sendApiError(reply, 404, "not_found", "Rider not found");
+      }
 
       try {
+        const addScratchAction = assertEntryPatchAllowed(
+          db,
+          roles,
+          meeting.id,
+          entryRow,
+          fields,
+        );
         const outcome = executeVersionedWrite({
           db,
           sessionId: auth.sessionId,
@@ -530,7 +573,7 @@ export async function registerEntryRoutes(
           },
           buildAudit: (before, after) => ({
             meetingId: meeting.id,
-            actor: auditActorFromOfficialRequest(request, "add_scratch_before_close"),
+            actor: auditActorFromOfficialRequest(request, addScratchAction),
             action: "rider.update",
             entity: "rider",
             entityId: params.data.riderId,
