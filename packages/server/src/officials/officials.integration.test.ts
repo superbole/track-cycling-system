@@ -206,6 +206,57 @@ describe("officials and QR routes (SPEC.md 5.6)", () => {
     }
   });
 
+  it("returns 409 when re-issuing an already-revoked token", async () => {
+    const { db, sessionSecret, paths } = await openTestDb();
+    const keys = loadQrSigningKey(paths);
+    const meeting = await seedMeeting(db);
+    const official = createOfficialWithRoles(db, {
+      meetingId: meeting.id,
+      personName: "Revoked Holder",
+      roles: ["judge"],
+    });
+    const token = await issueQrToken(db, keys.privateKey, {
+      officialId: official.id,
+      publicUrl: PUBLIC_URL,
+      actor: { role: "system_admin" },
+    });
+    const { cookie: rsCookie } = await officialSessionCookie(db, paths, sessionSecret, meeting.id, [
+      "race_secretary",
+    ]);
+
+    const app = await buildApp({
+      db,
+      resolveAuth: createResolveAuth({ getDb: () => db, sessionSecret }),
+      sessionSecret,
+      qrPublicKey: keys.publicKey,
+      qrPrivateKey: keys.privateKey,
+      cookieSecure: false,
+      publicUrl: PUBLIC_URL,
+    });
+
+    try {
+      const first = await app.inject({
+        method: "POST",
+        url: `/api/v1/tokens/${token.id}/revoke`,
+        headers: { cookie: rsCookie, [IDEMPOTENCY_KEY_HEADER]: "revoke-only" },
+        payload: { reissue: false },
+      });
+      expect(first.statusCode).toBe(200);
+
+      const second = await app.inject({
+        method: "POST",
+        url: `/api/v1/tokens/${token.id}/revoke`,
+        headers: { cookie: rsCookie, [IDEMPOTENCY_KEY_HEADER]: "reissue-revoked" },
+        payload: { reissue: true },
+      });
+      expect(second.statusCode).toBe(409);
+      expect(second.json().error?.code).toBe("token_already_revoked");
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
   it("still allows System Admin through manage_officials_and_qr", async () => {
     const { db, sessionSecret, paths } = await openTestDb();
     const keys = loadQrSigningKey(paths);

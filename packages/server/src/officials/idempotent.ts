@@ -26,13 +26,20 @@ export type IssuedTokenIdempotencyStub = {
   name: string | null;
 };
 
-export type IssuedTokenResponseShape = IssuedTokenIdempotencyStub & {
+export type IssuedTokenHttpResponse = {
+  id: string;
+  officialId: string;
+  meetingId: string;
+  issuedAt: string;
+  expiresAt: string;
+  roles: OfficialRole[];
+  name: string | null;
   loginUrl: string;
   qrSvg: string;
 };
 
 export function toIssuedTokenIdempotencyStub(
-  body: IssuedTokenResponseShape,
+  body: IssuedTokenHttpResponse,
 ): IssuedTokenIdempotencyStub {
   return {
     __kind: ISSUED_TOKEN_IDEMPOTENCY_KIND,
@@ -55,7 +62,7 @@ export function isIssuedTokenIdempotencyStub(body: unknown): body is IssuedToken
 }
 
 export function stripRevokeResponseForIdempotency<
-  T extends { reissued: IssuedTokenResponseShape | null },
+  T extends { reissued: IssuedTokenHttpResponse | null },
 >(body: T): Omit<T, "reissued"> & { reissued: IssuedTokenIdempotencyStub | null } {
   return {
     ...body,

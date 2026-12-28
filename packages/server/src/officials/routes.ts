@@ -37,8 +37,8 @@ import { hashWriteRequest } from "../safe-write/hash.js";
 import { insertIdempotencyRecord } from "../safe-write/idempotency.js";
 import { readIdempotencyKey } from "../safe-write/index.js";
 import {
+  type IssuedTokenHttpResponse,
   type IssuedTokenIdempotencyStub,
-  type IssuedTokenResponseShape,
   replayIdempotentIfPresent,
   replayIdempotentIfPresentAsync,
   storeIdempotentSuccess,
@@ -100,6 +100,12 @@ function mapOfficialWriteError(
       };
     case "Token not found":
       return { status: 404, code: "not_found", message: "Token not found" };
+    case "Token already revoked":
+      return {
+        status: 409,
+        code: "token_already_revoked",
+        message: "This token is already revoked",
+      };
     case "expiresAt must be after issuedAt":
       return {
         status: 400,
@@ -123,7 +129,7 @@ function sendOfficialWriteError(reply: FastifyReply, error: unknown): FastifyRep
 async function issuedTokenHttpResponse(
   record:
     Awaited<ReturnType<typeof issueQrToken>> | Awaited<ReturnType<typeof materializeActiveQrToken>>,
-): Promise<IssuedTokenResponseShape> {
+): Promise<IssuedTokenHttpResponse> {
   if (!record) {
     throw new Error("Token not found");
   }
@@ -146,7 +152,7 @@ async function rehydrateIssuedTokenStub(
   stub: IssuedTokenIdempotencyStub,
   privateKey: KeyObject,
   publicUrl: string,
-): Promise<IssuedTokenResponseShape | null> {
+): Promise<IssuedTokenHttpResponse | null> {
   const record = await materializeActiveQrToken(db, privateKey, stub.id, publicUrl);
   if (!record) {
     return null;
@@ -646,11 +652,20 @@ export async function registerOfficialRoutes(
       try {
         let body: ReturnType<typeof RevokeTokenResponseSchema.parse>;
         if (reissue) {
+          if (tokenRow.revoked_at) {
+            return sendApiError(
+              reply,
+              409,
+              "token_already_revoked",
+              "This token is already revoked",
+            );
+          }
           const replacement = await reissueQrToken(db, options.qrPrivateKey!, {
             officialId: tokenRow.official_id,
             publicUrl: options.publicUrl!,
             actor,
             reason: parsed.data.reason ?? "reissue",
+            revokeTokenId: params.data.tokenId,
           });
           const reissued = await issuedTokenHttpResponse(replacement);
           const row = db

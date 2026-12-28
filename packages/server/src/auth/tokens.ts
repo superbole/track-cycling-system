@@ -286,6 +286,8 @@ export async function reissueQrToken(
     actor: AuditActor;
     reason?: string | null;
     expiresAt?: Date | string;
+    /** When set, revoke this active token instead of the latest active token for the official. */
+    revokeTokenId?: string;
   },
 ): Promise<QrTokenRecord> {
   const replacementId = randomUUID();
@@ -299,24 +301,37 @@ export async function reissueQrToken(
     ...(input.expiresAt !== undefined ? { expiresAt: input.expiresAt } : {}),
   });
 
-  const active = db
-    .prepare(
-      `SELECT id FROM QrToken
-       WHERE official_id = ? AND revoked_at IS NULL
-       ORDER BY issued_at DESC
-       LIMIT 1`,
-    )
-    .get(input.officialId) as { id: string } | undefined;
+  let tokenToRevoke: string | undefined;
+  if (input.revokeTokenId) {
+    const targeted = readTokenRow(db, input.revokeTokenId);
+    if (!targeted || targeted.revoked_at) {
+      throw new Error("Token already revoked");
+    }
+    if (targeted.official_id !== input.officialId) {
+      throw new Error("Token not found");
+    }
+    tokenToRevoke = targeted.id;
+  } else {
+    const active = db
+      .prepare(
+        `SELECT id FROM QrToken
+         WHERE official_id = ? AND revoked_at IS NULL
+         ORDER BY issued_at DESC
+         LIMIT 1`,
+      )
+      .get(input.officialId) as { id: string } | undefined;
+    tokenToRevoke = active?.id;
+  }
 
   const run = db.transaction(() => {
     const issued = persistIssuedToken(db, prepared);
-    if (active) {
-      const row = readTokenRow(db, active.id);
+    if (tokenToRevoke) {
+      const row = readTokenRow(db, tokenToRevoke);
       if (row) {
         applyRevoke(
           db,
           {
-            tokenId: active.id,
+            tokenId: tokenToRevoke,
             actor: input.actor,
             reason: input.reason ?? "reissue",
             replacedBy: issued.id,
