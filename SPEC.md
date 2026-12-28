@@ -197,6 +197,7 @@ Types below are SQLite storage types. All tables have `created_at` and `updated_
 | province | TEXT nullable | For provincial meetings, the province whose records apply |
 | published_at | TEXT nullable | Once set, race distances are locked (section 3.3) |
 | closed_at | TEXT nullable | QR tokens expire when the meeting closes |
+| start_list_use_rail_sides | BOOLEAN | Meeting-wide; when true, start lists use Rail and Blue band sections (default false). May be changed after publication until any race in the meeting has started (`racing`, `provisional`, `official`, or `corrected`; a race cancelled before start does not lock). When false, the UI hides sides but stored `start_side` values are kept |
 | version | INTEGER | |
 
 **Category** — canonical categories
@@ -270,7 +271,7 @@ U23-within-Elite is a South African national-level-only sub-classification (not 
 | race_id | TEXT FK | |
 | entry_id | TEXT FK | |
 | start_position | INTEGER | Assigned by the Race Secretary on the day (combined races: no fixed rule, 21 Dec) |
-| start_side | TEXT nullable | `rail` \| `blue_band`, optional |
+| start_side | TEXT nullable | `rail` \| `blue_band`; used when `Meeting.start_list_use_rail_sides` is true |
 | status | TEXT enum nullable | `DNS`, `DNF`, `DSQ`, `WBC`, `REL`, `WD`, `DNQ` or null |
 | status_note | TEXT nullable | e.g. lap of withdrawal |
 | rel_to_place | INTEGER nullable | For REL, the place relegated to |
@@ -502,7 +503,7 @@ The scoring engine is a pure TypeScript module with no I/O, fully unit-tested wi
 
 | Code | Meaning | Placement behaviour (proposed default unless noted) | Who can set |
 |---|---|---|---|
-| DNS | Did not start | Listed as DNS, no place | Race Secretary before start; PC |
+| DNS | Did not start | Listed as DNS, no place | Judge Referee before the race starts (`scheduled` or `start_list`, including after the start list is closed); PC also during `racing` and `provisional` (Starter is out of the V1 app; JR/PC record DNS on the starter's behalf) |
 | DNF | Did not finish | Listed as DNF after placed riders, no place | Judge Referee, PC |
 | DSQ | Disqualified | Listed as DSQ, no place; riders below move up | Judge Referee, PC |
 | WBC | **Withdrawn by Commissaire** | Takes the **last position still available on the track**; **counts as an official finish** (decided) | Judge Referee, PC |
@@ -568,9 +569,9 @@ Results appear on the live screen as soon as they are entered, marked **Provisio
 
 | Role | In V1 app? | Summary |
 |---|---|---|
-| Race Secretary | Yes | Entries, imports, start lists, day entries, DNS |
+| Race Secretary | Yes | Entries, imports, start lists, day entries, WD and DNQ on the start list |
 | Judge | Yes | Records sprint places, finishing orders, final-lap order, 1500m times |
-| Judge Referee | Yes | Second in charge to the PC; DNF, DSQ, WBC; sign-off; lap gains/losses (to confirm) |
+| Judge Referee | Yes | Second in charge to the PC; DNS on the start list (before start); DNF, DSQ, WBC; sign-off; lap gains/losses (to confirm) |
 | PC (President of the Commissaires Panel) | Yes | Can do anything on race day |
 | Race Director | Yes (limited) | View everything, schedule and setup before publication; no result edits |
 | Combined live screen | Yes, view only | Commentator and spectators |
@@ -610,7 +611,8 @@ Legend: **Yes** = allowed; **No** = not allowed; **Override** = allowed as PC ov
 | Reopen official result → corrected (and corrected → provisional) | No | No | No | Yes (only) | No | No | No |
 | Set DNF, DSQ, WBC | No | No | Yes | Yes | No | No | No |
 | Set REL (proposed) | No | No | Yes | Yes | No | No | No |
-| Set DNS | Yes | No | No | Yes | No | No | No |
+| Set DNS (start list before start; PC while racing/provisional) | No | No | Yes | Yes | No | No | No |
+| Set WD or DNQ on the start list **until the race starts** (including after the list is closed; distinct from add/scratch after close) | Yes | No | No | Yes | No | No | No |
 | Open/close start list, seed/reorder start list, assign start positions | Yes | No | No | Override | No | No | No |
 | Add/scratch a rider **before** start list closes | Yes | No | No | Yes | No | No | No |
 | Add/scratch a rider **after** start list closes | No | No | No | Yes | No | No | No |
@@ -633,6 +635,8 @@ Legend: **Yes** = allowed; **No** = not allowed; **Override** = allowed as PC ov
 | Admin-only demo mode | No | No | No | No | No | No | Yes |
 | Reset/wipe laptop | No | No | No | No | No | No | Yes (only) |
 | Access audit log | No | No | No | No | No | No | Yes (only) |
+
+**Replacing a status** (decided PR #191): swapping one start-list rider status for another requires permission to clear the existing code and to set the new one. For example, Race Secretary cannot overwrite Judge Referee DNS with WD or DNQ; Judge Referee cannot overwrite WD or DNQ with DNS. PC may replace any status. An official with multiple roles may replace between statuses their combined roles allow. Setting a status when none is set, and clearing a status, are unchanged.
 
 Pending TD notes:
 - **Starter / Assistant Starter** line-side powers: adding a missing, legitimately entered rider at the start pen and marking DNS for no-shows. Pending TD check on the exact title. Not in the V1 app.
@@ -760,14 +764,14 @@ General: mobile-first, large tap targets (at least 48 px), high contrast, large 
 2. Entries: download sample CSV, import CSV with dry-run error report, list, add/edit rider form (day entries and corrections), attach CSA ID.
 3. Records: import national records file, category mapping, view imported records, request PC lock.
 4. Programme and races: create races, set discipline, group, categories, distance; combined-group distance suggestion (shortest).
-5. Start list: pick entries, seed/reorder, assign start positions (and rail/blue band), close start list, mark DNS/WD.
+5. Start list: add eligible riders, drag to reorder (rail/blue band optional per meeting), close start list, swipe WD (RS) or DNS (Judge Referee; PC either).
 6. Officials: officials list, role assignments, generate and print QR sheet, revoke/re-issue tokens.
 
 **B. Judge (+ Judge Referee actions)**
 1. Race picker: today's races with state.
 2. Points Race: sprint form with four place slots for each intermediate sprint, tap rider numbers; running points table; final-lap order entry for **all** riders (tap in order, drag to fix, or type places), which also gives the final sprint.
 3. Scratch / 1500m: finishing order entry (top 3 required, every finisher in a combined race), draw toggle, winner's time entry (required for 1500m; optional for each category winner in a combined 1500m).
-4. Judge Referee actions (shown only for that role or PC): lap gain/loss buttons per rider, set DNF, DSQ, WBC, REL, sign off.
+4. Judge Referee actions (shown only for that role or PC): lap gain/loss buttons per rider, mark DNS on the start list before the start, set DNF, DSQ, WBC, REL on the race screen, sign off.
 
 **C. PC**
 1. Review screen per race: entries, statuses, sprints, lap events, final-lap order, computed results, category split, record flags pending sign-off.

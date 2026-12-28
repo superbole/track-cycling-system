@@ -147,6 +147,7 @@ function meetingToResponse(meeting: MeetingRow) {
     province: meeting.province,
     publishedAt: meeting.publishedAt,
     closedAt: meeting.closedAt,
+    startListUseRailSides: Boolean(meeting.startListUseRailSides),
     version: meeting.version,
   });
 }

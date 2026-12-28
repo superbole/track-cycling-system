@@ -1,0 +1,583 @@
+import {
+  type AuthMeResponse,
+  type MeetingResponse,
+  type RaceResponse,
+  type RiderStatusCode,
+  type StartListEntryOfficial,
+  type StartListResponse,
+} from "@tcs/shared";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import {
+  closeStartList,
+  fetchAuthMe,
+  fetchMeeting,
+  fetchRace,
+  fetchStartList,
+  isApiError,
+  isStartListVersionConflict,
+  openStartList,
+  putStartList,
+  updateStartListRiderStatus,
+} from "../api";
+import { DemoRoleBanner } from "../components/DemoRoleBanner";
+import { StartListRiderRow } from "../components/start-list/StartListRiderRow";
+import { disciplineLabel } from "../lib/disciplineLabel";
+import { effectiveOfficialRoles } from "../lib/entryPermissions";
+import {
+  clearIdempotentWriteBinding,
+  resolveIdempotencyKey,
+  type IdempotentWriteBinding,
+} from "../lib/idempotentWrite";
+import {
+  applyServerListToDraft,
+  buildPutEntries,
+  countMissingEligible,
+  draftEquals,
+  initDraft,
+  moveActiveEntry,
+  nudgeActiveEntry,
+  officialRows,
+  orderedActiveIds,
+  type DraftState,
+} from "../lib/startListDraft";
+import {
+  canChangeRiderStatus,
+  canCloseOrOpenStartList,
+  canEditStartListRows,
+  canManageStartList,
+  isRaceBeforeStart,
+  isRaceStatusLockedForStatusChanges,
+  isReadOnlyLineStatus,
+  swipeActionsForRoles,
+  type SwipeAction,
+} from "../lib/startListPermissions";
+import {
+  placementForDrop,
+  resolvePointerDropTarget,
+  type ListSection,
+} from "../lib/startListDropTarget.js";
+
+export type StartListPageProps = {
+  meetingId: string;
+  raceId: string;
+};
+
+type PageState =
+  | { kind: "loading" }
+  | {
+      kind: "ok";
+      auth: AuthMeResponse;
+      meeting: MeetingResponse;
+      race: RaceResponse;
+      startList: StartListResponse;
+    }
+  | { kind: "denied"; message: string }
+  | { kind: "error"; message: string };
+
+const STATUS_VERSION_CONFLICT_MESSAGE =
+  "This start list was updated elsewhere (for example after a reorder). Reload the list below and try your status change again.";
+
+function resolveMeetingId(auth: AuthMeResponse, routeMeetingId: string): string | null {
+  if (auth.kind === "official") {
+    return auth.meetingId === routeMeetingId ? routeMeetingId : null;
+  }
+  return routeMeetingId;
+}
+
+function contextualNote(startList: StartListResponse, raceStatus: string): string | null {
+  if (startList.startListClosedAt) {
+    return "Start list closed";
+  }
+  if (!isRaceBeforeStart(raceStatus)) {
+    return `Race is ${raceStatus}`;
+  }
+  return null;
+}
+
+function statusFromSwipe(action: SwipeAction): RiderStatusCode {
+  return action === "dns" ? "DNS" : "WD";
+}
+
+export function StartListPage({ meetingId, raceId }: StartListPageProps) {
+  const [page, setPage] = useState<PageState>({ kind: "loading" });
+  const [draft, setDraft] = useState<DraftState | null>(null);
+  const [baseline, setBaseline] = useState<DraftState | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+  const [draggingEntryId, setDraggingEntryId] = useState<string | null>(null);
+  const idempotencyBindingRef = useRef<IdempotentWriteBinding | null>(null);
+
+  const syncDraftFromList = useCallback((list: StartListResponse, useRailSides: boolean) => {
+    const next = initDraft(list, useRailSides);
+    setDraft(next);
+    setBaseline(next);
+  }, []);
+
+  const load = useCallback(async () => {
+    setPage({ kind: "loading" });
+    try {
+      const auth = await fetchAuthMe();
+      const scopedId = resolveMeetingId(auth, meetingId);
+      if (!scopedId) {
+        setPage({ kind: "denied", message: "This meeting is outside your session scope." });
+        return;
+      }
+      const [meeting, race, startList] = await Promise.all([
+        fetchMeeting(scopedId),
+        fetchRace(raceId),
+        fetchStartList(raceId),
+      ]);
+      if (race.meetingId !== scopedId) {
+        setPage({ kind: "denied", message: "This race is outside your meeting scope." });
+        return;
+      }
+      syncDraftFromList(startList, meeting.startListUseRailSides);
+      setPage({ kind: "ok", auth, meeting, race, startList });
+    } catch (error) {
+      setPage({
+        kind: "error",
+        message: isApiError(error) ? error.message : "Unable to load start list",
+      });
+    }
+  }, [meetingId, raceId, syncDraftFromList]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const run = async () => {
+      await load();
+      if (cancelled) {
+        return;
+      }
+    };
+    void run();
+    return () => {
+      cancelled = true;
+    };
+  }, [load]);
+
+  const roles = useMemo(
+    () => (page.kind === "ok" ? effectiveOfficialRoles(page.auth) : []),
+    [page],
+  );
+
+  const useRailSides = page.kind === "ok" ? page.meeting.startListUseRailSides : false;
+  const canManage = canManageStartList(roles);
+  const canEditRows =
+    page.kind === "ok" &&
+    draft != null &&
+    canEditStartListRows(roles, page.startList.startListClosedAt, page.race.status);
+  const canCloseOpen = page.kind === "ok" && canCloseOrOpenStartList(roles, page.race.status);
+  const dirty =
+    page.kind === "ok" && draft != null && baseline != null
+      ? !draftEquals(draft, baseline, useRailSides)
+      : false;
+  const raceStatus = page.kind === "ok" ? page.race.status : "scheduled";
+  const statusLocked = isRaceStatusLockedForStatusChanges(raceStatus);
+  const swipe =
+    page.kind === "ok" && !statusLocked ? swipeActionsForRoles(roles, page.race.status) : {};
+  const canSwipeStatuses = Object.keys(swipe).length > 0;
+
+  const rowById = useMemo(() => {
+    if (page.kind !== "ok") {
+      return new Map<string, StartListEntryOfficial>();
+    }
+    return new Map(officialRows(page.startList).map((row) => [row.entryId, row] as const));
+  }, [page]);
+
+  const positionById = useMemo(() => {
+    if (!draft) {
+      return new Map<string, number>();
+    }
+    const map = new Map<string, number>();
+    orderedActiveIds(draft, useRailSides).forEach((id, index) => {
+      map.set(id, index + 1);
+    });
+    return map;
+  }, [draft, useRailSides]);
+
+  const scratchRows = useMemo(() => {
+    if (page.kind !== "ok") {
+      return [];
+    }
+    return officialRows(page.startList)
+      .filter((row) => row.status === "DNS" || row.status === "WD")
+      .sort((a, b) => a.startPosition - b.startPosition);
+  }, [page]);
+
+  const saveList = async (seed: boolean) => {
+    if (page.kind !== "ok" || !draft || !canEditRows) {
+      return;
+    }
+    setPending(true);
+    setFormError(null);
+    const entries = buildPutEntries(page.startList, draft, useRailSides);
+    const fingerprint = `start-list-put-${raceId}-${JSON.stringify(entries)}-${seed}`;
+    const binding = resolveIdempotencyKey(idempotencyBindingRef.current, fingerprint);
+    idempotencyBindingRef.current = binding;
+    try {
+      const startList = await putStartList(
+        raceId,
+        { entries, seed },
+        binding.key,
+        page.race.version,
+      );
+      const race = await fetchRace(raceId);
+      idempotencyBindingRef.current = clearIdempotentWriteBinding();
+      syncDraftFromList(startList, useRailSides);
+      setPage({ kind: "ok", auth: page.auth, meeting: page.meeting, race, startList });
+    } catch (error) {
+      if (isStartListVersionConflict(error)) {
+        setFormError(error.message);
+        syncDraftFromList(error.current, useRailSides);
+        const race = await fetchRace(raceId);
+        setPage({
+          kind: "ok",
+          auth: page.auth,
+          meeting: page.meeting,
+          race,
+          startList: error.current,
+        });
+      } else {
+        setFormError(isApiError(error) ? error.message : "Save failed");
+      }
+    } finally {
+      setPending(false);
+    }
+  };
+
+  const toggleClose = async (close: boolean) => {
+    if (page.kind !== "ok" || !canCloseOpen) {
+      return;
+    }
+    if (close && dirty) {
+      const ok = window.confirm(
+        "You have unsaved order changes. Close the start list anyway? Unsaved changes will be lost.",
+      );
+      if (!ok) {
+        return;
+      }
+    }
+    setPending(true);
+    setFormError(null);
+    const binding = resolveIdempotencyKey(
+      idempotencyBindingRef.current,
+      `start-list-${close ? "close" : "open"}-${raceId}-${page.race.version}`,
+    );
+    idempotencyBindingRef.current = binding;
+    try {
+      const race = close
+        ? await closeStartList(raceId, binding.key, page.race.version)
+        : await openStartList(raceId, binding.key, page.race.version);
+      const startList = await fetchStartList(raceId);
+      syncDraftFromList(startList, useRailSides);
+      setPage({ kind: "ok", auth: page.auth, meeting: page.meeting, race, startList });
+    } catch (error) {
+      setFormError(isApiError(error) ? error.message : "Update failed");
+    } finally {
+      setPending(false);
+    }
+  };
+
+  const applyStatusResponse = (startList: StartListResponse) => {
+    if (page.kind !== "ok" || !draft || !baseline) {
+      return;
+    }
+    if (!dirty) {
+      syncDraftFromList(startList, useRailSides);
+    } else {
+      setDraft(applyServerListToDraft(draft, startList, useRailSides));
+      setBaseline(applyServerListToDraft(baseline, startList, useRailSides));
+    }
+    setPage({ kind: "ok", auth: page.auth, meeting: page.meeting, race: page.race, startList });
+  };
+
+  const setStatus = async (row: StartListEntryOfficial, nextStatus: RiderStatusCode | null) => {
+    if (page.kind !== "ok") {
+      return;
+    }
+    if (!canChangeRiderStatus(roles, row.status, nextStatus, page.race.status)) {
+      return;
+    }
+    setPending(true);
+    setFormError(null);
+    const binding = resolveIdempotencyKey(
+      idempotencyBindingRef.current,
+      `status-${row.entryId}-${nextStatus ?? "clear"}-${row.version}`,
+    );
+    try {
+      const startList = await updateStartListRiderStatus(
+        raceId,
+        row.entryId,
+        { status: nextStatus },
+        binding.key,
+        row.version,
+      );
+      applyStatusResponse(startList);
+    } catch (error) {
+      if (isStartListVersionConflict(error)) {
+        setFormError(STATUS_VERSION_CONFLICT_MESSAGE);
+        const race = await fetchRace(raceId);
+        setPage((prev) => (prev.kind === "ok" ? { ...prev, race } : prev));
+        applyStatusResponse(error.current);
+      } else {
+        setFormError(isApiError(error) ? error.message : "Status update failed");
+      }
+    } finally {
+      setPending(false);
+    }
+  };
+
+  const onSwipeAction = (row: StartListEntryOfficial, action: SwipeAction) => {
+    void setStatus(row, statusFromSwipe(action));
+  };
+
+  const completePointerDrop = useCallback(
+    (clientX: number, clientY: number) => {
+      if (!draft || !draggingEntryId || !canEditRows) {
+        setDraggingEntryId(null);
+        return;
+      }
+      const target = resolvePointerDropTarget(clientX, clientY);
+      if (!target || target.entryId === draggingEntryId) {
+        setDraggingEntryId(null);
+        return;
+      }
+      const placement = placementForDrop(draft, draggingEntryId, target, useRailSides);
+      setDraft(
+        moveActiveEntry(
+          draft,
+          draggingEntryId,
+          target.section,
+          target.entryId,
+          useRailSides,
+          placement,
+        ),
+      );
+      setDraggingEntryId(null);
+    },
+    [canEditRows, draft, draggingEntryId, useRailSides],
+  );
+
+  const renderActiveList = (section: ListSection, entryIds: string[], title?: string) => {
+    if (page.kind !== "ok" || !draft) {
+      return null;
+    }
+    return (
+      <div key={section} className="start-list-section">
+        {title ? <h2 className="start-list-section__title">{title}</h2> : null}
+        <ul className="start-list-ul" data-drop-section={section}>
+          {entryIds.length === 0 ? (
+            <li
+              className="start-list-dropzone"
+              data-drop-section={section}
+              data-testid={`start-list-dropzone-${section}`}
+            >
+              Drop riders here
+            </li>
+          ) : null}
+          {entryIds.map((entryId) => {
+            const row = rowById.get(entryId);
+            if (!row) {
+              return null;
+            }
+            const readOnly = isReadOnlyLineStatus(row.status);
+            const editableRow = canEditRows && !readOnly;
+            const reorderHandle = editableRow
+              ? {
+                  onGrab: () => setDraggingEntryId(entryId),
+                  onCompleteDrop: (clientX: number, clientY: number) =>
+                    completePointerDrop(clientX, clientY),
+                  onCancelDrag: () => setDraggingEntryId(null),
+                  onKeyDown: (event: KeyboardEvent) => {
+                    if (event.key === "ArrowUp") {
+                      event.preventDefault();
+                      setDraft(nudgeActiveEntry(draft, entryId, -1, useRailSides));
+                    }
+                    if (event.key === "ArrowDown") {
+                      event.preventDefault();
+                      setDraft(nudgeActiveEntry(draft, entryId, 1, useRailSides));
+                    }
+                  },
+                  tabIndex: 0,
+                  "aria-label": `Reorder rider ${row.entry.raceNumber}`,
+                  dragging: draggingEntryId === entryId,
+                }
+              : undefined;
+            const canSwipeRow = Boolean(
+              canSwipeStatuses &&
+              !readOnly &&
+              ((swipe.right && canChangeRiderStatus(roles, row.status, "DNS", raceStatus)) ||
+                (swipe.left && canChangeRiderStatus(roles, row.status, "WD", raceStatus))),
+            );
+            const statusRowFocus = canSwipeRow && !editableRow;
+            return (
+              <StartListRiderRow
+                key={entryId}
+                row={row}
+                position={positionById.get(entryId) ?? row.startPosition}
+                canReorder={Boolean(editableRow)}
+                canSwipe={canSwipeRow}
+                statusPending={pending}
+                statusRowFocus={statusRowFocus}
+                swipe={swipe}
+                onSwipeAction={(action) => onSwipeAction(row, action)}
+                readOnlyStatus={readOnly ? row.status : null}
+                dropTargetProps={{
+                  "data-drop-section": section,
+                }}
+                {...(reorderHandle ? { reorderHandle } : {})}
+              />
+            );
+          })}
+        </ul>
+      </div>
+    );
+  };
+
+  if (page.kind === "loading") {
+    return (
+      <div className="shell shell--wide" data-testid="start-list-page">
+        <p className="status__body">Loading start list…</p>
+      </div>
+    );
+  }
+
+  if (page.kind === "denied" || page.kind === "error") {
+    return (
+      <div className="shell shell--wide" data-testid="start-list-page">
+        <p className="status__body status__body--error">{page.message}</p>
+      </div>
+    );
+  }
+
+  if (!draft) {
+    return null;
+  }
+
+  const demoBanner =
+    page.auth.kind === "system_admin" && page.auth.demoMode ? (
+      <DemoRoleBanner
+        demoRole={page.auth.demoRole}
+        onChanged={() => {
+          void load();
+        }}
+      />
+    ) : null;
+
+  const closed = page.startList.startListClosedAt != null;
+  const note = contextualNote(page.startList, page.race.status);
+  const missingCount = countMissingEligible(page.startList);
+
+  return (
+    <div className="shell shell--wide" data-testid="start-list-page">
+      {demoBanner}
+      <header className="shell__header shell__header--compact">
+        <h1 className="start-list-heading">
+          <span className="start-list-heading__main">
+            {page.race.eventNo} · {disciplineLabel(page.race.discipline)}
+          </span>
+          <span className="start-list-heading__group">{page.race.raceGroup}</span>
+        </h1>
+        <p className="shell__nav shell__nav--compact">
+          <a href={`/meetings/${meetingId}/programme`}>Programme</a>
+          <span aria-hidden> · </span>
+          <a href={`/meetings/${meetingId}/entries`}>Entries</a>
+        </p>
+        {note ? <p className="start-list-note">{note}</p> : null}
+      </header>
+
+      {formError ? (
+        <p className="status__body status__body--error" role="alert">
+          {formError}
+        </p>
+      ) : null}
+
+      {canManage ? (
+        <div className="start-list-toolbar">
+          {canEditRows && missingCount > 0 ? (
+            <button
+              type="button"
+              className="button button--small"
+              disabled={pending}
+              onClick={() => void saveList(true)}
+            >
+              Add {missingCount} rider{missingCount === 1 ? "" : "s"}
+            </button>
+          ) : null}
+          {canEditRows ? (
+            <button
+              type="button"
+              className="button button--small"
+              disabled={pending || !dirty}
+              onClick={() => void saveList(false)}
+            >
+              Save
+            </button>
+          ) : null}
+          {canCloseOpen ? (
+            <button
+              type="button"
+              className="button button--small button--secondary"
+              disabled={pending}
+              onClick={() => void toggleClose(!closed)}
+            >
+              {closed ? "Reopen" : "Close"}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
+      <section className="start-list-body">
+        {orderedActiveIds(draft, useRailSides).length === 0 && scratchRows.length === 0 ? (
+          <p className="status__body">
+            No riders on the list yet.
+            {canEditRows && missingCount > 0
+              ? ` Use Add ${missingCount} riders to include eligible entries.`
+              : null}
+          </p>
+        ) : (
+          <>
+            {useRailSides ? (
+              <>
+                {renderActiveList("rail", draft.railOrder, "Rail")}
+                {renderActiveList("blue", draft.blueOrder, "Blue band")}
+              </>
+            ) : (
+              renderActiveList("plain", draft.plainOrder)
+            )}
+            {scratchRows.length > 0 ? (
+              <div className="start-list-section start-list-section--scratch">
+                <h2 className="start-list-section__title">Withdrawn / DNS</h2>
+                <ul className="start-list-ul">
+                  {scratchRows.map((row) => {
+                    const canClear = canChangeRiderStatus(
+                      roles,
+                      row.status,
+                      null,
+                      page.race.status,
+                    );
+                    return (
+                      <StartListRiderRow
+                        key={row.entryId}
+                        row={row}
+                        canReorder={false}
+                        canSwipe={false}
+                        statusPending={pending}
+                        swipe={{}}
+                        onSwipeAction={() => {}}
+                        {...(row.status === "DNS" || row.status === "WD"
+                          ? { scratchStatusLabel: row.status }
+                          : {})}
+                        {...(canClear ? { onClearScratch: () => void setStatus(row, null) } : {})}
+                      />
+                    );
+                  })}
+                </ul>
+              </div>
+            ) : null}
+          </>
+        )}
+      </section>
+    </div>
+  );
+}

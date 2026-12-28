@@ -50,6 +50,7 @@ const V02_TABLES = [
   "Rider",
   "Entry",
   "Race",
+  "StartListEntry",
   "Record",
   "MeetingCategoryRecordMapping",
 ] as const;
@@ -208,6 +209,8 @@ describe("migrations", () => {
         "006_v02_races.sql",
         "007_v02_records.sql",
         "008_meeting_records_locked.sql",
+        "009_v02_start_list.sql",
+        "010_meeting_start_list_sides.sql",
       ]);
       expect(migrateResult.backedUp).toBe(false);
 

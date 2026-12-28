@@ -47,6 +47,7 @@ describe("versionConflictResponse", () => {
       province: null,
       publishedAt: null,
       closedAt: null,
+      startListUseRailSides: false,
       version: 3,
     });
     expect(MeetingVersionConflictResponseSchema.parse(body).current.version).toBe(3);

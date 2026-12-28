@@ -5,7 +5,7 @@
 
 ## What this role does
 
-Entries, CSV import, start lists, day entries, DNS, officials list and QR tokens, programme setup before publication.
+Entries, CSV import, start lists, day entries, WD on the start list, officials list and QR tokens, programme setup before publication.
 
 ## Sign in
 
@@ -20,7 +20,7 @@ Allowed (see SPEC.md 5.6 for the full matrix):
 
 - View races, start lists and results
 - Enter manual 1500m times from handwritten timesheets
-- Set DNS; open/close and seed start lists; assign start positions
+- Mark WD on the start list (swipe); open/close start lists; drag to reorder and add eligible riders
 - Add or scratch riders before the start list closes; change category before racing starts
 - Edit meeting details and build programme/schedule/distances **before publication**
 - Cancel a race before racing starts (proposed)
@@ -96,11 +96,19 @@ API: `POST /api/v1/meetings/{id}/records/import`, `GET/PUT .../records/mapping`,
 
 ### Start lists
 
-- [ ] Build the start list; assign start positions (and rail / blue band if used).
-- [ ] Close the start list before racing.
-- [ ] Mark DNS / WD before the start when needed.
+Open **Programme**, then **Open** on a race (`/meetings/{meetingId}/races/{raceId}/start-list`). Eligible riders are entries whose category is on the race and whose `events` include that race's discipline (combined races: all listed categories, positions assigned manually).
 
-_TODO: fill when start-list screens land._
+On **Programme**, tick **Use rail and blue band on start lists** when the meeting uses rail/blue band (off by default). Turning it off later does not erase stored sides in the database.
+
+- [ ] **Add N riders** appears when eligible entries are not on the list yet (same seed behaviour as before). **Save** is enabled only when order (or rail/blue placement) changed.
+- [ ] Reorder with the drag handle on each row (keyboard: focus the handle, Arrow up/down). Positions renumber continuously across Rail then Blue band when that mode is on.
+- [ ] Swipe a rider **left** for **WD** until the race starts; cleared scratch riders return to the list when permitted. **DNS** is recorded by the **Judge Referee** or **PC** (not Race Secretary; Starter is out of the V1 app).
+- [ ] **Close start list** before racing when you are ready. Confirm if you have unsaved order changes. While closed, only the PC can reorder (override). **Close** and **reopen** after the race is **racing** or **provisional** are **PC only**.
+- [ ] **DNF**, **DSQ**, **WBC**, **REL** and **DNQ** are not set from this screen; use the race workflow and permission matrix.
+- [ ] After close, adding or scratching riders on **Entries** is **PC only** (enforcement on entry writes is issue #103).
+- [ ] If a status change fails because someone else saved the list first, reload and retry (common after a reorder bumps row versions).
+
+API: `GET/PUT /api/v1/races/{id}/start-list`, `POST .../start-list/close` and `.../open` (race `version` + `Idempotency-Key`), `PATCH .../riders/{entryId}/status` (row `version`). `Race.startListClosedAt` is set on close for downstream entry checks.
 
 ### Officials and QR
 
