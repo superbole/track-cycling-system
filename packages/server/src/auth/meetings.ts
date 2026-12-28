@@ -528,10 +528,7 @@ export function ensureLiveScreenOfficial(
   );
 }
 
-export function isLiveScreenOfficial(
-  db: SqliteDatabase,
-  officialId: string,
-): boolean {
+export function isLiveScreenOfficial(db: SqliteDatabase, officialId: string): boolean {
   const roles = loadOfficialRoles(db, officialId);
   return roles.length === 1 && roles[0] === "live_screen";
 }

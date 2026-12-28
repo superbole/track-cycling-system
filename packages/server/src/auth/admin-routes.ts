@@ -387,5 +387,4 @@ export async function registerAdminRoutes(
       });
     }
   });
-
 }

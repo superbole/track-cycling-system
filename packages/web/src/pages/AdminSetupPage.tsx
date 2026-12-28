@@ -126,10 +126,14 @@ export function AdminSetupPage() {
     setPending(true);
     setMessage(null);
     try {
-      const official = await createOfficial(meetingId, {
-        personName,
-        roles,
-      }, newIdempotencyKey());
+      const official = await createOfficial(
+        meetingId,
+        {
+          personName,
+          roles,
+        },
+        newIdempotencyKey(),
+      );
       setOfficialId(official.id);
       setStep("qr");
     } catch (error) {

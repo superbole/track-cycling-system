@@ -47,9 +47,7 @@ type PageState =
   | { kind: "error"; message: string };
 
 type EditorState =
-  | { kind: "closed" }
-  | { kind: "create" }
-  | { kind: "edit"; official: OfficialListItem };
+  { kind: "closed" } | { kind: "create" } | { kind: "edit"; official: OfficialListItem };
 
 type PrintState = { kind: "closed" } | { kind: "open"; sheet: PrintableQrSheetResponse };
 
@@ -98,7 +96,7 @@ export function OfficialsPage({ meetingId }: OfficialsPageProps) {
       meetingName: meeting.name,
       officials: officials.officials,
     });
-    setDemoRole(auth.kind === "system_admin" ? auth.demoRole ?? null : null);
+    setDemoRole(auth.kind === "system_admin" ? (auth.demoRole ?? null) : null);
   }, [meetingId]);
 
   useEffect(() => {
@@ -280,7 +278,12 @@ export function OfficialsPage({ meetingId }: OfficialsPageProps) {
         <div className="officials-toolbar">
           <h2 className="status__heading">Officials list</h2>
           <div className="officials-toolbar__actions">
-            <button className="button" type="button" disabled={pending} onClick={() => openCreate()}>
+            <button
+              className="button"
+              type="button"
+              disabled={pending}
+              onClick={() => openCreate()}
+            >
               Add official
             </button>
             <button
@@ -425,9 +428,7 @@ export function OfficialsPage({ meetingId }: OfficialsPageProps) {
             {print.sheet.items.map((item) => (
               <article key={item.officialId} className="qr-print qr-sheet__card">
                 <h3 className="qr-sheet__title">
-                  {item.isLiveScreen
-                    ? "Combined live screen"
-                    : (item.personName ?? "Official")}
+                  {item.isLiveScreen ? "Combined live screen" : (item.personName ?? "Official")}
                 </h3>
                 <p className="status__body">
                   {item.roles.map((role) => ROLE_LABELS[role]).join(", ")}

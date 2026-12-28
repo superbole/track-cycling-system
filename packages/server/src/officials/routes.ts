@@ -65,7 +65,9 @@ function parseIdempotencyKey(
   return rawKey;
 }
 
-function mapOfficialWriteError(error: unknown): { status: number; code: string; message: string } | undefined {
+function mapOfficialWriteError(
+  error: unknown,
+): { status: number; code: string; message: string } | undefined {
   if (!(error instanceof Error)) {
     return undefined;
   }
@@ -147,7 +149,11 @@ export async function registerOfficialRoutes(
   app.get(
     "/api/v1/meetings/:meetingId/officials",
     {
-      preHandler: [attachAuth, guards.requirePermission("manage_officials_and_qr"), guards.requireMeetingScope],
+      preHandler: [
+        attachAuth,
+        guards.requirePermission("manage_officials_and_qr"),
+        guards.requireMeetingScope,
+      ],
     },
     async (request, reply) => {
       const params = validateRequest(MeetingIdParamsSchema, request.params, reply, "params");
@@ -171,7 +177,11 @@ export async function registerOfficialRoutes(
   app.get(
     "/api/v1/meetings/:meetingId/officials/printable-qr-sheet",
     {
-      preHandler: [attachAuth, guards.requirePermission("manage_officials_and_qr"), guards.requireMeetingScope],
+      preHandler: [
+        attachAuth,
+        guards.requirePermission("manage_officials_and_qr"),
+        guards.requireMeetingScope,
+      ],
     },
     async (request, reply) => {
       if (!options.publicUrl) {
@@ -231,7 +241,11 @@ export async function registerOfficialRoutes(
   app.post(
     "/api/v1/meetings/:meetingId/officials",
     {
-      preHandler: [attachAuth, guards.requirePermission("manage_officials_and_qr"), guards.requireMeetingScope],
+      preHandler: [
+        attachAuth,
+        guards.requirePermission("manage_officials_and_qr"),
+        guards.requireMeetingScope,
+      ],
     },
     async (request, reply) => {
       const auth = request.auth!;
@@ -255,12 +269,27 @@ export async function registerOfficialRoutes(
       }
 
       const path = `/api/v1/meetings/${params.data.meetingId}/officials`;
-      if (replayIdempotentIfPresent(db, auth.sessionId, rawKey, "POST", path, request.body ?? {}, reply)) {
+      if (
+        replayIdempotentIfPresent(
+          db,
+          auth.sessionId,
+          rawKey,
+          "POST",
+          path,
+          request.body ?? {},
+          reply,
+        )
+      ) {
         return;
       }
 
       if (rawKey === undefined) {
-        return sendApiError(reply, 400, "idempotency_key_required", "Idempotency-Key header is required");
+        return sendApiError(
+          reply,
+          400,
+          "idempotency_key_required",
+          "Idempotency-Key header is required",
+        );
       }
 
       const actor = auditActorFromOfficialRequest(request, "manage_officials_and_qr");
@@ -309,7 +338,11 @@ export async function registerOfficialRoutes(
   app.patch(
     "/api/v1/meetings/:meetingId/officials/:officialId",
     {
-      preHandler: [attachAuth, guards.requirePermission("manage_officials_and_qr"), guards.requireMeetingScope],
+      preHandler: [
+        attachAuth,
+        guards.requirePermission("manage_officials_and_qr"),
+        guards.requireMeetingScope,
+      ],
     },
     async (request, reply) => {
       const auth = request.auth!;
@@ -335,13 +368,26 @@ export async function registerOfficialRoutes(
 
       const path = `/api/v1/meetings/${meetingId}/officials/${officialId}`;
       if (
-        replayIdempotentIfPresent(db, auth.sessionId, rawKey, "PATCH", path, request.body ?? {}, reply)
+        replayIdempotentIfPresent(
+          db,
+          auth.sessionId,
+          rawKey,
+          "PATCH",
+          path,
+          request.body ?? {},
+          reply,
+        )
       ) {
         return;
       }
 
       if (rawKey === undefined) {
-        return sendApiError(reply, 400, "idempotency_key_required", "Idempotency-Key header is required");
+        return sendApiError(
+          reply,
+          400,
+          "idempotency_key_required",
+          "Idempotency-Key header is required",
+        );
       }
 
       try {
@@ -383,7 +429,11 @@ export async function registerOfficialRoutes(
   app.post(
     "/api/v1/meetings/:meetingId/tokens/generate",
     {
-      preHandler: [attachAuth, guards.requirePermission("manage_officials_and_qr"), guards.requireMeetingScope],
+      preHandler: [
+        attachAuth,
+        guards.requirePermission("manage_officials_and_qr"),
+        guards.requireMeetingScope,
+      ],
     },
     async (request, reply) => {
       if (!options.publicUrl) {
@@ -416,12 +466,27 @@ export async function registerOfficialRoutes(
       }
 
       const path = `/api/v1/meetings/${params.data.meetingId}/tokens/generate`;
-      if (replayIdempotentIfPresent(db, auth.sessionId, rawKey, "POST", path, request.body ?? {}, reply)) {
+      if (
+        replayIdempotentIfPresent(
+          db,
+          auth.sessionId,
+          rawKey,
+          "POST",
+          path,
+          request.body ?? {},
+          reply,
+        )
+      ) {
         return;
       }
 
       if (rawKey === undefined) {
-        return sendApiError(reply, 400, "idempotency_key_required", "Idempotency-Key header is required");
+        return sendApiError(
+          reply,
+          400,
+          "idempotency_key_required",
+          "Idempotency-Key header is required",
+        );
       }
 
       const actor = auditActorFromOfficialRequest(request, "manage_officials_and_qr");
@@ -490,16 +555,36 @@ export async function registerOfficialRoutes(
       }
 
       if (auth.kind === "official" && auth.meetingId !== tokenRow.meeting_id) {
-        return sendApiError(reply, 403, "forbidden", "You do not have permission to perform this action");
+        return sendApiError(
+          reply,
+          403,
+          "forbidden",
+          "You do not have permission to perform this action",
+        );
       }
 
       const path = `/api/v1/tokens/${params.data.tokenId}/revoke`;
-      if (replayIdempotentIfPresent(db, auth.sessionId, rawKey, "POST", path, request.body ?? {}, reply)) {
+      if (
+        replayIdempotentIfPresent(
+          db,
+          auth.sessionId,
+          rawKey,
+          "POST",
+          path,
+          request.body ?? {},
+          reply,
+        )
+      ) {
         return;
       }
 
       if (rawKey === undefined) {
-        return sendApiError(reply, 400, "idempotency_key_required", "Idempotency-Key header is required");
+        return sendApiError(
+          reply,
+          400,
+          "idempotency_key_required",
+          "Idempotency-Key header is required",
+        );
       }
 
       const actor = auditActorFromOfficialRequest(request, "invalidate_qr_token");

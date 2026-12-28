@@ -149,9 +149,8 @@ describe("officials and QR routes (SPEC.md 5.6)", () => {
         method: "POST",
         url: `/api/v1/meetings/${meeting.id}/officials`,
         headers: {
-          cookie: (
-            await officialSessionCookie(db, paths, sessionSecret, meeting.id, ["judge"])
-          ).cookie,
+          cookie: (await officialSessionCookie(db, paths, sessionSecret, meeting.id, ["judge"]))
+            .cookie,
           [IDEMPOTENCY_KEY_HEADER]: "judge-denied",
         },
         payload: { personName: "Blocked", roles: ["judge"] },
@@ -177,13 +176,9 @@ describe("officials and QR routes (SPEC.md 5.6)", () => {
       publicUrl: PUBLIC_URL,
       actor: { role: "system_admin" },
     });
-    const { cookie: rsCookie } = await officialSessionCookie(
-      db,
-      paths,
-      sessionSecret,
-      meeting.id,
-      ["race_secretary"],
-    );
+    const { cookie: rsCookie } = await officialSessionCookie(db, paths, sessionSecret, meeting.id, [
+      "race_secretary",
+    ]);
 
     const app = await buildApp({
       db,
@@ -290,9 +285,14 @@ describe("officials and QR routes (SPEC.md 5.6)", () => {
         .prepare(`SELECT COUNT(*) AS c FROM AuditLog WHERE entity_id = ?`)
         .get(official.id) as { c: number };
 
-      patchOfficial(db, official.id, { personName: "Same Name", roles: ["race_secretary"] }, {
-        actor: { role: "race_secretary" },
-      });
+      patchOfficial(
+        db,
+        official.id,
+        { personName: "Same Name", roles: ["race_secretary"] },
+        {
+          actor: { role: "race_secretary" },
+        },
+      );
 
       const after = db
         .prepare(`SELECT COUNT(*) AS c FROM AuditLog WHERE entity_id = ?`)

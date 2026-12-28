@@ -45,10 +45,7 @@ function sessionStatsForToken(
   };
 }
 
-function tokenSummary(
-  db: SqliteDatabase,
-  officialId: string,
-): OfficialListItem["token"] {
+function tokenSummary(db: SqliteDatabase, officialId: string): OfficialListItem["token"] {
   const token = readLatestToken(db, officialId);
   if (!token) {
     return null;
@@ -66,8 +63,7 @@ function tokenSummary(
 
 function officialToListItem(db: SqliteDatabase, row: OfficialRow): OfficialListItem {
   const roles = row.roles.length > 0 ? row.roles : loadOfficialRoles(db, row.id);
-  const live =
-    row.personName === null && roles.length === 1 && roles[0] === "live_screen";
+  const live = row.personName === null && roles.length === 1 && roles[0] === "live_screen";
   return {
     id: row.id,
     meetingId: row.meetingId,
@@ -106,7 +102,9 @@ export function listMeetingOfficials(
 
 export function loadOfficialRow(db: SqliteDatabase, officialId: string): OfficialRow | undefined {
   const row = db
-    .prepare(`SELECT id, meeting_id AS meetingId, person_name AS personName FROM Official WHERE id = ?`)
+    .prepare(
+      `SELECT id, meeting_id AS meetingId, person_name AS personName FROM Official WHERE id = ?`,
+    )
     .get(officialId) as { id: string; meetingId: string; personName: string | null } | undefined;
   if (!row) {
     return undefined;
