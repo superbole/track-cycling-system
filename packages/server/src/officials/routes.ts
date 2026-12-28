@@ -33,8 +33,18 @@ import {
 import type { SqliteDatabase } from "../db/open.js";
 import { sendApiError, validateRequest } from "../http/index.js";
 import { createRbacGuards } from "../rbac/index.js";
+import { hashWriteRequest } from "../safe-write/hash.js";
+import { insertIdempotencyRecord } from "../safe-write/idempotency.js";
 import { readIdempotencyKey } from "../safe-write/index.js";
-import { replayIdempotentIfPresent, storeIdempotentSuccess } from "./idempotent.js";
+import {
+  type IssuedTokenIdempotencyStub,
+  type IssuedTokenResponseShape,
+  replayIdempotentIfPresent,
+  replayIdempotentIfPresentAsync,
+  storeIdempotentSuccess,
+  stripRevokeResponseForIdempotency,
+  toIssuedTokenIdempotencyStub,
+} from "./idempotent.js";
 import { listMeetingOfficials, loadOfficialRow } from "./store.js";
 
 export type RegisterOfficialRoutesOptions = {
@@ -111,8 +121,12 @@ function sendOfficialWriteError(reply: FastifyReply, error: unknown): FastifyRep
 }
 
 async function issuedTokenHttpResponse(
-  record: Awaited<ReturnType<typeof issueQrToken>>,
-): Promise<ReturnType<typeof IssuedTokenResponseSchema.parse>> {
+  record:
+    Awaited<ReturnType<typeof issueQrToken>> | Awaited<ReturnType<typeof materializeActiveQrToken>>,
+): Promise<IssuedTokenResponseShape> {
+  if (!record) {
+    throw new Error("Token not found");
+  }
   const qrSvg = await renderQrSvg(record.loginUrl);
   return IssuedTokenResponseSchema.parse({
     id: record.id,
@@ -125,6 +139,19 @@ async function issuedTokenHttpResponse(
     name: record.name,
     qrSvg,
   });
+}
+
+async function rehydrateIssuedTokenStub(
+  db: SqliteDatabase,
+  stub: IssuedTokenIdempotencyStub,
+  privateKey: KeyObject,
+  publicUrl: string,
+): Promise<IssuedTokenResponseShape | null> {
+  const record = await materializeActiveQrToken(db, privateKey, stub.id, publicUrl);
+  if (!record) {
+    return null;
+  }
+  return issuedTokenHttpResponse(record);
 }
 
 export async function registerOfficialRoutes(
@@ -295,39 +322,33 @@ export async function registerOfficialRoutes(
       const actor = auditActorFromOfficialRequest(request, "manage_officials_and_qr");
 
       try {
-        const official = createOfficialWithRoles(
-          db,
-          {
-            meetingId: params.data.meetingId,
-            roles: parsed.data.roles,
-            ...(parsed.data.personName !== undefined ? { personName: parsed.data.personName } : {}),
-          },
-          { actor, audit: false },
-        );
-        const body = OfficialResponseSchema.parse({
-          id: official.id,
-          meetingId: official.meetingId,
-          personName: official.personName,
-          roles: official.roles,
-        });
-        const stored = storeIdempotentSuccess({
-          db,
-          sessionId: auth.sessionId,
-          key: rawKey,
-          method: "POST",
-          path,
-          body: request.body ?? {},
-          status: 201,
-          response: body,
-          audit: {
-            meetingId: params.data.meetingId,
-            actor,
-            action: "official.create",
-            entity: "official",
-            entityId: body.id,
-            after: body,
-          },
-        });
+        const stored = db.transaction(() => {
+          const official = createOfficialWithRoles(
+            db,
+            {
+              meetingId: params.data.meetingId,
+              roles: parsed.data.roles,
+              ...(parsed.data.personName !== undefined
+                ? { personName: parsed.data.personName }
+                : {}),
+            },
+            { actor, audit: true },
+          );
+          const body = OfficialResponseSchema.parse({
+            id: official.id,
+            meetingId: official.meetingId,
+            personName: official.personName,
+            roles: official.roles,
+          });
+          insertIdempotencyRecord(db, {
+            sessionId: auth.sessionId,
+            key: rawKey,
+            requestHash: hashWriteRequest("POST", path, request.body ?? {}),
+            responseStatus: 201,
+            responseBody: body,
+          });
+          return body;
+        })();
         return reply.status(201).send(stored);
       } catch (error) {
         return sendOfficialWriteError(reply, error);
@@ -467,7 +488,7 @@ export async function registerOfficialRoutes(
 
       const path = `/api/v1/meetings/${params.data.meetingId}/tokens/generate`;
       if (
-        replayIdempotentIfPresent(
+        await replayIdempotentIfPresentAsync(
           db,
           auth.sessionId,
           rawKey,
@@ -475,6 +496,10 @@ export async function registerOfficialRoutes(
           path,
           request.body ?? {},
           reply,
+          {
+            rehydrateIssuedToken: (stub) =>
+              rehydrateIssuedTokenStub(db, stub, options.qrPrivateKey, options.publicUrl!),
+          },
         )
       ) {
         return;
@@ -498,7 +523,7 @@ export async function registerOfficialRoutes(
           actor,
         });
         const body = await issuedTokenHttpResponse(token);
-        const stored = storeIdempotentSuccess({
+        storeIdempotentSuccess({
           db,
           sessionId: auth.sessionId,
           key: rawKey,
@@ -506,9 +531,9 @@ export async function registerOfficialRoutes(
           path,
           body: request.body ?? {},
           status: 201,
-          response: body,
+          response: toIssuedTokenIdempotencyStub(body),
         });
-        return reply.status(201).send(stored);
+        return reply.status(201).send(body);
       } catch (error) {
         return sendOfficialWriteError(reply, error);
       }
@@ -521,15 +546,6 @@ export async function registerOfficialRoutes(
       preHandler: [attachAuth, guards.requirePermission("invalidate_qr_token")],
     },
     async (request, reply) => {
-      if (!options.publicUrl && (request.body as { reissue?: boolean } | undefined)?.reissue) {
-        return sendApiError(
-          reply,
-          503,
-          "public_url_required",
-          "TCS_PUBLIC_URL must be set to re-issue QR login links",
-        );
-      }
-
       const auth = request.auth!;
       const params = validateRequest(TokenIdParamsSchema, request.params, reply, "params");
       if (!params.ok) {
@@ -538,6 +554,14 @@ export async function registerOfficialRoutes(
       const parsed = validateRequest(RevokeTokenBodySchema, request.body ?? {}, reply);
       if (!parsed.ok) {
         return parsed.response;
+      }
+      if (!options.publicUrl && parsed.data.reissue === true) {
+        return sendApiError(
+          reply,
+          503,
+          "public_url_required",
+          "TCS_PUBLIC_URL must be set to re-issue QR login links",
+        );
       }
       const rawKey = parseIdempotencyKey(request, reply);
       if (rawKey === null) {
@@ -565,7 +589,7 @@ export async function registerOfficialRoutes(
 
       const path = `/api/v1/tokens/${params.data.tokenId}/revoke`;
       if (
-        replayIdempotentIfPresent(
+        await replayIdempotentIfPresentAsync(
           db,
           auth.sessionId,
           rawKey,
@@ -573,6 +597,35 @@ export async function registerOfficialRoutes(
           path,
           request.body ?? {},
           reply,
+          {
+            rehydrateRevoke: async (stored) => {
+              if (typeof stored !== "object" || stored === null || !("reissued" in stored)) {
+                return stored;
+              }
+              const row = stored as {
+                tokenId: string;
+                revokedAt: string;
+                reissued: IssuedTokenIdempotencyStub | null;
+              };
+              if (!row.reissued) {
+                return row;
+              }
+              const reissued = await rehydrateIssuedTokenStub(
+                db,
+                row.reissued,
+                options.qrPrivateKey,
+                options.publicUrl!,
+              );
+              if (!reissued) {
+                return null;
+              }
+              return RevokeTokenResponseSchema.parse({
+                tokenId: row.tokenId,
+                revokedAt: row.revokedAt,
+                reissued,
+              });
+            },
+          },
         )
       ) {
         return;
@@ -621,7 +674,7 @@ export async function registerOfficialRoutes(
           });
         }
 
-        const stored = storeIdempotentSuccess({
+        storeIdempotentSuccess({
           db,
           sessionId: auth.sessionId,
           key: rawKey,
@@ -629,9 +682,9 @@ export async function registerOfficialRoutes(
           path,
           body: request.body ?? {},
           status: 200,
-          response: body,
+          response: stripRevokeResponseForIdempotency(body),
         });
-        return reply.send(stored);
+        return reply.send(body);
       } catch (error) {
         return sendOfficialWriteError(reply, error);
       }
