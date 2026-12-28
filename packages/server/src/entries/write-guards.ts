@@ -95,9 +95,9 @@ export function assertEntryPatchAllowed(
   meetingId: string,
   current: EntryJoinRow,
   patch: {
-    categoryId?: string;
-    events?: EntryDiscipline[];
-    gender?: "M" | "W" | "X";
+    categoryId?: string | undefined;
+    events?: EntryDiscipline[] | undefined;
+    gender?: "M" | "W" | "X" | undefined;
   },
 ): "add_scratch_before_close" | "add_scratch_after_close" {
   const races = loadMeetingWriteRaces(db, meetingId);
