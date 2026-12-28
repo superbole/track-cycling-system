@@ -3,14 +3,9 @@ import {
   AdminSetupStatusSchema,
   AuthMeResponseSchema,
   CreateMeetingInputSchema,
-  CreateMeetingOfficialBodySchema,
   DemoSwitchRoleRequestSchema,
-  GenerateMeetingTokenBodySchema,
-  IssuedTokenResponseSchema,
-  MeetingIdParamsSchema,
   MeetingResponseSchema,
   MeetingsListResponseSchema,
-  OfficialResponseSchema,
 } from "@tcs/shared";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { KeyObject } from "node:crypto";
@@ -21,11 +16,9 @@ import { setSessionCookie } from "./cookie.js";
 import { switchDemoRole } from "./demo.js";
 import { createFailOnlyRateLimiter } from "./fail-rate-limit.js";
 import { createAdminPasswordVerifier } from "./password.js";
-import { createMeeting, createOfficialWithRoles, type MeetingRow } from "./meetings.js";
-import { renderQrSvg } from "./qr-svg.js";
+import { createMeeting, type MeetingRow } from "./meetings.js";
 import { isSystemAdmin, requireSystemAdmin } from "./require-system-admin.js";
 import { buildAuthMeResponse } from "./sessions.js";
-import { issueQrToken } from "./tokens.js";
 import type { ResolveAuth } from "./types.js";
 
 export type RegisterAdminRoutesOptions = {
@@ -395,109 +388,4 @@ export async function registerAdminRoutes(
     }
   });
 
-  app.post("/api/v1/meetings/:meetingId/officials", async (request, reply) => {
-    if (!(await attachAuth(request, reply, options.resolveAuth))) {
-      return;
-    }
-    await requireSystemAdmin(request, reply);
-    if (reply.sent) {
-      return;
-    }
-
-    const params = validateRequest(MeetingIdParamsSchema, request.params, reply, "params");
-    if (!params.ok) {
-      return params.response;
-    }
-    const parsed = validateRequest(CreateMeetingOfficialBodySchema, request.body, reply);
-    if (!parsed.ok) {
-      return parsed.response;
-    }
-
-    try {
-      const official = createOfficialWithRoles(
-        options.getDb(),
-        {
-          meetingId: params.data.meetingId,
-          roles: parsed.data.roles,
-          ...(parsed.data.personName !== undefined ? { personName: parsed.data.personName } : {}),
-        },
-        { actor: { role: "system_admin" } },
-      );
-      return reply.status(201).send(
-        OfficialResponseSchema.parse({
-          id: official.id,
-          meetingId: official.meetingId,
-          personName: official.personName,
-          roles: official.roles,
-        }),
-      );
-    } catch (error) {
-      return handleAdminWriteFailure(reply, error, (_message, cause) => {
-        console.error(_message, cause);
-      });
-    }
-  });
-
-  app.post("/api/v1/meetings/:meetingId/tokens/generate", async (request, reply) => {
-    if (!(await attachAuth(request, reply, options.resolveAuth))) {
-      return;
-    }
-    await requireSystemAdmin(request, reply);
-    if (reply.sent) {
-      return;
-    }
-
-    if (!options.publicUrl) {
-      return sendApiError(
-        reply,
-        503,
-        "public_url_required",
-        "TCS_PUBLIC_URL must be set to generate QR login links",
-      );
-    }
-
-    const params = validateRequest(MeetingIdParamsSchema, request.params, reply, "params");
-    if (!params.ok) {
-      return params.response;
-    }
-    const parsed = validateRequest(GenerateMeetingTokenBodySchema, request.body, reply);
-    if (!parsed.ok) {
-      return parsed.response;
-    }
-
-    const official = options
-      .getDb()
-      .prepare(`SELECT id, meeting_id FROM Official WHERE id = ?`)
-      .get(parsed.data.officialId) as { id: string; meeting_id: string } | undefined;
-
-    if (!official || official.meeting_id !== params.data.meetingId) {
-      return sendApiError(reply, 404, "not_found", "Official not found in this meeting");
-    }
-
-    try {
-      const token = await issueQrToken(options.getDb(), options.qrPrivateKey, {
-        officialId: official.id,
-        publicUrl: options.publicUrl,
-        actor: { role: "system_admin" },
-      });
-      const qrSvg = await renderQrSvg(token.loginUrl);
-      return reply.status(201).send(
-        IssuedTokenResponseSchema.parse({
-          id: token.id,
-          officialId: token.officialId,
-          meetingId: token.meetingId,
-          issuedAt: token.issuedAt,
-          expiresAt: token.expiresAt,
-          loginUrl: token.loginUrl,
-          roles: token.roles,
-          name: token.name,
-          qrSvg,
-        }),
-      );
-    } catch (error) {
-      return handleAdminWriteFailure(reply, error, (_message, cause) => {
-        console.error(_message, cause);
-      });
-    }
-  });
 }

@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { IDEMPOTENCY_KEY_HEADER } from "@tcs/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as qrSvg from "./qr-svg.js";
 import { listAuditEntries } from "../audit/index.js";
@@ -607,7 +608,7 @@ describe("first-run bootstrap", () => {
       const official = await app.inject({
         method: "POST",
         url: `/api/v1/meetings/${meetingId}/officials`,
-        headers: { cookie },
+        headers: { cookie, [IDEMPOTENCY_KEY_HEADER]: "bootstrap-official" },
         payload: {
           personName: "Race Secretary One",
           roles: ["race_secretary"],
@@ -619,7 +620,7 @@ describe("first-run bootstrap", () => {
       const token = await app.inject({
         method: "POST",
         url: `/api/v1/meetings/${meetingId}/tokens/generate`,
-        headers: { cookie },
+        headers: { cookie, [IDEMPOTENCY_KEY_HEADER]: "bootstrap-token" },
         payload: { officialId },
       });
       expect(token.statusCode).toBe(201);
@@ -910,7 +911,7 @@ describe("admin route edge cases", () => {
       const badOfficial = await app.inject({
         method: "POST",
         url: `/api/v1/meetings/${meetingId}/officials`,
-        headers: { cookie },
+        headers: { cookie, [IDEMPOTENCY_KEY_HEADER]: "bad-official" },
         payload: { roles: [] },
       });
       expect(badOfficial.statusCode).toBe(400);
@@ -918,7 +919,7 @@ describe("admin route edge cases", () => {
       const missingMeeting = await app.inject({
         method: "POST",
         url: "/api/v1/meetings/11111111-1111-4111-8111-111111111111/officials",
-        headers: { cookie },
+        headers: { cookie, [IDEMPOTENCY_KEY_HEADER]: "missing-meeting" },
         payload: { personName: "Official One", roles: ["judge"] },
       });
       expect(missingMeeting.statusCode).toBe(404);
@@ -926,7 +927,7 @@ describe("admin route edge cases", () => {
       const official = await app.inject({
         method: "POST",
         url: `/api/v1/meetings/${meetingId}/officials`,
-        headers: { cookie },
+        headers: { cookie, [IDEMPOTENCY_KEY_HEADER]: "live-screen-official" },
         payload: { roles: ["live_screen"] },
       });
       expect(official.statusCode).toBe(201);
@@ -935,7 +936,7 @@ describe("admin route edge cases", () => {
       const noUrl = await noPublicUrlApp.inject({
         method: "POST",
         url: `/api/v1/meetings/${meetingId}/tokens/generate`,
-        headers: { cookie },
+        headers: { cookie, [IDEMPOTENCY_KEY_HEADER]: "no-url-token" },
         payload: { officialId },
       });
       expect(noUrl.statusCode).toBe(503);
@@ -943,7 +944,7 @@ describe("admin route edge cases", () => {
       const badTokenBody = await app.inject({
         method: "POST",
         url: `/api/v1/meetings/${meetingId}/tokens/generate`,
-        headers: { cookie },
+        headers: { cookie, [IDEMPOTENCY_KEY_HEADER]: "bad-token-body" },
         payload: {},
       });
       expect(badTokenBody.statusCode).toBe(400);
@@ -951,7 +952,7 @@ describe("admin route edge cases", () => {
       const wrongOfficial = await app.inject({
         method: "POST",
         url: `/api/v1/meetings/${meetingId}/tokens/generate`,
-        headers: { cookie },
+        headers: { cookie, [IDEMPOTENCY_KEY_HEADER]: "wrong-official" },
         payload: { officialId: "22222222-2222-4222-8222-222222222222" },
       });
       expect(wrongOfficial.statusCode).toBe(404);
@@ -1065,7 +1066,7 @@ describe("admin route edge cases", () => {
       const response = await app.inject({
         method: "POST",
         url: `/api/v1/meetings/${meeting.id}/tokens/generate`,
-        headers: { cookie },
+        headers: { cookie, [IDEMPOTENCY_KEY_HEADER]: "qr-render-fail" },
         payload: { officialId: official.id },
       });
       expect(response.statusCode).toBe(500);

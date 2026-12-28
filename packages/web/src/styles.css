@@ -689,6 +689,84 @@ body {
   letter-spacing: 0.04em;
 }
 
+.officials-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.officials-toolbar__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.officials-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.75rem;
+}
+
+.officials-list__item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid rgb(11 61 46 / 12%);
+  border-radius: 0.75rem;
+  background: rgb(255 255 255 / 70%);
+}
+
+.officials-list__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.officials-list__token-meta {
+  font-size: 0.9rem;
+}
+
+.qr-sheet__grid {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  margin: 1rem 0;
+}
+
+.qr-sheet__card {
+  padding: 1rem;
+  border: 1px dashed rgb(11 61 46 / 25%);
+  border-radius: 0.75rem;
+}
+
+.qr-sheet__title {
+  margin: 0 0 0.25rem;
+  font-size: 1rem;
+}
+
+.button--danger {
+  background: #8b1e1e;
+  color: #fff;
+}
+
+.button--danger:hover:not(:disabled) {
+  background: #6d1717;
+}
+
+@media (min-width: 720px) {
+  .officials-list__item {
+    flex-direction: row;
+    align-items: flex-start;
+    justify-content: space-between;
+  }
+}
+
 .qr-print {
   display: grid;
   gap: 0.75rem;
@@ -732,6 +810,14 @@ body {
   .demo-banner,
   .button {
     display: none !important;
+  }
+
+  .shell:has(.qr-sheet) > :not(.qr-sheet) {
+    display: none !important;
+  }
+
+  .qr-sheet__card {
+    break-inside: avoid;
   }
 
   .qr-print__svg {

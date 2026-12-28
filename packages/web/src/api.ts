@@ -13,8 +13,12 @@ import {
   IDEMPOTENCY_KEY_HEADER,
   IF_MATCH_HEADER,
   IssuedTokenResponseSchema,
+  OfficialsListResponseSchema,
   MeetingResponseSchema,
   OfficialResponseSchema,
+  PrintableQrSheetResponseSchema,
+  RevokeTokenBodySchema,
+  RevokeTokenResponseSchema,
   RaceResponseSchema,
   RacesListResponseSchema,
   UpdateEntryInputSchema,
@@ -40,8 +44,13 @@ import {
   type EntryOfficialResponse,
   type HealthResponse,
   type IssuedTokenResponse,
+  type OfficialsListResponse,
   type MeetingResponse,
   type OfficialResponse,
+  type PrintableQrSheetResponse,
+  type RevokeTokenBody,
+  type RevokeTokenResponse,
+  type UpdateOfficialBody,
   type OfficialRole,
   type RaceResponse,
   type UpdateEntryInput,
@@ -378,13 +387,49 @@ export async function createMeeting(input: CreateMeetingInput): Promise<MeetingR
   );
 }
 
+export async function fetchOfficials(meetingId: string): Promise<OfficialsListResponse> {
+  return requestJson(`/api/v1/meetings/${meetingId}/officials`, { method: "GET" }, (data) =>
+    OfficialsListResponseSchema.parse(data),
+  );
+}
+
+export async function fetchPrintableQrSheet(meetingId: string): Promise<PrintableQrSheetResponse> {
+  return requestJson(
+    `/api/v1/meetings/${meetingId}/officials/printable-qr-sheet`,
+    { method: "GET" },
+    (data) => PrintableQrSheetResponseSchema.parse(data),
+  );
+}
+
 export async function createOfficial(
   meetingId: string,
   body: CreateMeetingOfficialBody,
+  idempotencyKey: string,
 ): Promise<OfficialResponse> {
   return requestJson(
     `/api/v1/meetings/${meetingId}/officials`,
-    { method: "POST", body: JSON.stringify(body) },
+    {
+      method: "POST",
+      headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey },
+      body: JSON.stringify(body),
+    },
+    (data) => OfficialResponseSchema.parse(data),
+  );
+}
+
+export async function updateOfficial(
+  meetingId: string,
+  officialId: string,
+  body: UpdateOfficialBody,
+  idempotencyKey: string,
+): Promise<OfficialResponse> {
+  return requestJson(
+    `/api/v1/meetings/${meetingId}/officials/${officialId}`,
+    {
+      method: "PATCH",
+      headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey },
+      body: JSON.stringify(body),
+    },
     (data) => OfficialResponseSchema.parse(data),
   );
 }
@@ -392,11 +437,32 @@ export async function createOfficial(
 export async function generateOfficialToken(
   meetingId: string,
   officialId: string,
+  idempotencyKey: string,
 ): Promise<IssuedTokenResponse> {
   return requestJson(
     `/api/v1/meetings/${meetingId}/tokens/generate`,
-    { method: "POST", body: JSON.stringify({ officialId }) },
+    {
+      method: "POST",
+      headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey },
+      body: JSON.stringify({ officialId }),
+    },
     (data) => IssuedTokenResponseSchema.parse(data),
+  );
+}
+
+export async function revokeOfficialToken(
+  tokenId: string,
+  body: RevokeTokenBody,
+  idempotencyKey: string,
+): Promise<RevokeTokenResponse> {
+  return requestJson(
+    `/api/v1/tokens/${tokenId}/revoke`,
+    {
+      method: "POST",
+      headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey },
+      body: JSON.stringify(RevokeTokenBodySchema.parse(body)),
+    },
+    (data) => RevokeTokenResponseSchema.parse(data),
   );
 }
 

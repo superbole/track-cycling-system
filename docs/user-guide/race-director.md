@@ -36,11 +36,11 @@ Not allowed:
 - [ ] View entries and categories. Day-entry writes stay with the Race Secretary and PC.
 - [ ] Help build programme, schedule and distances before publication.
 - [ ] Import entries or records when helping setup (with Race Secretary / PC as needed).
-- [ ] Manage officials list and QR generation during setup.
+- [x] Manage officials and QR at `/meetings/{meetingId}/officials` during setup (same screen as Race Secretary).
 - [ ] Cancel a race before publication when agreed (proposed).
 - [ ] View live results; do not edit scoring.
 
-_TODO: fill when Race Director screens land._
+Race Director uses the same **Officials & QR** screen as the Race Secretary; server checks SPEC.md 5.6 `manage_officials_and_qr`.
 
 ## Screenshots
 

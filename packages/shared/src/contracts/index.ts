@@ -202,6 +202,29 @@ export {
 } from "./races.js";
 
 export {
+  OfficialsListResponseSchema,
+  OfficialIdParamsSchema,
+  OfficialListItemSchema,
+  OfficialTokenSummarySchema,
+  PrintableQrSheetItemSchema,
+  PrintableQrSheetResponseSchema,
+  RevokeTokenBodySchema,
+  RevokeTokenResponseSchema,
+  TokenIdParamsSchema,
+  UpdateOfficialBodySchema,
+  type OfficialsListResponse,
+  type OfficialIdParams,
+  type OfficialListItem,
+  type OfficialTokenSummary,
+  type PrintableQrSheetItem,
+  type PrintableQrSheetResponse,
+  type RevokeTokenBody,
+  type RevokeTokenResponse,
+  type TokenIdParams,
+  type UpdateOfficialBody,
+} from "./officials.js";
+
+export {
   AuditEntrySchema,
   AuditListQuerySchema,
   AuditListResponseSchema,

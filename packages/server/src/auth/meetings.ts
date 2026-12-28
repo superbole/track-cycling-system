@@ -413,3 +413,240 @@ export function setOfficialRoles(
 
   return uniqueRoles;
 }
+
+export type UpdateOfficialPersonNameOptions = {
+  actor: AuditActor;
+};
+
+/** Update display name; no-op when unchanged (no audit row). */
+export function updateOfficialPersonName(
+  db: SqliteDatabase,
+  officialId: string,
+  personName: string | null,
+  options: UpdateOfficialPersonNameOptions,
+): OfficialRow {
+  const row = db
+    .prepare(`SELECT id, meeting_id, person_name FROM Official WHERE id = ?`)
+    .get(officialId) as { id: string; meeting_id: string; person_name: string | null } | undefined;
+  if (!row) {
+    throw new Error("Official not found");
+  }
+  if (row.person_name === personName) {
+    return {
+      id: row.id,
+      meetingId: row.meeting_id,
+      personName: row.person_name,
+      roles: loadOfficialRoles(db, officialId),
+    };
+  }
+
+  const now = utcNowIso();
+  const run = db.transaction(() => {
+    db.prepare(`UPDATE Official SET person_name = ?, updated_at = ? WHERE id = ?`).run(
+      personName,
+      now,
+      officialId,
+    );
+    writeAuditEntry(db, {
+      meetingId: row.meeting_id,
+      actor: options.actor,
+      action: "official.update",
+      entity: "official",
+      entityId: officialId,
+      before: { personName: row.person_name },
+      after: { personName },
+    });
+  });
+  run();
+
+  return {
+    id: row.id,
+    meetingId: row.meeting_id,
+    personName,
+    roles: loadOfficialRoles(db, officialId),
+  };
+}
+
+export type SetOfficialRolesIfChangedOptions = SetOfficialRolesOptions;
+
+/**
+ * Replace role assignments when they differ from the database.
+ * Returns the current roles without writing when unchanged.
+ */
+export function setOfficialRolesIfChanged(
+  db: SqliteDatabase,
+  officialId: string,
+  roles: readonly OfficialRole[],
+  options: SetOfficialRolesIfChangedOptions,
+): OfficialRole[] {
+  const uniqueRoles = [...new Set(roles)].sort();
+  const beforeRoles = loadOfficialRoles(db, officialId).sort();
+  if (
+    uniqueRoles.length === beforeRoles.length &&
+    uniqueRoles.every((role, index) => role === beforeRoles[index])
+  ) {
+    return loadOfficialRoles(db, officialId);
+  }
+  return setOfficialRoles(db, officialId, uniqueRoles, options);
+}
+
+/** Ensure one anonymous live-screen official exists for the meeting (SPEC.md 5.1). */
+export function ensureLiveScreenOfficial(
+  db: SqliteDatabase,
+  meetingId: string,
+  actor: AuditActor = { role: "system_admin" },
+): OfficialRow {
+  const existing = db
+    .prepare(
+      `SELECT o.id, o.meeting_id, o.person_name
+       FROM Official o
+       JOIN OfficialAssignment a ON a.official_id = o.id
+       WHERE o.meeting_id = ?
+         AND a.role = 'live_screen'
+         AND o.person_name IS NULL
+       LIMIT 1`,
+    )
+    .get(meetingId) as { id: string; meeting_id: string; person_name: string | null } | undefined;
+
+  if (existing) {
+    return {
+      id: existing.id,
+      meetingId: existing.meeting_id,
+      personName: existing.person_name,
+      roles: loadOfficialRoles(db, existing.id),
+    };
+  }
+
+  return createOfficialWithRoles(
+    db,
+    {
+      meetingId,
+      personName: null,
+      roles: ["live_screen"],
+    },
+    { actor, audit: true },
+  );
+}
+
+export function isLiveScreenOfficial(
+  db: SqliteDatabase,
+  officialId: string,
+): boolean {
+  const roles = loadOfficialRoles(db, officialId);
+  return roles.length === 1 && roles[0] === "live_screen";
+}
+
+export type PatchOfficialInput = {
+  personName?: string | null;
+  roles?: readonly OfficialRole[];
+};
+
+export type PatchOfficialResult = {
+  official: OfficialRow;
+  changed: boolean;
+};
+
+/**
+ * Update name and/or roles. No audit when unchanged (no-op).
+ */
+export function patchOfficial(
+  db: SqliteDatabase,
+  officialId: string,
+  patch: PatchOfficialInput,
+  options: { actor: AuditActor; audit?: boolean },
+): PatchOfficialResult {
+  const current = db
+    .prepare(`SELECT id, meeting_id, person_name FROM Official WHERE id = ?`)
+    .get(officialId) as { id: string; meeting_id: string; person_name: string | null } | undefined;
+  if (!current) {
+    throw new Error("Official not found");
+  }
+
+  const beforeRoles = loadOfficialRoles(db, officialId);
+  const beforeName = current.person_name;
+  let personName = beforeName;
+  let roles = beforeRoles;
+
+  if (patch.personName !== undefined) {
+    personName = patch.personName;
+  }
+  if (patch.roles !== undefined) {
+    roles = [...new Set(patch.roles)];
+    if (roles.length === 0) {
+      throw new Error("At least one role is required");
+    }
+  }
+
+  const rolesSorted = [...roles].sort();
+  const beforeSorted = [...beforeRoles].sort();
+  const rolesChanged =
+    rolesSorted.length !== beforeSorted.length ||
+    rolesSorted.some((role, index) => role !== beforeSorted[index]);
+  const nameChanged = personName !== beforeName;
+
+  if (!rolesChanged && !nameChanged) {
+    return {
+      official: {
+        id: current.id,
+        meetingId: current.meeting_id,
+        personName: beforeName,
+        roles: beforeRoles,
+      },
+      changed: false,
+    };
+  }
+
+  const now = utcNowIso();
+  const actor = options.actor;
+  const audit = options.audit !== false;
+
+  const run = db.transaction(() => {
+    if (nameChanged) {
+      db.prepare(`UPDATE Official SET person_name = ?, updated_at = ? WHERE id = ?`).run(
+        personName,
+        now,
+        officialId,
+      );
+    }
+    if (rolesChanged) {
+      db.prepare(`DELETE FROM OfficialAssignment WHERE official_id = ?`).run(officialId);
+      const insertAssignment = db.prepare(
+        `INSERT INTO OfficialAssignment (id, official_id, role, note, created_at, updated_at)
+         VALUES (?, ?, ?, NULL, ?, ?)`,
+      );
+      for (const role of rolesSorted) {
+        insertAssignment.run(randomUUID(), officialId, role, now, now);
+      }
+      db.prepare(`UPDATE Official SET updated_at = ? WHERE id = ?`).run(now, officialId);
+    }
+    if (audit) {
+      writeAuditEntry(db, {
+        meetingId: current.meeting_id,
+        actor,
+        action: "official.update",
+        entity: "official",
+        entityId: officialId,
+        before: { personName: beforeName, roles: beforeRoles },
+        after: { personName, roles: rolesSorted },
+      });
+    }
+  });
+  run();
+
+  return {
+    official: {
+      id: current.id,
+      meetingId: current.meeting_id,
+      personName,
+      roles: rolesSorted,
+    },
+    changed: true,
+  };
+}
+
+export function listOfficialIdsForMeeting(db: SqliteDatabase, meetingId: string): string[] {
+  const rows = db
+    .prepare(`SELECT id FROM Official WHERE meeting_id = ? ORDER BY created_at ASC`)
+    .all(meetingId) as { id: string }[];
+  return rows.map((row) => row.id);
+}

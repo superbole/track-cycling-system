@@ -1,0 +1,305 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import {
+  IDEMPOTENCY_KEY_HEADER,
+  OfficialsListResponseSchema,
+  OfficialResponseSchema,
+  RevokeTokenResponseSchema,
+} from "@tcs/shared";
+import { afterEach, describe, expect, it } from "vitest";
+import { buildApp } from "../app.js";
+import {
+  SESSION_COOKIE_NAME,
+  createMeeting,
+  createOfficialSession,
+  createOfficialWithRoles,
+  createResolveAuth,
+  createSystemAdminSession,
+  issueQrToken,
+  loadQrSigningKey,
+  patchOfficial,
+  signSessionCookieValue,
+} from "../auth/index.js";
+import { initDatabase, resolveDataPaths, type SqliteDatabase } from "../db/index.js";
+
+const PUBLIC_URL = "https://tcs.example.local";
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop();
+    if (dir) {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+async function openTestDb() {
+  const root = mkdtempSync(path.join(tmpdir(), "tcs-officials-http-"));
+  tempDirs.push(root);
+  const paths = resolveDataPaths({ TCS_DATA_DIR: root, TCS_MODE: "local" });
+  const { db } = await initDatabase({
+    paths,
+    env: { TCS_DATA_DIR: root, TCS_MODE: "local", TCS_SESSION_SECRET: "officials-test-secret" },
+  });
+  return { db, sessionSecret: "officials-test-secret", paths };
+}
+
+function cookieHeader(sessionId: string, secret: string): string {
+  return `${SESSION_COOKIE_NAME}=${signSessionCookieValue(sessionId, secret)}`;
+}
+
+async function seedMeeting(db: SqliteDatabase) {
+  return createMeeting(db, {
+    name: "Officials Test Meeting",
+    startDate: "2026-12-25",
+    endDate: "2026-12-26",
+    venue: "Synthetic Velodrome",
+    trackLengthM: 250,
+    level: "national",
+  });
+}
+
+async function officialSessionCookie(
+  db: SqliteDatabase,
+  paths: ReturnType<typeof resolveDataPaths>,
+  sessionSecret: string,
+  meetingId: string,
+  roles: Array<"race_secretary" | "race_director" | "judge" | "pc">,
+) {
+  const keys = loadQrSigningKey(paths);
+  const official = createOfficialWithRoles(db, {
+    meetingId,
+    personName: "Synthetic Official",
+    roles,
+  });
+  const token = await issueQrToken(db, keys.privateKey, {
+    officialId: official.id,
+    publicUrl: PUBLIC_URL,
+    actor: { role: "system_admin" },
+  });
+  const session = createOfficialSession(db, { tokenId: token.id, expiresAt: token.expiresAt });
+  return { cookie: cookieHeader(session.id, sessionSecret), official };
+}
+
+describe("officials and QR routes (SPEC.md 5.6)", () => {
+  it("lets Race Secretary list, create, generate tokens, and patch no-op", async () => {
+    const { db, sessionSecret, paths } = await openTestDb();
+    const keys = loadQrSigningKey(paths);
+    const meeting = await seedMeeting(db);
+    const { cookie: rsCookie, official: rs } = await officialSessionCookie(
+      db,
+      paths,
+      sessionSecret,
+      meeting.id,
+      ["race_secretary"],
+    );
+
+    const app = await buildApp({
+      db,
+      resolveAuth: createResolveAuth({ getDb: () => db, sessionSecret }),
+      sessionSecret,
+      qrPublicKey: keys.publicKey,
+      qrPrivateKey: keys.privateKey,
+      cookieSecure: false,
+      publicUrl: PUBLIC_URL,
+    });
+
+    try {
+      const list = await app.inject({
+        method: "GET",
+        url: `/api/v1/meetings/${meeting.id}/officials`,
+        headers: { cookie: rsCookie },
+      });
+      if (list.statusCode !== 200) {
+        throw new Error(`list: ${list.statusCode} ${JSON.stringify(list.json())}`);
+      }
+      const listed = OfficialsListResponseSchema.parse(list.json());
+      expect(listed.officials.some((o) => o.isLiveScreen)).toBe(true);
+
+      const created = await app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meeting.id}/officials`,
+        headers: { cookie: rsCookie, [IDEMPOTENCY_KEY_HEADER]: "add-judge-1" },
+        payload: { personName: "Synthetic Judge", roles: ["judge"] },
+      });
+      expect(created.statusCode).toBe(201);
+      const judge = OfficialResponseSchema.parse(created.json());
+
+      const generated = await app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meeting.id}/tokens/generate`,
+        headers: { cookie: rsCookie, [IDEMPOTENCY_KEY_HEADER]: "gen-judge-1" },
+        payload: { officialId: judge.id },
+      });
+      if (generated.statusCode !== 201) {
+        throw new Error(`generate: ${generated.statusCode} ${JSON.stringify(generated.json())}`);
+      }
+
+      const noop = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/meetings/${meeting.id}/officials/${rs.id}`,
+        headers: { cookie: rsCookie, [IDEMPOTENCY_KEY_HEADER]: "noop-rs" },
+        payload: { personName: "Synthetic Official", roles: ["race_secretary"] },
+      });
+      expect(noop.statusCode).toBe(200);
+
+      const judgeDenied = await app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meeting.id}/officials`,
+        headers: {
+          cookie: (
+            await officialSessionCookie(db, paths, sessionSecret, meeting.id, ["judge"])
+          ).cookie,
+          [IDEMPOTENCY_KEY_HEADER]: "judge-denied",
+        },
+        payload: { personName: "Blocked", roles: ["judge"] },
+      });
+      expect(judgeDenied.statusCode).toBe(403);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("allows Race Secretary to revoke and re-issue tokens", async () => {
+    const { db, sessionSecret, paths } = await openTestDb();
+    const keys = loadQrSigningKey(paths);
+    const meeting = await seedMeeting(db);
+    const official = createOfficialWithRoles(db, {
+      meetingId: meeting.id,
+      personName: "Token Holder",
+      roles: ["judge"],
+    });
+    const token = await issueQrToken(db, keys.privateKey, {
+      officialId: official.id,
+      publicUrl: PUBLIC_URL,
+      actor: { role: "system_admin" },
+    });
+    const { cookie: rsCookie } = await officialSessionCookie(
+      db,
+      paths,
+      sessionSecret,
+      meeting.id,
+      ["race_secretary"],
+    );
+
+    const app = await buildApp({
+      db,
+      resolveAuth: createResolveAuth({ getDb: () => db, sessionSecret }),
+      sessionSecret,
+      qrPublicKey: keys.publicKey,
+      qrPrivateKey: keys.privateKey,
+      cookieSecure: false,
+      publicUrl: PUBLIC_URL,
+    });
+
+    try {
+      const revoked = await app.inject({
+        method: "POST",
+        url: `/api/v1/tokens/${token.id}/revoke`,
+        headers: { cookie: rsCookie, [IDEMPOTENCY_KEY_HEADER]: "revoke-1" },
+        payload: { reissue: true, reason: "Leaked QR" },
+      });
+      expect(revoked.statusCode).toBe(200);
+      const body = RevokeTokenResponseSchema.parse(revoked.json());
+      expect(body.reissued?.qrSvg).toContain("<svg");
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("still allows System Admin through manage_officials_and_qr", async () => {
+    const { db, sessionSecret, paths } = await openTestDb();
+    const keys = loadQrSigningKey(paths);
+    const meeting = await seedMeeting(db);
+    const adminSession = createSystemAdminSession(db, {});
+    const cookie = cookieHeader(adminSession.id, sessionSecret);
+
+    const app = await buildApp({
+      db,
+      resolveAuth: createResolveAuth({ getDb: () => db, sessionSecret }),
+      sessionSecret,
+      qrPublicKey: keys.publicKey,
+      qrPrivateKey: keys.privateKey,
+      cookieSecure: false,
+      adminPassword: "test-admin-password",
+      publicUrl: PUBLIC_URL,
+    });
+
+    try {
+      const created = await app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meeting.id}/officials`,
+        headers: { cookie, [IDEMPOTENCY_KEY_HEADER]: "admin-official" },
+        payload: { personName: "Admin Added", roles: ["race_director"] },
+      });
+      expect(created.statusCode).toBe(201);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("PATCH official over HTTP accepts unchanged body (no-op)", async () => {
+    const { db, sessionSecret, paths } = await openTestDb();
+    const keys = loadQrSigningKey(paths);
+    const meeting = await seedMeeting(db);
+    const { cookie: rsCookie, official: rs } = await officialSessionCookie(
+      db,
+      paths,
+      sessionSecret,
+      meeting.id,
+      ["race_secretary"],
+    );
+    const app = await buildApp({
+      db,
+      resolveAuth: createResolveAuth({ getDb: () => db, sessionSecret }),
+      sessionSecret,
+      qrPublicKey: keys.publicKey,
+      qrPrivateKey: keys.privateKey,
+      cookieSecure: false,
+      publicUrl: PUBLIC_URL,
+    });
+    try {
+      const res = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/meetings/${meeting.id}/officials/${rs.id}`,
+        headers: { cookie: rsCookie, [IDEMPOTENCY_KEY_HEADER]: "noop-http-only" },
+        payload: { personName: "Synthetic Official", roles: ["race_secretary"] },
+      });
+      expect(res.statusCode, JSON.stringify(res.json())).toBe(200);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("patchOfficial no-ops unchanged values without audit rows", async () => {
+    const { db } = await openTestDb();
+    try {
+      const meeting = await seedMeeting(db);
+      const official = createOfficialWithRoles(db, {
+        meetingId: meeting.id,
+        personName: "Same Name",
+        roles: ["race_secretary"],
+      });
+      const before = db
+        .prepare(`SELECT COUNT(*) AS c FROM AuditLog WHERE entity_id = ?`)
+        .get(official.id) as { c: number };
+
+      patchOfficial(db, official.id, { personName: "Same Name", roles: ["race_secretary"] }, {
+        actor: { role: "race_secretary" },
+      });
+
+      const after = db
+        .prepare(`SELECT COUNT(*) AS c FROM AuditLog WHERE entity_id = ?`)
+        .get(official.id) as { c: number };
+      expect(after.c).toBe(before.c);
+    } finally {
+      db.close();
+    }
+  });
+});

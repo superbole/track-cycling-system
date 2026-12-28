@@ -334,6 +334,43 @@ export function getQrToken(db: SqliteDatabase, tokenId: string): TokenRow | unde
   return readTokenRow(db, tokenId);
 }
 
+/**
+ * Re-sign an active token for display/print (same jti; SPEC.md 5.2 display claims).
+ * Returns null when the token is missing or revoked.
+ */
+export async function materializeActiveQrToken(
+  db: SqliteDatabase,
+  privateKey: KeyObject,
+  tokenId: string,
+  publicUrl: string,
+): Promise<QrTokenRecord | null> {
+  const row = readTokenRow(db, tokenId);
+  if (!row || row.revoked_at) {
+    return null;
+  }
+  const prepared = await prepareQrIssue(db, privateKey, {
+    officialId: row.official_id,
+    publicUrl,
+    actor: { role: "system_admin" },
+    tokenId: row.id,
+    expiresAt: row.expires_at,
+  });
+  return {
+    id: row.id,
+    officialId: row.official_id,
+    meetingId: row.meeting_id,
+    issuedAt: row.issued_at,
+    expiresAt: row.expires_at,
+    revokedAt: null,
+    revokedBy: null,
+    replacedBy: row.replaced_by,
+    compact: prepared.compact,
+    loginUrl: prepared.loginUrl,
+    roles: prepared.roles,
+    name: prepared.name,
+  };
+}
+
 export function displayRolesFromClaims(roles: unknown): OfficialRole[] {
   if (!Array.isArray(roles)) {
     return [];
