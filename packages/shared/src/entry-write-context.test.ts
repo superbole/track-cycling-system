@@ -15,11 +15,7 @@ const elitePointsOpen = {
 describe("entry write race context", () => {
   it("ignores cancelled races", () => {
     expect(
-      raceAppliesToEntry(
-        { ...elitePointsOpen, status: "cancelled" },
-        "elite-men",
-        ["points"],
-      ),
+      raceAppliesToEntry({ ...elitePointsOpen, status: "cancelled" }, "elite-men", ["points"]),
     ).toBe(false);
   });
 

@@ -1,8 +1,4 @@
-import {
-  parseEntriesCsv,
-  type EntriesImportCommitResponse,
-  type Role,
-} from "@tcs/shared";
+import { parseEntriesCsv, type EntriesImportCommitResponse, type Role } from "@tcs/shared";
 import type { SqliteDatabase } from "../db/open.js";
 import { EntryWriteError } from "./errors.js";
 import { createEntry, listCategories, listEntriesForMeeting } from "./store.js";

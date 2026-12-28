@@ -102,7 +102,7 @@ export function assertEntryPatchAllowed(
 ): "add_scratch_before_close" | "add_scratch_after_close" {
   const races = loadMeetingWriteRaces(db, meetingId);
   const nextCategoryId = patch.categoryId ?? current.categoryId;
-  const nextEvents = patch.events ?? JSON.parse(current.events) as EntryDiscipline[];
+  const nextEvents = patch.events ?? (JSON.parse(current.events) as EntryDiscipline[]);
   const context: EntryWriteSnapshot = { categoryId: nextCategoryId, events: nextEvents };
 
   const addScratchAction = assertAddScratchPermission(roles, races, context);

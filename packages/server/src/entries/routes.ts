@@ -551,13 +551,7 @@ export async function registerEntryRoutes(
       }
 
       try {
-        const addScratchAction = assertEntryPatchAllowed(
-          db,
-          roles,
-          meeting.id,
-          entryRow,
-          fields,
-        );
+        const addScratchAction = assertEntryPatchAllowed(db, roles, meeting.id, entryRow, fields);
         const outcome = executeVersionedWrite({
           db,
           sessionId: auth.sessionId,
