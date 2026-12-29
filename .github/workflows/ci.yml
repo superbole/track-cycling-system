@@ -14,8 +14,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -221,3 +221,35 @@ jobs:
           advanced-security: "false"
           annotations: "true"
           token: ${{ github.token }}
+
+  notify-scheduled-failure:
+    name: Nightly CI failure issue
+    needs:
+      - build
+      - docker-smoke
+      - docker-scan
+      - secret-scan
+      - codeql
+      - actionlint
+      - zizmor
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Open or update CI failure issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          label="ci-failure"
+          title="Nightly CI failed on main"
+          body="Scheduled CI run failed on main: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          gh label list --json name --jq '.[].name' | grep -qxF "$label" || \
+            gh label create "$label" --color d73a4a --description "Scheduled CI failure on main"
+          existing="$(gh issue list --label "$label" --state open --limit 1 --json number --jq '.[0].number // empty')"
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body "$body"
+          else
+            gh issue create --title "$title" --label "$label" --body "$body"
+          fi

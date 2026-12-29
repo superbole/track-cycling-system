@@ -353,6 +353,70 @@ body {
   box-shadow: 2px 0 4px rgb(11 61 46 / 8%);
 }
 
+.programme-col-actions {
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .programme-races .entries-table thead {
+    display: none;
+  }
+
+  .programme-races .entries-table,
+  .programme-races .entries-table tbody,
+  .programme-races .entries-table tr,
+  .programme-races .entries-table td {
+    display: block;
+    width: 100%;
+  }
+
+  .programme-races .entries-table tr {
+    margin-bottom: 0.85rem;
+    border: 1px solid rgb(11 61 46 / 14%);
+    border-radius: var(--radius);
+    overflow: hidden;
+    background: #fff;
+  }
+
+  .programme-races .entries-table td {
+    display: grid;
+    grid-template-columns: minmax(5.5rem, 38%) 1fr;
+    gap: 0.5rem;
+    align-items: start;
+    border-bottom: 1px solid rgb(11 61 46 / 10%);
+    padding: 0.55rem 0.65rem;
+  }
+
+  .programme-races .entries-table td:last-child {
+    border-bottom: none;
+  }
+
+  .programme-races .entries-table td::before {
+    content: attr(data-label);
+    font-size: 0.72rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+  }
+
+  .programme-races .programme-col-start-list {
+    position: static;
+    box-shadow: none;
+    background: transparent;
+  }
+
+  .programme-races .programme-status-select {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .programme-races .programme-col-actions .button {
+    width: 100%;
+    margin-bottom: 0.35rem;
+  }
+}
+
 .entries-table tbody .programme-col-start-list {
   background: #fff;
 }
@@ -478,9 +542,40 @@ body {
   list-style: none;
 }
 
+.start-list-dropzone--active {
+  background: #e8f5ee;
+  border-bottom: 2px solid #2f6f4f;
+  color: #1e4a34;
+  font-weight: 600;
+}
+
+.start-list-drop-indicator {
+  height: 0;
+  border-top: 3px solid #2f6f4f;
+  box-shadow: 0 0 0 1px rgb(47 111 79 / 25%);
+  list-style: none;
+  margin: 0;
+  position: relative;
+  z-index: 3;
+}
+
+.start-list-drop-indicator--after {
+  margin-top: -1px;
+}
+
+.start-list-row--drop-target .start-list-row__surface {
+  transition: transform 120ms ease;
+}
+
+.start-list-row--dragging {
+  z-index: 4;
+}
+
 .start-list-row--dragging .start-list-row__surface {
-  opacity: 0.55;
-  box-shadow: 0 0 0 2px #2f6f4f;
+  opacity: 1;
+  transform: scale(1.02);
+  box-shadow: 0 6px 16px rgb(11 61 46 / 18%), 0 0 0 2px #2f6f4f;
+  background: #f7fcf9;
 }
 
 .start-list-row__surface {

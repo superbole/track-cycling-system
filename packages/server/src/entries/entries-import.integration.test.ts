@@ -10,6 +10,7 @@ import {
 } from "@tcs/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import { listAuditEntries } from "../audit/index.js";
+import { createEntry } from "./store.js";
 import { buildApp } from "../app.js";
 import {
   SESSION_COOKIE_NAME,
@@ -214,6 +215,85 @@ describe("entries CSV import", () => {
         headers: { cookie },
       });
       expect(EntriesListResponseSchema.parse(listed.json()).entries).toHaveLength(13);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("reports CSA and rider meeting conflicts on dry run", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = createMeeting(db, {
+        name: "CSV Conflict Meeting",
+        startDate: "2026-12-25",
+        endDate: "2026-12-26",
+        venue: "Synthetic Velodrome",
+        trackLengthM: 250,
+        level: "national",
+      });
+      const cookie = await raceSecretaryCookie(db, paths, sessionSecret, meeting.id);
+      const header =
+        "race_number,first_name,last_name,gender,category,province_or_club,csa_id,events\n";
+
+      createEntry(db, meeting, {
+        raceNumber: "50",
+        firstName: "Existing",
+        lastName: "Rider",
+        gender: "M",
+        categoryId: "elite-men",
+        provinceOrClub: "Club",
+        csaId: "CSA-DRY-CONFLICT-1",
+        events: ["points"],
+      });
+
+      const duplicateCsa =
+        header +
+        "99,Existing,Rider,M,Elite Men,Club,CSA-DRY-CONFLICT-1,points\n100,Other,Person,M,Elite Men,Club,CSA-DRY-CONFLICT-1,points\n";
+      const dupPreview = EntriesImportDryRunResponseSchema.parse(
+        (
+          await app.inject({
+            method: "POST",
+            url: `/api/v1/meetings/${meeting.id}/entries/import?dry_run=true`,
+            headers: { cookie },
+            payload: { csv: duplicateCsa },
+          })
+        ).json(),
+      );
+      expect(dupPreview.valid).toBe(false);
+      expect(
+        dupPreview.errors.some(
+          (error) =>
+            error.column === "csa_id" && error.message === "Duplicate CSA ID in this file",
+        ),
+      ).toBe(true);
+      expect(
+        dupPreview.errors.some(
+          (error) =>
+            error.column === "csa_id" &&
+            error.message === "Rider is already entered in this meeting",
+        ),
+      ).toBe(true);
+
+      const identityConflict =
+        header + "51,Wrong,Identity,M,Elite Men,Club,CSA-DRY-CONFLICT-1,points\n";
+      const identityPreview = EntriesImportDryRunResponseSchema.parse(
+        (
+          await app.inject({
+            method: "POST",
+            url: `/api/v1/meetings/${meeting.id}/entries/import?dry_run=true`,
+            headers: { cookie },
+            payload: { csv: identityConflict },
+          })
+        ).json(),
+      );
+      expect(identityPreview.valid).toBe(false);
+      expect(identityPreview.errors).toContainEqual({
+        row: 2,
+        column: "csa_id",
+        message: "CSA ID is already stored for a different rider identity",
+      });
     } finally {
       await app.close();
       db.close();
