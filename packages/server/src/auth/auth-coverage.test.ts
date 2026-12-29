@@ -359,8 +359,8 @@ describe("auth coverage edges", () => {
         level: "national",
       });
 
-      const live = ensureLiveScreenOfficial(db, meeting.id, actor);
-      const liveAgain = ensureLiveScreenOfficial(db, meeting.id, actor);
+      const live = ensureLiveScreenOfficial(db, meeting.id, { actor });
+      const liveAgain = ensureLiveScreenOfficial(db, meeting.id, { actor });
       expect(liveAgain.id).toBe(live.id);
       expect(isLiveScreenOfficial(db, live.id)).toBe(true);
 
@@ -391,6 +391,10 @@ describe("auth coverage edges", () => {
 
       const changed = patchOfficial(db, official.id, { roles: ["judge_referee"] }, { actor });
       expect(changed.changed).toBe(true);
+
+      expect(() => patchOfficial(db, live.id, { roles: ["judge"] }, { actor })).toThrow(
+        /Live screen official cannot be modified/,
+      );
 
       expect(() => patchOfficial(db, official.id, { roles: [] }, { actor })).toThrow(/role/);
       expect(() =>

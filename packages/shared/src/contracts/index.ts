@@ -124,6 +124,8 @@ export {
 
 export {
   CreateEntryInputSchema,
+  EntryRiderGenderSchema,
+  type EntryRiderGender,
   CsaIdSchema,
   DisciplineSchema,
   EntriesListResponseSchema,

@@ -2,6 +2,10 @@ import { z } from "zod";
 import { CategoryGenderSchema, CategoryIdSchema } from "./categories.js";
 import { UuidSchema } from "./common.js";
 
+/** Rider gender on entry create/update (V1: M or W only; SPEC.md 3.2). */
+export const EntryRiderGenderSchema = z.enum(["M", "W"]);
+export type EntryRiderGender = z.infer<typeof EntryRiderGenderSchema>;
+
 export const DISCIPLINES = ["points", "scratch", "1500m"] as const;
 export const DisciplineSchema = z.enum(DISCIPLINES);
 export type EntryDiscipline = z.infer<typeof DisciplineSchema>;
@@ -54,7 +58,7 @@ export const CreateEntryInputSchema = z.object({
   raceNumber: RaceNumberSchema,
   firstName: RiderNameSchema,
   lastName: RiderNameSchema,
-  gender: CategoryGenderSchema,
+  gender: EntryRiderGenderSchema,
   categoryId: CategoryIdSchema,
   provinceOrClub: ProvinceOrClubSchema.optional(),
   csaId: CsaIdSchema.nullable().optional(),
@@ -72,7 +76,7 @@ export const UpdateEntryInputSchema = z
     events: EventsSchema.optional(),
     firstName: RiderNameSchema.optional(),
     lastName: RiderNameSchema.optional(),
-    gender: CategoryGenderSchema.optional(),
+    gender: EntryRiderGenderSchema.optional(),
     csaId: CsaIdSchema.nullable().optional(),
     version: z.number().int().nonnegative().optional(),
     /** Rider row version the client last saw when editing embedded rider fields. */
@@ -98,7 +102,7 @@ export const UpdateRiderInputSchema = z
   .object({
     firstName: RiderNameSchema.optional(),
     lastName: RiderNameSchema.optional(),
-    gender: CategoryGenderSchema.optional(),
+    gender: EntryRiderGenderSchema.optional(),
     csaId: CsaIdSchema.nullable().optional(),
     version: z.number().int().nonnegative().optional(),
   })

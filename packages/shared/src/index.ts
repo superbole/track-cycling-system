@@ -15,6 +15,8 @@ export {
   CategoryIdSchema,
   CategoryResponseSchema,
   CreateEntryInputSchema,
+  EntryRiderGenderSchema,
+  type EntryRiderGender,
   CreateRaceInputSchema,
   CreateMeetingInputSchema,
   CreateMeetingOfficialBodySchema,

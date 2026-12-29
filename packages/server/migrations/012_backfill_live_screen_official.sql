@@ -1,0 +1,3 @@
+-- Version marker for #210 (live-screen official created with each meeting).
+-- Existing meetings are backfilled in application code on every database open via
+-- backfillLiveScreenOfficials() in packages/server/src/db/init.ts (idempotent; no SQL DML here).

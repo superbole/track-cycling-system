@@ -16,6 +16,7 @@ export {
   applyMeetingUpdate,
   createMeeting,
   createOfficialWithRoles,
+  backfillLiveScreenOfficials,
   ensureLiveScreenOfficial,
   getMeetingById,
   isMeetingRailsOnlyPatch,

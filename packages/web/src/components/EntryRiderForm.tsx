@@ -1,10 +1,10 @@
 import {
   isNationalIdLike,
-  type CategoryGender,
   type CategoryResponse,
   type CreateEntryInput,
   type EntryDiscipline,
   type EntryOfficialResponse,
+  type EntryRiderGender,
   type RaceResponse,
   type Role,
 } from "@tcs/shared";
@@ -22,7 +22,7 @@ export type EntryFormValues = {
   raceNumber: string;
   firstName: string;
   lastName: string;
-  gender: CategoryGender;
+  gender: EntryRiderGender;
   categoryId: string;
   provinceOrClub: string;
   csaId: string;
@@ -57,7 +57,7 @@ function valuesFromEntry(entry?: EntryOfficialResponse): EntryFormValues {
     raceNumber: entry?.raceNumber ?? "",
     firstName: entry?.firstName ?? "",
     lastName: entry?.lastName ?? "",
-    gender: entry?.gender ?? "M",
+    gender: entry?.gender === "W" ? "W" : "M",
     categoryId: entry?.categoryId ?? "elite-men",
     provinceOrClub: entry?.provinceOrClub ?? "",
     csaId: entry && "csaId" in entry ? (entry.csaId ?? "") : "",
@@ -243,23 +243,25 @@ export function EntryRiderForm({
       </label>
       <select
         id="entry-gender"
-        className="form__input"
         value={values.gender}
         onChange={(event) => {
-          const gender = event.target.value as CategoryGender;
+          const gender = event.target.value as EntryRiderGender;
           if (canEditCategory) {
-            const nextCategory =
-              categories.find((category) => category.gender === gender)?.id ?? values.categoryId;
+            const options = categories.filter((category) => category.gender === gender);
+            const stillValid = options.some((category) => category.id === values.categoryId);
+            const nextCategory = stillValid
+              ? values.categoryId
+              : (options[0]?.id ?? values.categoryId);
             setValues({ ...values, gender, categoryId: nextCategory });
             return;
           }
           setValues({ ...values, gender });
         }}
         disabled={pending || !canEditCategory}
+        className={!canEditCategory ? "form__input form__input--locked" : "form__input"}
       >
         <option value="M">Men</option>
         <option value="W">Women</option>
-        <option value="X">Open / mixed</option>
       </select>
 
       <label className="form__label" htmlFor="entry-category">
@@ -267,7 +269,7 @@ export function EntryRiderForm({
       </label>
       <select
         id="entry-category"
-        className="form__input"
+        className={!canEditCategory ? "form__input form__input--locked" : "form__input"}
         required
         disabled={pending || !canEditCategory}
         value={values.categoryId}
@@ -279,6 +281,11 @@ export function EntryRiderForm({
           </option>
         ))}
       </select>
+      {filteredCategories.length === 0 ? (
+        <p className="form__hint status__body--error" data-testid="entry-category-empty">
+          No categories match this gender for this meeting.
+        </p>
+      ) : null}
       {!canEditCategory ? (
         <p className="form__hint" data-testid="entry-category-locked">
           {categoryLocked
@@ -316,7 +323,10 @@ export function EntryRiderForm({
         </>
       ) : null}
 
-      <fieldset className="form__fieldset" disabled={pending || !canEditProgramme}>
+      <fieldset
+        className={!canEditProgramme ? "form__fieldset form__fieldset--locked" : "form__fieldset"}
+        disabled={pending || !canEditProgramme}
+      >
         <legend className="form__label">Events</legend>
         {!canEditProgramme ? (
           <p className="form__hint" data-testid="entry-events-locked">

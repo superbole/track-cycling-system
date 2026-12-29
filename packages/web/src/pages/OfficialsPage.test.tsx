@@ -1,0 +1,120 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { OfficialListItem } from "@tcs/shared";
+import { OfficialsPage } from "./OfficialsPage";
+
+const meetingId = "00000000-0000-4000-8000-000000000001";
+
+const judge: OfficialListItem = {
+  id: "00000000-0000-4000-8000-000000000010",
+  meetingId,
+  personName: "Synthetic Judge",
+  roles: ["judge"],
+  isLiveScreen: false,
+  token: {
+    tokenId: "00000000-0000-4000-8000-000000000020",
+    issuedAt: "2026-01-01T00:00:00.000Z",
+    expiresAt: "2026-12-01T00:00:00.000Z",
+    revokedAt: null,
+    activeSessionCount: 1,
+    lastSeenAt: null,
+  },
+};
+
+vi.mock("../api", () => ({
+  fetchAuthMe: vi.fn(),
+  fetchMeeting: vi.fn(),
+  fetchOfficials: vi.fn(),
+  fetchPrintableQrSheet: vi.fn(),
+  createOfficial: vi.fn(),
+  generateOfficialToken: vi.fn(),
+  revokeOfficialToken: vi.fn(),
+  updateOfficial: vi.fn(),
+  isApiError: (error: unknown) => typeof error === "object" && error !== null && "message" in error,
+}));
+
+import * as api from "../api";
+
+describe("OfficialsPage confirmations", () => {
+  beforeEach(() => {
+    vi.mocked(api.fetchAuthMe).mockResolvedValue({
+      kind: "official",
+      sessionId: "sess-1",
+      meetingId,
+      officialId: judge.id,
+      tokenId: judge.token!.tokenId,
+      name: judge.personName,
+      roles: ["race_secretary"],
+      tokenRoles: ["race_secretary"],
+    });
+    vi.mocked(api.fetchMeeting).mockResolvedValue({
+      id: meetingId,
+      name: "Synthetic Meeting",
+      startDate: "2026-06-01",
+      endDate: "2026-06-02",
+      venue: "Track",
+      trackLengthM: 250,
+      level: "national",
+      province: null,
+      publishedAt: null,
+      closedAt: null,
+      startListUseRailSides: false,
+      version: 0,
+    });
+    vi.mocked(api.fetchOfficials).mockResolvedValue({ officials: [judge] });
+    vi.mocked(api.revokeOfficialToken).mockResolvedValue({
+      tokenId: judge.token!.tokenId,
+      revokedAt: "2026-01-01T00:00:00.000Z",
+      reissued: null,
+    });
+  });
+
+  it("asks for confirmation before revoke and cancels without calling the API", async () => {
+    render(<OfficialsPage meetingId={meetingId} />);
+    await screen.findByTestId("officials-list");
+
+    fireEvent.click(screen.getByTestId(`official-revoke-${judge.id}`));
+    expect(screen.getByTestId("officials-confirm")).toBeInTheDocument();
+    expect(screen.getByTestId("officials-confirm-own-session")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("officials-confirm-cancel"));
+    expect(screen.queryByTestId("officials-confirm")).not.toBeInTheDocument();
+    expect(api.revokeOfficialToken).not.toHaveBeenCalled();
+  });
+
+  it("revokes after confirmation", async () => {
+    render(<OfficialsPage meetingId={meetingId} />);
+    await screen.findByTestId("officials-list");
+
+    fireEvent.click(screen.getByTestId(`official-revoke-${judge.id}`));
+    fireEvent.click(screen.getByTestId("officials-confirm-accept"));
+
+    await waitFor(() => expect(api.revokeOfficialToken).toHaveBeenCalledTimes(1));
+  });
+
+  it("asks for confirmation before re-issue", async () => {
+    vi.mocked(api.revokeOfficialToken).mockResolvedValue({
+      tokenId: judge.token!.tokenId,
+      revokedAt: "2026-01-01T00:00:00.000Z",
+      reissued: {
+        id: "00000000-0000-4000-8000-000000000021",
+        officialId: judge.id,
+        meetingId,
+        loginUrl: "https://example.test/login#t=x",
+        qrSvg: "<svg></svg>",
+        issuedAt: "2026-01-01T00:00:00.000Z",
+        expiresAt: "2026-12-01T00:00:00.000Z",
+        roles: ["judge"],
+        name: judge.personName,
+      },
+    });
+
+    render(<OfficialsPage meetingId={meetingId} />);
+    await screen.findByTestId("officials-list");
+
+    fireEvent.click(screen.getByTestId(`official-reissue-${judge.id}`));
+    expect(screen.getByText(/Re-issue the QR for Synthetic Judge/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("officials-confirm-cancel"));
+    expect(api.revokeOfficialToken).not.toHaveBeenCalled();
+  });
+});

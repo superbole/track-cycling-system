@@ -221,7 +221,7 @@ U23-within-Elite is a South African national-level-only sub-classification (not 
 | id | TEXT UUID | Internal key |
 | first_name | TEXT | |
 | last_name | TEXT | |
-| gender | TEXT | `M` \| `W` \| `X` |
+| gender | TEXT | `M` \| `W` \| `X` (column keeps `X` for compatibility; **V1 entry forms, CSV import, and POST/PATCH entry APIs accept `M` or `W` only** — Open/mixed rider gender is deferred) |
 | csa_id | TEXT nullable, unique when present | Cross-event key; never shown publicly |
 | — | — | **No national ID field exists.** |
 
@@ -719,9 +719,12 @@ Pending TD notes:
 | POST | `/api/v1/meetings/{id}/records/import` | §5.6 | Import national (or provincial) records |
 | GET/PUT | `/api/v1/meetings/{id}/records/mapping` | §5.6 | Map event categories to record categories |
 | POST | `/api/v1/meetings/{id}/records/lock` | §5.6 | PC locks records |
-| GET/POST/PATCH | `/api/v1/meetings/{id}/officials` | §5.6 | Officials list and role assignments |
-| POST | `/api/v1/meetings/{id}/tokens/generate` | §5.6 | Generate QR tokens (printable sheet) |
-| POST | `/api/v1/tokens/{id}/revoke` | §5.6 | Revoke and optionally re-issue |
+| GET/POST/PATCH | `/api/v1/meetings/{id}/officials` | `manage_officials_and_qr` | Officials list and role assignments (anonymous live-screen row created with the meeting) |
+| GET | `/api/v1/meetings/{id}/officials/printable-qr-sheet` | `manage_officials_and_qr` | Printable QR sheet for officials with active tokens; each read that exposes live login links is audited |
+| POST | `/api/v1/meetings/{id}/tokens/generate` | `manage_officials_and_qr` | Generate QR tokens |
+| POST | `/api/v1/tokens/{id}/revoke` | `invalidate_qr_token` | Revoke and optionally re-issue |
+
+**Officials writes:** `PATCH .../officials/{id}` on the anonymous live-screen official (name or roles) returns **409** with code `live_screen_immutable`. `GET .../officials/printable-qr-sheet` writes an `official.qr_sheet_view` audit row only when at least one active login link is returned on the sheet.
 
 Entry and rider GET responses include **CSA ID only for official roles** (not Live Screen). Live SSE and live-screen payloads **never** include CSA ID (sections 6.3 and 6.5 D).
 
@@ -822,7 +825,7 @@ race_number,first_name,last_name,gender,category,province_or_club,csa_id,events
 | race_number | Yes | 1–4 digits (proposed); unique within the meeting |
 | first_name | Yes | Non-empty, trimmed |
 | last_name | Yes | Non-empty, trimmed |
-| gender | Yes | `M`, `W` (also accept `Men`/`Women`, proposed) |
+| gender | Yes | `M`, `W` (also accept `Men`/`Women`, proposed). `X` and Open/mixed aliases are **rejected** with a row error (deferred for V1) |
 | category | Yes | Must match a known category (case-insensitive, with aliases such as "Under 17 Boys" → U17 Boys) |
 | province_or_club | No (proposed) | Free text |
 | csa_id | No | Optional; never shown publicly |

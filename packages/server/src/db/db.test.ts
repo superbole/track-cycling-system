@@ -212,6 +212,7 @@ describe("migrations", () => {
         "009_v02_start_list.sql",
         "010_meeting_start_list_sides.sql",
         "011_meeting_records_mapping_version.sql",
+        "012_backfill_live_screen_official.sql",
       ]);
       expect(migrateResult.backedUp).toBe(false);
 
@@ -299,6 +300,71 @@ describe("migrations", () => {
       expect(readdirSync(secondary).length).toBeGreaterThanOrEqual(1);
     } finally {
       db.close();
+    }
+  });
+
+  it("backfills live-screen officials on init without duplicate audit rows", async () => {
+    const root = makeTempDir();
+    const paths = makePaths(root);
+    const first = await initDatabase({ paths });
+    const meetingId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    const start = new Date();
+    start.setUTCDate(start.getUTCDate() + 60);
+    const end = new Date(start);
+    end.setUTCDate(end.getUTCDate() + 1);
+    const startDate = start.toISOString().slice(0, 10);
+    const endDate = end.toISOString().slice(0, 10);
+    const now = "2026-01-01T00:00:00.000Z";
+    first.db
+      .prepare(
+        `INSERT INTO Meeting (
+          id, name, start_date, end_date, venue, track_length_m, level, province,
+          published_at, closed_at, start_list_use_rail_sides, version, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, 0, 0, ?, ?)`,
+      )
+      .run(
+        meetingId,
+        "Legacy Meeting Without Live Screen",
+        startDate,
+        endDate,
+        "Synthetic Velodrome",
+        250,
+        "national",
+        now,
+        now,
+      );
+    first.db.close();
+
+    const reopened = await initDatabase({ paths });
+    try {
+      const live = reopened.db
+        .prepare(
+          `SELECT o.id AS id FROM Official o
+           JOIN OfficialAssignment a ON a.official_id = o.id AND a.role = 'live_screen'
+           WHERE o.meeting_id = ? AND o.person_name IS NULL`,
+        )
+        .get(meetingId) as { id: string } | undefined;
+      expect(live?.id).toBeDefined();
+      const auditCount = reopened.db
+        .prepare(
+          `SELECT COUNT(*) AS c FROM AuditLog WHERE meeting_id = ? AND action = 'official.create'`,
+        )
+        .get(meetingId) as { c: number };
+      expect(auditCount.c).toBe(1);
+    } finally {
+      reopened.db.close();
+    }
+
+    const again = await initDatabase({ paths });
+    try {
+      const auditCount = again.db
+        .prepare(
+          `SELECT COUNT(*) AS c FROM AuditLog WHERE meeting_id = ? AND action = 'official.create'`,
+        )
+        .get(meetingId) as { c: number };
+      expect(auditCount.c).toBe(1);
+    } finally {
+      again.db.close();
     }
   });
 

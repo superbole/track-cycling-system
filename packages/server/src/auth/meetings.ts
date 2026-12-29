@@ -301,6 +301,11 @@ export function createMeeting(
         },
       });
     }
+
+    ensureLiveScreenOfficial(db, id, {
+      actor: options.actor ?? { role: "system_admin" },
+      audit: options.audit !== false,
+    });
   });
   run();
 
@@ -501,12 +506,19 @@ export function setOfficialRolesIfChanged(
   return setOfficialRoles(db, officialId, uniqueRoles, options);
 }
 
+export type EnsureLiveScreenOfficialOptions = {
+  actor?: AuditActor;
+  audit?: boolean;
+};
+
 /** Ensure one anonymous live-screen official exists for the meeting (SPEC.md 5.1). */
 export function ensureLiveScreenOfficial(
   db: SqliteDatabase,
   meetingId: string,
-  actor: AuditActor = { role: "system_admin" },
+  options: EnsureLiveScreenOfficialOptions = {},
 ): OfficialRow {
+  const actor = options.actor ?? { role: "system_admin" };
+  const audit = options.audit !== false;
   const existing = db
     .prepare(
       `SELECT o.id, o.meeting_id, o.person_name
@@ -535,7 +547,7 @@ export function ensureLiveScreenOfficial(
       personName: null,
       roles: ["live_screen"],
     },
-    { actor, audit: true },
+    { actor, audit },
   );
 }
 
@@ -553,6 +565,14 @@ export type PatchOfficialResult = {
   official: OfficialRow;
   changed: boolean;
 };
+
+export function backfillLiveScreenOfficials(db: SqliteDatabase): void {
+  const meetings = db.prepare(`SELECT id FROM Meeting`).all() as Array<{ id: string }>;
+  const actor: AuditActor = { role: "system_admin" };
+  for (const meeting of meetings) {
+    ensureLiveScreenOfficial(db, meeting.id, { actor, audit: true });
+  }
+}
 
 /**
  * Update name and/or roles. No audit when unchanged (no-op).
@@ -572,6 +592,19 @@ export function patchOfficial(
 
   const beforeRoles = loadOfficialRoles(db, officialId);
   const beforeName = current.person_name;
+  if (isLiveScreenOfficial(db, officialId)) {
+    const wouldChangeName = patch.personName !== undefined && patch.personName !== beforeName;
+    const wouldChangeRoles =
+      patch.roles !== undefined &&
+      (() => {
+        const next = [...new Set(patch.roles)].sort();
+        const before = [...beforeRoles].sort();
+        return next.length !== before.length || next.some((role, index) => role !== before[index]);
+      })();
+    if (wouldChangeName || wouldChangeRoles) {
+      throw new Error("Live screen official cannot be modified");
+    }
+  }
   let personName = beforeName;
   let roles = beforeRoles;
 

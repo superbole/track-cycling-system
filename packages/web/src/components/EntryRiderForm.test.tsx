@@ -89,6 +89,28 @@ describe("EntryRiderForm", () => {
     expect(screen.getByTestId("entry-category-locked")).toBeInTheDocument();
   });
 
+  it("offers only Men and Women gender options on create", () => {
+    render(
+      <EntryRiderForm
+        mode="create"
+        categories={[...CANONICAL_CATEGORIES]}
+        races={[]}
+        roles={["race_secretary"]}
+        showCsaIdField={false}
+        pending={false}
+        formError={null}
+        onSubmit={() => undefined}
+        onCancel={() => undefined}
+      />,
+    );
+
+    const genderOptions = Array.from(
+      screen.getByLabelText(/Gender/i).querySelectorAll("option"),
+      (option) => option.getAttribute("value"),
+    );
+    expect(genderOptions).toEqual(["M", "W"]);
+  });
+
   it("keeps category when gender changes while category is locked after racing", () => {
     render(
       <EntryRiderForm
