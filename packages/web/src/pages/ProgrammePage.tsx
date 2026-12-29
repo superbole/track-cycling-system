@@ -21,6 +21,7 @@ import {
   isRaceVersionConflict,
   patchMeeting,
   publishMeeting,
+  shortenRace,
   updateRace,
   updateRaceStatus,
 } from "../api";
@@ -29,6 +30,7 @@ import {
   canBuildProgramme,
   canChangeRaceStatus,
   canSelectRaceStatusTarget,
+  canShortenPublishedRace,
 } from "../lib/racePermissions";
 import { effectiveOfficialRoles } from "../lib/entryPermissions";
 import { canManageStartList } from "../lib/startListPermissions";
@@ -117,6 +119,10 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
   const [pending, setPending] = useState(false);
   const [cancelReason, setCancelReason] = useState("");
   const [statusRaceId, setStatusRaceId] = useState<string | null>(null);
+  const [shortenRaceId, setShortenRaceId] = useState<string | null>(null);
+  const [shortenDistanceValue, setShortenDistanceValue] = useState("");
+  const [shortenDistanceUnit, setShortenDistanceUnit] = useState<"m" | "km" | "laps">("km");
+  const [shortenReason, setShortenReason] = useState("");
   const idempotencyBindingRef = useRef<IdempotentWriteBinding | null>(null);
 
   const load = useCallback(async () => {
@@ -294,6 +300,58 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
     }
   };
 
+  const openShorten = (race: RaceResponse) => {
+    idempotencyBindingRef.current = clearIdempotentWriteBinding();
+    setShortenRaceId(race.id);
+    setShortenDistanceValue(String(race.distanceValue));
+    setShortenDistanceUnit(race.distanceUnit);
+    setShortenReason("");
+    setFormError(null);
+  };
+
+  const handleShorten = async (race: RaceResponse) => {
+    const distanceValue = Number(shortenDistanceValue);
+    if (!shortenReason.trim()) {
+      setFormError("A reason is required to shorten a race.");
+      return;
+    }
+    if (!Number.isFinite(distanceValue) || distanceValue <= 0) {
+      setFormError("New distance must be a positive number.");
+      return;
+    }
+    const binding = resolveIdempotencyKey(
+      idempotencyBindingRef.current,
+      `shorten-${race.id}-${distanceValue}-${shortenDistanceUnit}-${shortenReason.trim()}`,
+    );
+    idempotencyBindingRef.current = binding;
+    setPending(true);
+    setFormError(null);
+    try {
+      await shortenRace(
+        race.id,
+        {
+          distanceValue,
+          distanceUnit: shortenDistanceUnit,
+          reason: shortenReason.trim(),
+        },
+        binding.key,
+        race.version,
+      );
+      setShortenRaceId(null);
+      await load();
+    } catch (error) {
+      if (isRaceVersionConflict(error)) {
+        setFormError("Someone else changed this race. Reload and try again.");
+        await load();
+      } else {
+        setFormError(isApiError(error) ? error.message : "Shorten failed");
+        idempotencyBindingRef.current = clearIdempotentWriteBinding();
+      }
+    } finally {
+      setPending(false);
+    }
+  };
+
   const handlePublish = async () => {
     if (page.kind !== "ok") {
       return;
@@ -423,6 +481,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
     ["racing", "provisional", "official", "corrected"].includes(race.status),
   );
   const canStatus = canChangeRaceStatus(roles);
+  const canShorten = canShortenPublishedRace(roles) && Boolean(page.meeting.publishedAt);
 
   const isRaceSetupLocked = (race: RaceResponse): boolean =>
     race.status === "cancelled" || race.status === "official" || race.status === "corrected";
@@ -588,6 +647,18 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                           Edit
                         </button>
                       ) : null}
+                      {canShorten &&
+                      !isRaceSetupLocked(race) &&
+                      (race.status === "scheduled" || race.status === "start_list") ? (
+                        <button
+                          type="button"
+                          className="button button--ghost"
+                          data-testid={`shorten-race-${race.eventNo}`}
+                          onClick={() => openShorten(race)}
+                        >
+                          Shorten
+                        </button>
+                      ) : null}
                     </td>
                   </tr>
                 ))}
@@ -722,6 +793,71 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
               onClick={() => setEditor({ kind: "closed" })}
             >
               Cancel
+            </button>
+          </div>
+        </section>
+      ) : null}
+
+      {shortenRaceId && page.kind === "ok" ? (
+        <section className="form-panel" data-testid="shorten-race-panel">
+          <h2 className="status__heading">Shorten published race (PC)</h2>
+          <p className="status__body status__body--compact">
+            Before the race starts only. The reason is written to the audit log.
+          </p>
+          <label className="field">
+            <span>New distance</span>
+            <span className="field-row">
+              <input
+                className="input"
+                inputMode="decimal"
+                value={shortenDistanceValue}
+                onChange={(event) => setShortenDistanceValue(event.target.value)}
+              />
+              <select
+                className="input"
+                value={shortenDistanceUnit}
+                onChange={(event) =>
+                  setShortenDistanceUnit(event.target.value as "m" | "km" | "laps")
+                }
+              >
+                <option value="km">km</option>
+                <option value="m">m</option>
+                <option value="laps">laps</option>
+              </select>
+            </span>
+          </label>
+          <label className="field">
+            <span>Reason (required)</span>
+            <textarea
+              className="input"
+              rows={3}
+              value={shortenReason}
+              onChange={(event) => setShortenReason(event.target.value)}
+            />
+          </label>
+          <div className="entries-toolbar">
+            <button
+              type="button"
+              className="button"
+              disabled={pending}
+              onClick={() => {
+                const race = page.races.find((item) => item.id === shortenRaceId);
+                if (race) {
+                  void handleShorten(race);
+                }
+              }}
+            >
+              Apply shorter distance
+            </button>
+            <button
+              type="button"
+              className="button button--ghost"
+              onClick={() => {
+                setShortenRaceId(null);
+                setShortenReason("");
+              }}
+            >
+              Back
             </button>
           </div>
         </section>

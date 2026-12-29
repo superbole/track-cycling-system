@@ -306,7 +306,7 @@ export const PERMISSION_MATRIX: Record<PermissionAction, MatrixRow> = {
     race_secretary: N,
     judge: N,
     judge_referee: N,
-    pc: N,
+    pc: Y,
     race_director: N,
     live_screen: N,
     system_admin: N,

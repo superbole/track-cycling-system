@@ -3,10 +3,12 @@ import {
   type CreateRaceInput,
   type RaceResponse,
   type RaceStatus,
+  type ShortenRaceInput,
   type UpdateRaceInput,
   type UpdateRaceStatusInput,
   isRacingRollbackToSchedule,
   resolveDistanceFields,
+  validateRiddenDistanceM,
 } from "@tcs/shared";
 import type { SqliteDatabase } from "../db/open.js";
 import { utcNowIso } from "../db/time.js";
@@ -142,6 +144,17 @@ function distanceFieldsChanged(
   );
 }
 
+function assertRiddenDistanceInBounds(
+  riddenDistanceM: number,
+  laps: number,
+  trackLengthM: number,
+): void {
+  const message = validateRiddenDistanceM(riddenDistanceM, laps, trackLengthM);
+  if (message) {
+    throw new RaceWriteError("ridden_distance_out_of_bounds", 400, message);
+  }
+}
+
 function assertDistancesEditable(
   meeting: MeetingRow,
   row: RaceRow,
@@ -209,6 +222,7 @@ export function createRace(
     meeting.trackLengthM,
     input.riddenDistanceM,
   );
+  assertRiddenDistanceInBounds(distance.riddenDistanceM, distance.laps, meeting.trackLengthM);
 
   const id = randomUUID();
   const now = utcNowIso();
@@ -345,6 +359,10 @@ export function applyRaceUpdate(
         riddenDistanceM: patch.riddenDistanceM ?? current.riddenDistanceM,
       };
 
+  if (changingDistance || patch.riddenDistanceM !== undefined) {
+    assertRiddenDistanceInBounds(distance.riddenDistanceM, distance.laps, meeting.trackLengthM);
+  }
+
   const discipline = patch.discipline ?? current.discipline;
   let sprintIntervalLaps = current.sprintIntervalLaps;
   if (discipline !== "points") {
@@ -389,6 +407,87 @@ export function applyRaceUpdate(
 
   const updated = getRaceById(db, raceId);
   return updated ? toRaceResponse(updated) : null;
+}
+
+const SHORTEN_ALLOWED_STATUSES = new Set<RaceStatus>(["scheduled", "start_list"]);
+
+export function applyRaceShorten(
+  db: SqliteDatabase,
+  raceId: string,
+  expectedVersion: number,
+  input: ShortenRaceInput,
+): RaceResponse | null {
+  const current = getRaceById(db, raceId);
+  if (!current) {
+    throw new RaceWriteError("not_found", 404, "Race not found");
+  }
+  if (current.version !== expectedVersion) {
+    return null;
+  }
+
+  const meeting = getMeetingById(db, current.meetingId);
+  if (!meeting) {
+    throw new RaceWriteError("not_found", 404, "Meeting not found");
+  }
+  if (!meeting.publishedAt) {
+    throw new RaceWriteError(
+      "shorten_not_allowed",
+      409,
+      "Use programme edit to change distance before publication",
+    );
+  }
+  if (!SHORTEN_ALLOWED_STATUSES.has(current.status)) {
+    throw new RaceWriteError(
+      "shorten_race_started",
+      409,
+      "Race distance can only be shortened before the race starts",
+    );
+  }
+  assertNotRaceLocked(current);
+
+  const distance = resolveDistanceFields(
+    input.distanceValue,
+    input.distanceUnit,
+    meeting.trackLengthM,
+    input.riddenDistanceM,
+  );
+  assertRiddenDistanceInBounds(distance.riddenDistanceM, distance.laps, meeting.trackLengthM);
+
+  if (distance.riddenDistanceM >= current.riddenDistanceM) {
+    throw new RaceWriteError(
+      "shorten_not_shorter",
+      400,
+      "New distance must be shorter than the current ridden distance",
+    );
+  }
+
+  const now = utcNowIso();
+  const result = db
+    .prepare(
+      `UPDATE Race SET
+         distance_value = ?, distance_unit = ?, laps = ?, ridden_distance_m = ?,
+         version = version + 1, updated_at = ?
+       WHERE id = ? AND version = ?`,
+    )
+    .run(
+      distance.distanceValue,
+      distance.distanceUnit,
+      distance.laps,
+      distance.riddenDistanceM,
+      now,
+      raceId,
+      expectedVersion,
+    );
+
+  if (result.changes === 0) {
+    return null;
+  }
+
+  const updated = getRaceById(db, raceId);
+  if (!updated) {
+    throw new Error("Race shorten update failed");
+  }
+  return toRaceResponse(updated);
 }
 
 export function applyRaceStatusUpdate(

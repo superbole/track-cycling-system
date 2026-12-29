@@ -1,5 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { suggestCombinedDistance } from "./distance.js";
+import { suggestCombinedDistance, validateRiddenDistanceM } from "./distance.js";
+
+describe("validateRiddenDistanceM", () => {
+  it("accepts nominal and one-lap adjustments on a 250 m track", () => {
+    expect(validateRiddenDistanceM(10_000, 40, 250)).toBeNull();
+    expect(validateRiddenDistanceM(9750, 40, 250)).toBeNull();
+    expect(validateRiddenDistanceM(10_250, 40, 250)).toBeNull();
+  });
+
+  it("rejects values outside the one-lap band", () => {
+    expect(validateRiddenDistanceM(9749, 40, 250)).not.toBeNull();
+    expect(validateRiddenDistanceM(10_251, 40, 250)).not.toBeNull();
+  });
+});
 
 describe("suggestCombinedDistance", () => {
   const races = [

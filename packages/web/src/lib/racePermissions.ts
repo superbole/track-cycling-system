@@ -4,6 +4,10 @@ export function canBuildProgramme(roles: readonly Role[]): boolean {
   return canPerform(roles, "build_programme_before_publication");
 }
 
+export function canShortenPublishedRace(roles: readonly Role[]): boolean {
+  return canPerform(roles, "change_distances_after_publication");
+}
+
 export function canChangeRaceStatus(roles: readonly Role[]): boolean {
   return (
     canPerform(roles, "move_race_scheduled_start_list") ||

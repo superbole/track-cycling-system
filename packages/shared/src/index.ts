@@ -91,6 +91,7 @@ export {
   UpdateEntryInputSchema,
   UpdateRaceInputSchema,
   UpdateRaceStatusInputSchema,
+  ShortenRaceInputSchema,
   PutStartListInputSchema,
   RaceEntryParamsSchema,
   StartListRaceVersionInputSchema,
@@ -183,6 +184,7 @@ export {
   type UpdateEntryInput,
   type UpdateRaceInput,
   type UpdateRaceStatusInput,
+  type ShortenRaceInput,
   type PutStartListInput,
   type StartListEntryOfficial,
   type StartListResponse,
@@ -200,8 +202,10 @@ export {
 } from "./entries-csv/index.js";
 export {
   riddenDistanceFromLaps,
+  riddenDistanceBounds,
   resolveDistanceFields,
   suggestCombinedDistance,
+  validateRiddenDistanceM,
   type DistanceFields,
   type RaceDistanceSource,
 } from "./programme/distance.js";

@@ -159,6 +159,17 @@ export const UpdateRaceStatusInputSchema = z
 
 export type UpdateRaceStatusInput = z.infer<typeof UpdateRaceStatusInputSchema>;
 
+/** PC-only shorten of a published race before it starts (SPEC.md 3.3, 5.6). */
+export const ShortenRaceInputSchema = z.object({
+  distanceValue: z.number().positive(),
+  distanceUnit: DistanceUnitSchema,
+  riddenDistanceM: z.number().positive().optional(),
+  reason: z.string().trim().min(1).max(500),
+  version: z.number().int().nonnegative().optional(),
+});
+
+export type ShortenRaceInput = z.infer<typeof ShortenRaceInputSchema>;
+
 export const RaceVersionConflictResponseSchema = z.object({
   error: z.object({
     code: z.literal("version_conflict"),

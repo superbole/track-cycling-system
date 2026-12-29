@@ -82,6 +82,7 @@ const EXPECTED_GRANTS: Record<Role, readonly PermissionAction[]> = {
     "change_category_after_racing",
     "edit_meeting_before_publication",
     "build_programme_before_publication",
+    "change_distances_after_publication",
     "move_race_scheduled_start_list",
     "move_race_to_racing_or_provisional",
     "cancel_race",
@@ -199,11 +200,17 @@ describe("PERMISSION_MATRIX (SPEC.md 5.6)", () => {
     expect(canPerform(["system_admin"], "move_race_to_racing_or_provisional")).toBe(false);
   });
 
-  it("denies delete_race and change_distances_after_publication for every role", () => {
-    for (const action of ["delete_race", "change_distances_after_publication"] as const) {
-      for (const role of ROLES) {
-        expect(canPerform([role], action), `${role} ${action}`).toBe(false);
-      }
+  it("denies delete_race for every role", () => {
+    for (const role of ROLES) {
+      expect(canPerform([role], "delete_race"), role).toBe(false);
+    }
+  });
+
+  it("allows only PC to shorten distances after publication", () => {
+    expect(canPerform(["pc"], "change_distances_after_publication")).toBe(true);
+    for (const role of ROLES) {
+      if (role === "pc") continue;
+      expect(canPerform([role], "change_distances_after_publication"), role).toBe(false);
     }
   });
 

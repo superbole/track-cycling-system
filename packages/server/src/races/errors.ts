@@ -15,7 +15,12 @@ export type RaceWriteErrorCode =
   | "start_list_drop_forbidden"
   | "entry_not_eligible"
   | "start_list_row_missing"
-  | "status_before_start_only";
+  | "status_before_start_only"
+  | "ridden_distance_out_of_bounds"
+  | "shorten_reason_required"
+  | "shorten_not_allowed"
+  | "shorten_race_started"
+  | "shorten_not_shorter";
 
 export class RaceWriteError extends Error {
   readonly code: RaceWriteErrorCode;
