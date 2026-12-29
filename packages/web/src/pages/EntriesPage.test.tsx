@@ -92,7 +92,7 @@ afterEach(() => {
 });
 
 describe("EntriesPage", () => {
-  it("shows Judge Referee in the page eyebrow when signed in as Judge-Referee", async () => {
+  it("shows Judge Referee in the page eyebrow for a judge_referee session", async () => {
     vi.mocked(api.fetchAuthMe).mockResolvedValue({
       ...officialMe,
       roles: ["judge_referee"],
@@ -104,12 +104,12 @@ describe("EntriesPage", () => {
 
     await waitFor(() => {
       expect(
-        screen.getByText("Judge-Referee", { selector: ".shell__eyebrow" }),
+        screen.getByText("Judge Referee", { selector: ".shell__eyebrow" }),
       ).toBeInTheDocument();
     });
   });
 
-  it("shows PC in the page eyebrow when signed in as PC", async () => {
+  it("shows President of Commissaires in the page eyebrow for a pc session", async () => {
     vi.mocked(api.fetchAuthMe).mockResolvedValue({
       ...officialMe,
       roles: ["pc"],
@@ -121,7 +121,7 @@ describe("EntriesPage", () => {
 
     await waitFor(() => {
       expect(
-        screen.getByText("Chief Commissaire", { selector: ".shell__eyebrow" }),
+        screen.getByText("President of Commissaires", { selector: ".shell__eyebrow" }),
       ).toBeInTheDocument();
     });
   });

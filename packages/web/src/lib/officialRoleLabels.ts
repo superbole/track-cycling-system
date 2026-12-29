@@ -7,11 +7,12 @@ import {
 } from "@tcs/shared";
 import { effectiveOfficialRoles } from "./entryPermissions.js";
 
+/** SPEC.md 5.3 / 5.6 role display names (single vocabulary for eyebrows, Officials UI, demo). */
 export const OFFICIAL_ROLE_LABELS: Record<OfficialRole, string> = {
   race_secretary: "Race Secretary",
   judge: "Judge",
   judge_referee: "Judge Referee",
-  pc: "PC",
+  pc: "President of Commissaires",
   race_director: "Race Director",
   live_screen: "Live Screen",
 };
@@ -21,27 +22,9 @@ export const SESSION_ROLE_LABELS: Record<OfficialRole | typeof SYSTEM_ADMIN_ROLE
   ...OFFICIAL_ROLE_LABELS,
 };
 
-/** Full titles for page eyebrows (no abbreviations such as PC). */
-export const OFFICIAL_EYEBROW_LABELS: Record<OfficialRole | typeof SYSTEM_ADMIN_ROLE, string> = {
-  system_admin: "System Admin",
-  race_secretary: "Race Secretary",
-  judge: "Judge",
-  judge_referee: "Judge-Referee",
-  pc: "Chief Commissaire",
-  race_director: "Race Director",
-  live_screen: "Live Screen",
-};
-
 export function roleDisplayLabel(role: Role): string {
   if (role in SESSION_ROLE_LABELS) {
     return SESSION_ROLE_LABELS[role as OfficialRole | typeof SYSTEM_ADMIN_ROLE];
-  }
-  return role;
-}
-
-export function officialRoleEyebrowLabel(role: Role): string {
-  if (role in OFFICIAL_EYEBROW_LABELS) {
-    return OFFICIAL_EYEBROW_LABELS[role as OfficialRole | typeof SYSTEM_ADMIN_ROLE];
   }
   return role;
 }
@@ -57,7 +40,7 @@ export function officialRolesEyebrow(roles: readonly Role[]): string {
   );
   const orderedSet = new Set<Role>(ordered);
   const rest = withoutLive.filter((role) => !orderedSet.has(role));
-  return [...ordered, ...rest].map((role) => officialRoleEyebrowLabel(role)).join(" · ");
+  return [...ordered, ...rest].map((role) => roleDisplayLabel(role)).join(" · ");
 }
 
 export function officialEyebrowFromAuth(auth: AuthMeResponse): string {
