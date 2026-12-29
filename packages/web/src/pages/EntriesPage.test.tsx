@@ -104,7 +104,7 @@ describe("EntriesPage", () => {
 
     await waitFor(() => {
       expect(
-        screen.getByText("Judge Referee", { selector: ".shell__eyebrow" }),
+        screen.getByText("Judge-Referee", { selector: ".shell__eyebrow" }),
       ).toBeInTheDocument();
     });
   });
@@ -120,7 +120,9 @@ describe("EntriesPage", () => {
     render(<EntriesPage meetingId={meetingId} />);
 
     await waitFor(() => {
-      expect(screen.getByText("PC", { selector: ".shell__eyebrow" })).toBeInTheDocument();
+      expect(
+        screen.getByText("Chief Commissaire", { selector: ".shell__eyebrow" }),
+      ).toBeInTheDocument();
     });
   });
 

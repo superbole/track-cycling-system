@@ -578,10 +578,6 @@ body {
   background: #eef5f1;
 }
 
-.start-list-drag-handle {
-  touch-action: pan-y;
-}
-
 .start-list-row__surface {
   position: relative;
   display: grid;
