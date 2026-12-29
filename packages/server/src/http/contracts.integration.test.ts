@@ -7,6 +7,7 @@ import {
   AuditListResponseSchema,
   AuthMeResponseSchema,
   HealthResponseSchema,
+  IDEMPOTENCY_KEY_HEADER,
   IssuedTokenResponseSchema,
   MeetingResponseSchema,
   MeetingsListResponseSchema,
@@ -174,7 +175,7 @@ describe("shared Zod contracts against live endpoints", () => {
       const official = await app.inject({
         method: "POST",
         url: `/api/v1/meetings/${meeting.id}/officials`,
-        headers: { cookie },
+        headers: { cookie, [IDEMPOTENCY_KEY_HEADER]: "contract-official" },
         payload: { personName: "Synthetic Official", roles: ["race_secretary"] },
       });
       expect(official.statusCode).toBe(201);
@@ -183,7 +184,7 @@ describe("shared Zod contracts against live endpoints", () => {
       const token = await app.inject({
         method: "POST",
         url: `/api/v1/meetings/${meeting.id}/tokens/generate`,
-        headers: { cookie },
+        headers: { cookie, [IDEMPOTENCY_KEY_HEADER]: "contract-token" },
         payload: { officialId: officialBody.id },
       });
       expect(token.statusCode).toBe(201);

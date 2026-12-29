@@ -16,7 +16,10 @@ export {
   applyMeetingUpdate,
   createMeeting,
   createOfficialWithRoles,
+  ensureLiveScreenOfficial,
   getMeetingById,
+  patchOfficial,
+  type PatchOfficialInput,
   MeetingUpdateError,
   publishMeeting,
   PublishMeetingError,
@@ -56,6 +59,7 @@ export {
 export {
   getQrToken,
   issueQrToken,
+  materializeActiveQrToken,
   reissueQrToken,
   revokeQrToken,
   type QrTokenRecord,

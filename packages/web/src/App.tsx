@@ -9,6 +9,7 @@ import { AuditLogPage } from "./pages/AuditLogPage";
 import { EntriesImportPage } from "./pages/EntriesImportPage";
 import { EntriesPage } from "./pages/EntriesPage";
 import { OfficialLoginPage } from "./pages/OfficialLoginPage";
+import { OfficialsPage } from "./pages/OfficialsPage";
 import { ProgrammePage } from "./pages/ProgrammePage";
 import { StartListPage } from "./pages/StartListPage";
 import { tryRecordsRoute } from "./recordsAppRoutes";
@@ -62,6 +63,8 @@ function HomePage() {
 
   const showImportLink =
     session?.kind === "official" && canPerform(session.roles, "import_entries_or_records");
+  const showOfficialsLink =
+    session?.kind === "official" && canPerform(session.roles, "manage_officials_and_qr");
 
   return (
     <div className="shell">
@@ -116,6 +119,12 @@ function HomePage() {
             <a href={`/meetings/${session.meetingId}/entries`}>Entries</a>
             {" · "}
             <a href={`/meetings/${session.meetingId}/programme`}>Programme</a>
+            {showOfficialsLink ? (
+              <>
+                {" · "}
+                <a href={`/meetings/${session.meetingId}/officials`}>Officials &amp; QR</a>
+              </>
+            ) : null}
             {showImportLink ? (
               <>
                 {" · "}
@@ -153,6 +162,11 @@ function matchProgrammeMeetingId(pathname: string): string | null {
   return match?.[1] ?? null;
 }
 
+function matchOfficialsMeetingId(pathname: string): string | null {
+  const match = pathname.match(/^\/meetings\/([^/]+)\/officials\/?$/);
+  return match?.[1] ?? null;
+}
+
 function matchStartListRoute(pathname: string): { meetingId: string; raceId: string } | null {
   const match = pathname.match(/^\/meetings\/([^/]+)\/races\/([^/]+)\/start-list\/?$/);
   if (!match?.[1] || !match[2]) {
@@ -178,6 +192,10 @@ export function App() {
   const programmeMeetingId = matchProgrammeMeetingId(pathname);
   if (programmeMeetingId) {
     return <ProgrammePage meetingId={programmeMeetingId} />;
+  }
+  const officialsMeetingId = matchOfficialsMeetingId(pathname);
+  if (officialsMeetingId) {
+    return <OfficialsPage meetingId={officialsMeetingId} />;
   }
   const startListRoute = matchStartListRoute(pathname);
   if (startListRoute) {

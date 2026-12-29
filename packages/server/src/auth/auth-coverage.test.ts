@@ -14,12 +14,14 @@ import {
   createOfficialWithRoles,
   createResolveAuth,
   createSystemAdminSession,
+  ensureLiveScreenOfficial,
   extractTokenFromLoginUrl,
   getQrToken,
   isTokenOnlyInFragment,
   issueQrToken,
   loadQrSigningKey,
   loginWithQrToken,
+  patchOfficial,
   revokeQrToken,
   sessionOrIpKey,
   setSessionCookie,
@@ -28,9 +30,27 @@ import {
   verifyQrTokenJws,
   verifySessionCookieValue,
 } from "./index.js";
+import {
+  isLiveScreenOfficial,
+  listOfficialIdsForMeeting,
+  setOfficialRolesIfChanged,
+  updateOfficialPersonName,
+} from "./meetings.js";
+import { materializeActiveQrToken } from "./tokens.js";
 import { displayRolesFromClaims } from "./tokens.js";
 
 const tempDirs: string[] = [];
+
+function meetingDatesFromNow(): { startDate: string; endDate: string } {
+  const start = new Date();
+  start.setUTCDate(start.getUTCDate() + 60);
+  const end = new Date(start);
+  end.setUTCDate(end.getUTCDate() + 1);
+  return {
+    startDate: start.toISOString().slice(0, 10),
+    endDate: end.toISOString().slice(0, 10),
+  };
+}
 
 function makeTempDir(): string {
   const dir = mkdtempSync(path.join(tmpdir(), "tcs-auth-cov-"));
@@ -321,6 +341,99 @@ describe("auth coverage edges", () => {
       const privateKeyPem = rsa.privateKey.export({ type: "pkcs8", format: "pem" });
       writeFileSync(paths.qrSigningKeyPath, privateKeyPem, { mode: 0o600 });
       expect(() => loadQrSigningKey(paths)).toThrow(/Ed25519/);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("covers officials patch, live screen, and token materialize helpers", async () => {
+    const { db, paths } = await openTestDb();
+    const keys = loadQrSigningKey(paths);
+    const actor = { role: "race_secretary" };
+    try {
+      const meeting = createMeeting(db, {
+        name: "Officials helpers",
+        ...meetingDatesFromNow(),
+        venue: "V",
+        trackLengthM: 250,
+        level: "national",
+      });
+
+      const live = ensureLiveScreenOfficial(db, meeting.id, actor);
+      const liveAgain = ensureLiveScreenOfficial(db, meeting.id, actor);
+      expect(liveAgain.id).toBe(live.id);
+      expect(isLiveScreenOfficial(db, live.id)).toBe(true);
+
+      const official = createOfficialWithRoles(db, {
+        meetingId: meeting.id,
+        personName: "Before",
+        roles: ["judge"],
+      });
+      expect(isLiveScreenOfficial(db, official.id)).toBe(false);
+
+      const renamed = updateOfficialPersonName(db, official.id, "After", { actor });
+      expect(renamed.personName).toBe("After");
+      updateOfficialPersonName(db, official.id, "After", { actor });
+
+      const roles = setOfficialRolesIfChanged(db, official.id, ["judge", "judge_referee"], {
+        actor,
+      });
+      expect(roles).toContain("judge_referee");
+      setOfficialRolesIfChanged(db, official.id, ["judge", "judge_referee"], { actor });
+
+      const noOp = patchOfficial(
+        db,
+        official.id,
+        { personName: "After", roles: ["judge", "judge_referee"] },
+        { actor },
+      );
+      expect(noOp.changed).toBe(false);
+
+      const changed = patchOfficial(db, official.id, { roles: ["judge_referee"] }, { actor });
+      expect(changed.changed).toBe(true);
+
+      expect(() => patchOfficial(db, official.id, { roles: [] }, { actor })).toThrow(/role/);
+      expect(() =>
+        patchOfficial(db, "00000000-0000-4000-8000-000000000099", { roles: ["judge"] }, { actor }),
+      ).toThrow(/Official not found/);
+      expect(() =>
+        updateOfficialPersonName(db, "00000000-0000-4000-8000-000000000099", "X", { actor }),
+      ).toThrow(/Official not found/);
+
+      const ids = listOfficialIdsForMeeting(db, meeting.id);
+      expect(ids.length).toBeGreaterThanOrEqual(2);
+
+      const token = await issueQrToken(db, keys.privateKey, {
+        officialId: official.id,
+        publicUrl: "https://tcs.example.local",
+        actor: { role: "system_admin" },
+      });
+      const materialized = await materializeActiveQrToken(
+        db,
+        keys.privateKey,
+        token.id,
+        "https://tcs.example.local",
+      );
+      expect(materialized?.loginUrl).toContain("#t=");
+      db.prepare(`UPDATE QrToken SET expires_at = ? WHERE id = ?`).run(
+        utcNowIso(new Date(Date.now() - 60_000)),
+        token.id,
+      );
+      expect(
+        await materializeActiveQrToken(db, keys.privateKey, token.id, "https://tcs.example.local"),
+      ).toBeNull();
+      revokeQrToken(db, { tokenId: token.id, actor: { role: "system_admin" } });
+      expect(
+        await materializeActiveQrToken(db, keys.privateKey, token.id, "https://tcs.example.local"),
+      ).toBeNull();
+      expect(
+        await materializeActiveQrToken(
+          db,
+          keys.privateKey,
+          "00000000-0000-4000-8000-000000000088",
+          "https://tcs.example.local",
+        ),
+      ).toBeNull();
     } finally {
       db.close();
     }

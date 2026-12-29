@@ -1,0 +1,465 @@
+import {
+  OFFICIAL_ROLES,
+  canPerform,
+  type AuthMeResponse,
+  type OfficialListItem,
+  type OfficialRole,
+  type PrintableQrSheetResponse,
+} from "@tcs/shared";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import {
+  createOfficial,
+  fetchAuthMe,
+  fetchMeeting,
+  fetchOfficials,
+  fetchPrintableQrSheet,
+  generateOfficialToken,
+  isApiError,
+  revokeOfficialToken,
+  updateOfficial,
+} from "../api";
+import { DemoRoleBanner } from "../components/DemoRoleBanner";
+import { newIdempotencyKey } from "../lib/idempotency";
+import { resolveIdempotencyKey, type IdempotentWriteBinding } from "../lib/idempotentWrite";
+
+const ROLE_LABELS: Record<OfficialRole, string> = {
+  race_secretary: "Race Secretary",
+  judge: "Judge",
+  judge_referee: "Judge Referee",
+  pc: "PC",
+  race_director: "Race Director",
+  live_screen: "Live Screen",
+};
+
+export type OfficialsPageProps = {
+  meetingId: string;
+};
+
+type PageState =
+  | { kind: "loading" }
+  | {
+      kind: "ok";
+      auth: AuthMeResponse;
+      meetingName: string;
+      officials: OfficialListItem[];
+    }
+  | { kind: "denied"; message: string }
+  | { kind: "error"; message: string };
+
+type EditorState =
+  { kind: "closed" } | { kind: "create" } | { kind: "edit"; official: OfficialListItem };
+
+type PrintState = { kind: "closed" } | { kind: "open"; sheet: PrintableQrSheetResponse };
+
+function canManageOfficials(auth: AuthMeResponse): boolean {
+  if (auth.kind === "system_admin") {
+    return true;
+  }
+  return canPerform(auth.roles, "manage_officials_and_qr");
+}
+
+function canInvalidateToken(auth: AuthMeResponse): boolean {
+  if (auth.kind === "system_admin") {
+    return true;
+  }
+  return canPerform(auth.roles, "invalidate_qr_token");
+}
+
+export function OfficialsPage({ meetingId }: OfficialsPageProps) {
+  const [page, setPage] = useState<PageState>({ kind: "loading" });
+  const [editor, setEditor] = useState<EditorState>({ kind: "closed" });
+  const [print, setPrint] = useState<PrintState>({ kind: "closed" });
+  const [pending, setPending] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [personName, setPersonName] = useState("");
+  const [roles, setRoles] = useState<OfficialRole[]>(["judge"]);
+  const [demoRole, setDemoRole] = useState<OfficialRole | null>(null);
+  const idempotencyRef = useRef<IdempotentWriteBinding | null>(null);
+
+  const reload = useCallback(async () => {
+    const auth = await fetchAuthMe();
+    if (auth.kind === "official" && auth.meetingId !== meetingId) {
+      setPage({ kind: "denied", message: "This meeting does not match your signed-in session." });
+      return;
+    }
+    if (!canManageOfficials(auth)) {
+      setPage({ kind: "denied", message: "You do not have permission to manage officials." });
+      return;
+    }
+    const [meeting, officials] = await Promise.all([
+      fetchMeeting(meetingId),
+      fetchOfficials(meetingId),
+    ]);
+    setPage({
+      kind: "ok",
+      auth,
+      meetingName: meeting.name,
+      officials: officials.officials,
+    });
+    setDemoRole(auth.kind === "system_admin" ? (auth.demoRole ?? null) : null);
+  }, [meetingId]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      try {
+        await reload();
+      } catch (error) {
+        if (!cancelled) {
+          setPage({
+            kind: "error",
+            message: isApiError(error) ? error.message : "Unable to load officials",
+          });
+        }
+      }
+    };
+    void load();
+    return () => {
+      cancelled = true;
+    };
+  }, [reload]);
+
+  const invalidateAllowed = useMemo(
+    () => (page.kind === "ok" ? canInvalidateToken(page.auth) : false),
+    [page],
+  );
+
+  const openCreate = () => {
+    setPersonName("");
+    setRoles(["judge"]);
+    setFormError(null);
+    idempotencyRef.current = null;
+    setEditor({ kind: "create" });
+  };
+
+  const openEdit = (official: OfficialListItem) => {
+    if (official.isLiveScreen) {
+      return;
+    }
+    setPersonName(official.personName ?? "");
+    setRoles([...official.roles]);
+    setFormError(null);
+    idempotencyRef.current = null;
+    setEditor({ kind: "edit", official });
+  };
+
+  const toggleRole = (role: OfficialRole) => {
+    setRoles((current) =>
+      current.includes(role) ? current.filter((item) => item !== role) : [...current, role],
+    );
+  };
+
+  const onSave = async (event: FormEvent) => {
+    event.preventDefault();
+    if (page.kind !== "ok") {
+      return;
+    }
+    if (roles.length === 0) {
+      setFormError("Choose at least one role.");
+      return;
+    }
+    setPending(true);
+    setFormError(null);
+    const body =
+      editor.kind === "create"
+        ? { personName: personName.trim() || null, roles }
+        : { personName: personName.trim() || null, roles };
+    const hash = JSON.stringify(body);
+    const binding = resolveIdempotencyKey(idempotencyRef.current, hash);
+    idempotencyRef.current = binding;
+    try {
+      if (editor.kind === "create") {
+        await createOfficial(meetingId, body, binding.key);
+      } else if (editor.kind === "edit") {
+        await updateOfficial(meetingId, editor.official.id, body, binding.key);
+      }
+      setEditor({ kind: "closed" });
+      await reload();
+    } catch (error) {
+      setFormError(isApiError(error) ? error.message : "Save failed");
+    } finally {
+      setPending(false);
+    }
+  };
+
+  const onGenerateToken = async (official: OfficialListItem) => {
+    setPending(true);
+    setFormError(null);
+    try {
+      const key = newIdempotencyKey();
+      if (official.token && !official.token.revokedAt) {
+        await revokeOfficialToken(official.token.tokenId, { reissue: true }, key);
+      } else {
+        await generateOfficialToken(meetingId, official.id, key);
+      }
+      await reload();
+    } catch (error) {
+      setFormError(isApiError(error) ? error.message : "Could not generate QR code");
+    } finally {
+      setPending(false);
+    }
+  };
+
+  const onRevokeToken = async (tokenId: string, reissue: boolean) => {
+    setPending(true);
+    setFormError(null);
+    try {
+      await revokeOfficialToken(tokenId, { reissue }, newIdempotencyKey());
+      await reload();
+    } catch (error) {
+      setFormError(isApiError(error) ? error.message : "Token action failed");
+    } finally {
+      setPending(false);
+    }
+  };
+
+  const onOpenPrintSheet = async () => {
+    setPending(true);
+    setFormError(null);
+    try {
+      const sheet = await fetchPrintableQrSheet(meetingId);
+      setPrint({ kind: "open", sheet });
+    } catch (error) {
+      setFormError(isApiError(error) ? error.message : "Could not load printable sheet");
+    } finally {
+      setPending(false);
+    }
+  };
+
+  if (page.kind === "loading") {
+    return (
+      <div className="shell">
+        <p className="status__body">Loading officials…</p>
+      </div>
+    );
+  }
+
+  if (page.kind === "denied" || page.kind === "error") {
+    return (
+      <div className="shell">
+        <p className="status__body status__body--error" data-testid="officials-error">
+          {page.message}
+        </p>
+        <p className="shell__nav">
+          <a href="/">Home</a>
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="shell">
+      {page.auth.kind === "system_admin" && page.auth.demoMode ? (
+        <DemoRoleBanner demoRole={demoRole} onChanged={setDemoRole} />
+      ) : null}
+
+      <header className="shell__header">
+        <p className="shell__eyebrow">Officials and QR</p>
+        <h1 className="shell__title">{page.meetingName}</h1>
+        <p className="shell__lede">
+          Role assignments, printable login QR codes, and live-screen token (anonymous read-only).
+        </p>
+        <p className="shell__nav">
+          <a href="/">Home</a>
+          {" · "}
+          <a href={`/meetings/${meetingId}/entries`}>Entries</a>
+          {" · "}
+          <a href={`/meetings/${meetingId}/programme`}>Programme</a>
+        </p>
+      </header>
+
+      {formError ? (
+        <p className="status__body status__body--error" role="alert">
+          {formError}
+        </p>
+      ) : null}
+
+      <section className="status">
+        <div className="officials-toolbar">
+          <h2 className="status__heading">Officials list</h2>
+          <div className="officials-toolbar__actions">
+            <button
+              className="button"
+              type="button"
+              disabled={pending}
+              onClick={() => openCreate()}
+            >
+              Add official
+            </button>
+            <button
+              className="button button--secondary"
+              type="button"
+              disabled={pending}
+              onClick={() => void onOpenPrintSheet()}
+              data-testid="open-print-sheet"
+            >
+              Printable QR sheet
+            </button>
+          </div>
+        </div>
+
+        {page.officials.length === 0 ? (
+          <p className="status__body" data-testid="officials-empty">
+            No officials yet. Add the Race Secretary and other roles, then generate QR codes.
+          </p>
+        ) : (
+          <ul className="officials-list" data-testid="officials-list">
+            {page.officials.map((official) => (
+              <li key={official.id} className="officials-list__item">
+                <div className="officials-list__main">
+                  <strong>
+                    {official.isLiveScreen
+                      ? "Combined live screen (anonymous)"
+                      : (official.personName ?? "Unnamed official")}
+                  </strong>
+                  <p className="status__body">
+                    {official.roles.map((role) => ROLE_LABELS[role]).join(", ")}
+                  </p>
+                  {official.token ? (
+                    <p className="status__body officials-list__token-meta">
+                      {official.token.revokedAt ? (
+                        <span className="status__body--error">Token revoked</span>
+                      ) : (
+                        <>
+                          Active sessions: <strong>{official.token.activeSessionCount}</strong>
+                          {official.token.lastSeenAt
+                            ? ` · Last seen ${new Date(official.token.lastSeenAt).toLocaleString()}`
+                            : null}
+                        </>
+                      )}
+                    </p>
+                  ) : (
+                    <p className="status__body">No QR token issued yet</p>
+                  )}
+                </div>
+                <div className="officials-list__actions">
+                  {!official.isLiveScreen ? (
+                    <button
+                      className="button button--secondary"
+                      type="button"
+                      disabled={pending}
+                      onClick={() => openEdit(official)}
+                    >
+                      Edit
+                    </button>
+                  ) : null}
+                  <button
+                    className="button"
+                    type="button"
+                    disabled={pending}
+                    onClick={() => void onGenerateToken(official)}
+                  >
+                    {official.token && !official.token.revokedAt ? "Re-issue QR" : "Generate QR"}
+                  </button>
+                  {invalidateAllowed &&
+                  official.token &&
+                  !official.token.revokedAt &&
+                  official.token.tokenId ? (
+                    <button
+                      className="button button--danger"
+                      type="button"
+                      disabled={pending}
+                      onClick={() => void onRevokeToken(official.token!.tokenId, false)}
+                    >
+                      Revoke
+                    </button>
+                  ) : null}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      {editor.kind !== "closed" ? (
+        <section className="status" data-testid="officials-editor">
+          <h2 className="status__heading">
+            {editor.kind === "create" ? "Add official" : "Edit official"}
+          </h2>
+          <form className="form" onSubmit={(event) => void onSave(event)}>
+            <label className="form__label" htmlFor="official-name">
+              Name
+            </label>
+            <input
+              id="official-name"
+              className="form__input"
+              value={personName}
+              onChange={(event) => setPersonName(event.target.value)}
+              disabled={pending}
+            />
+            <fieldset className="form__fieldset">
+              <legend className="form__label">Roles</legend>
+              {OFFICIAL_ROLES.filter((role) => role !== "live_screen").map((role) => (
+                <label key={role} className="form__check">
+                  <input
+                    type="checkbox"
+                    checked={roles.includes(role)}
+                    onChange={() => toggleRole(role)}
+                    disabled={pending}
+                  />
+                  {ROLE_LABELS[role]}
+                </label>
+              ))}
+            </fieldset>
+            <div className="form__row">
+              <button className="button" type="submit" disabled={pending || roles.length === 0}>
+                {pending ? "Saving…" : "Save"}
+              </button>
+              <button
+                className="button button--secondary"
+                type="button"
+                disabled={pending}
+                onClick={() => setEditor({ kind: "closed" })}
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        </section>
+      ) : null}
+
+      {print.kind === "open" ? (
+        <section className="status qr-sheet" data-testid="qr-sheet">
+          <h2 className="status__heading">Printable QR sheet — {print.sheet.meetingName}</h2>
+          <p className="status__body">
+            Print this page at home setup. Live screen uses the anonymous token card below.
+          </p>
+          <div className="qr-sheet__grid">
+            {print.sheet.items.map((item) => (
+              <article key={item.officialId} className="qr-print qr-sheet__card">
+                <h3 className="qr-sheet__title">
+                  {item.isLiveScreen ? "Combined live screen" : (item.personName ?? "Official")}
+                </h3>
+                <p className="status__body">
+                  {item.roles.map((role) => ROLE_LABELS[role]).join(", ")}
+                </p>
+                {item.token ? (
+                  <>
+                    <img
+                      className="qr-print__svg"
+                      alt=""
+                      src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(item.token.qrSvg)}`}
+                    />
+                    <p className="qr-print__url">{item.token.loginUrl}</p>
+                  </>
+                ) : (
+                  <p className="status__body status__body--error">Generate a token first</p>
+                )}
+              </article>
+            ))}
+          </div>
+          <button className="button" type="button" onClick={() => window.print()}>
+            Print
+          </button>
+          <button
+            className="button button--secondary"
+            type="button"
+            onClick={() => setPrint({ kind: "closed" })}
+          >
+            Close
+          </button>
+        </section>
+      ) : null}
+    </div>
+  );
+}

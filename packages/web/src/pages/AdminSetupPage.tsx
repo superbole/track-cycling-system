@@ -8,6 +8,7 @@ import {
   generateOfficialToken,
   isApiError,
 } from "../api";
+import { newIdempotencyKey } from "../lib/idempotency";
 import { DemoRoleBanner } from "../components/DemoRoleBanner";
 
 type Step = "loading" | "meeting" | "official" | "qr" | "denied" | "error";
@@ -125,10 +126,14 @@ export function AdminSetupPage() {
     setPending(true);
     setMessage(null);
     try {
-      const official = await createOfficial(meetingId, {
-        personName,
-        roles,
-      });
+      const official = await createOfficial(
+        meetingId,
+        {
+          personName,
+          roles,
+        },
+        newIdempotencyKey(),
+      );
       setOfficialId(official.id);
       setStep("qr");
     } catch (error) {
@@ -145,7 +150,7 @@ export function AdminSetupPage() {
     setPending(true);
     setMessage(null);
     try {
-      const issued = await generateOfficialToken(meetingId, officialId);
+      const issued = await generateOfficialToken(meetingId, officialId, newIdempotencyKey());
       setToken(issued);
     } catch (error) {
       setMessage(isApiError(error) ? error.message : "Unable to generate QR code");

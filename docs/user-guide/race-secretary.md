@@ -112,13 +112,14 @@ API: `GET/PUT /api/v1/races/{id}/start-list`, `POST .../start-list/close` and `.
 
 ### Officials and QR
 
-- [ ] Maintain the officials list and role assignments.
-- [ ] Generate and print QR sheets on the device that will run the meeting; revoke and re-issue if a token leaks.
-- [ ] Check how many devices use each token; an extra device may mean a copied QR code.
+- [x] Open **Officials & QR** at `/meetings/{meetingId}/officials` after QR sign-in (Race Secretary, Race Director, PC, or System Admin per SPEC.md 5.6).
+- [x] **Add official** with one or more roles (live screen is a separate anonymous row created for the meeting).
+- [x] **Edit** name and roles; unchanged saves are a no-op and do not block later edits after the meeting closes.
+- [x] **Generate QR** or **Re-issue QR** (revokes the previous active token and issues a new one). **Revoke** invalidates a leaked token without re-issuing.
+- [x] **Printable QR sheet** shows every official with an active token, including the anonymous combined live screen card.
+- [ ] Check active session counts on each token; more than one device may mean a copied QR code.
 
-QR login (API): scan opens `https://<host>/login#t=<token>` (token in the URL fragment only). The server verifies the Ed25519 signature, meeting binding, expiry and revocation, then sets an HttpOnly, SameSite=Strict session cookie. Roles on the token are for display; permissions come from the officials list in the database on every request. Revoking or re-issuing a token ends its sessions immediately.
-
-_TODO: fill screen steps when the officials/QR UI lands (#6 / #15)._
+QR login (API): scan opens `https://<host>/login#t=<token>` (fragment only). Writes use `Idempotency-Key`. Endpoints: `GET/POST/PATCH /api/v1/meetings/{id}/officials`, `POST .../tokens/generate`, `POST /api/v1/tokens/{id}/revoke` (optional `reissue`).
 
 ## Tips
 

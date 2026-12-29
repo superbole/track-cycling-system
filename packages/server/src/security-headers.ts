@@ -26,6 +26,15 @@ export const SECURITY_HEADERS = {
   "Referrer-Policy": "no-referrer",
 } as const;
 
+/** Bearer URLs and QR markup must not be cached (SPEC.md 5.1 / OWASP). */
+export const CREDENTIAL_CACHE_CONTROL = "no-store";
+
+export function applyCredentialNoStore(reply: {
+  header: (name: string, value: string) => unknown;
+}): void {
+  void reply.header("Cache-Control", CREDENTIAL_CACHE_CONTROL);
+}
+
 /** Attach SPEC.md 8.1 security headers to every HTTP response. */
 export function registerSecurityHeaders(app: FastifyInstance): void {
   app.addHook("onSend", async (_request, reply, payload) => {
