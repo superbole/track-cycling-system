@@ -32,6 +32,6 @@
     "@vitest/coverage-v8": "5.1.2",
     "tsx": "^4.19.2",
     "vitest": "^5.1.2",
-    "write-excel-file": "^2.3.2"
+    "write-excel-file": "^4.1.23"
   }
 }
