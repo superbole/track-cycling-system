@@ -1,16 +1,7 @@
 import { OFFICIAL_ROLES, SYSTEM_ADMIN_ROLE, type OfficialRole } from "@tcs/shared";
 import { useState, type FormEvent } from "react";
 import { isApiError, switchDemoRole } from "../api";
-
-const ROLE_LABELS: Record<OfficialRole | typeof SYSTEM_ADMIN_ROLE, string> = {
-  system_admin: "System Admin",
-  race_secretary: "Race Secretary",
-  judge: "Judge",
-  judge_referee: "Judge Referee",
-  pc: "PC",
-  race_director: "Race Director",
-  live_screen: "Live Screen",
-};
+import { SESSION_ROLE_LABELS } from "../lib/officialRoleLabels.js";
 
 export type DemoRoleBannerProps = {
   demoRole: OfficialRole | null;
@@ -46,7 +37,8 @@ export function DemoRoleBanner({ demoRole, onChanged }: DemoRoleBannerProps) {
       <div className="demo-banner__copy">
         <p className="demo-banner__title">Demo mode</p>
         <p className="demo-banner__lede">
-          Viewing <strong>{ROLE_LABELS[demoRole ?? SYSTEM_ADMIN_ROLE]}</strong>. Underlying session
+          Viewing <strong>{SESSION_ROLE_LABELS[demoRole ?? SYSTEM_ADMIN_ROLE]}</strong>. Underlying
+          session
           stays System Admin.
         </p>
       </div>
@@ -63,10 +55,10 @@ export function DemoRoleBanner({ demoRole, onChanged }: DemoRoleBannerProps) {
             setSelected(event.target.value as OfficialRole | typeof SYSTEM_ADMIN_ROLE)
           }
         >
-          <option value={SYSTEM_ADMIN_ROLE}>{ROLE_LABELS.system_admin}</option>
+          <option value={SYSTEM_ADMIN_ROLE}>{SESSION_ROLE_LABELS.system_admin}</option>
           {OFFICIAL_ROLES.map((role) => (
             <option key={role} value={role}>
-              {ROLE_LABELS[role]}
+              {SESSION_ROLE_LABELS[role]}
             </option>
           ))}
         </select>

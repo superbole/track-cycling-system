@@ -18,6 +18,7 @@ import {
   updateEntry,
 } from "../api";
 import { DemoRoleBanner } from "../components/DemoRoleBanner";
+import { officialEyebrowFromAuth } from "../lib/officialRoleLabels.js";
 import { EntryRiderForm, type EntryRiderFormProps } from "../components/EntryRiderForm";
 import { buildEntryUpdatePatch, entryWriteFingerprint } from "../lib/entryWritePayload";
 import {
@@ -300,7 +301,9 @@ export function EntriesPage({ meetingId }: EntriesPageProps) {
     <div className="shell shell--wide">
       {demoBanner}
       <header className="shell__header">
-        <p className="shell__eyebrow">Race Secretary</p>
+        <p className="shell__eyebrow">
+          {page.kind === "ok" ? officialEyebrowFromAuth(page.auth) : "Official"}
+        </p>
         <h1 className="shell__title">Entries</h1>
         <p className="shell__lede">
           {page.kind === "ok"

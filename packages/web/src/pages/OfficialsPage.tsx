@@ -21,15 +21,7 @@ import {
 import { DemoRoleBanner } from "../components/DemoRoleBanner";
 import { newIdempotencyKey } from "../lib/idempotency";
 import { resolveIdempotencyKey, type IdempotentWriteBinding } from "../lib/idempotentWrite";
-
-const ROLE_LABELS: Record<OfficialRole, string> = {
-  race_secretary: "Race Secretary",
-  judge: "Judge",
-  judge_referee: "Judge Referee",
-  pc: "PC",
-  race_director: "Race Director",
-  live_screen: "Live Screen",
-};
+import { OFFICIAL_ROLE_LABELS } from "../lib/officialRoleLabels.js";
 
 export type OfficialsPageProps = {
   meetingId: string;
@@ -353,7 +345,7 @@ export function OfficialsPage({ meetingId }: OfficialsPageProps) {
                       : (official.personName ?? "Unnamed official")}
                   </strong>
                   <p className="status__body">
-                    {official.roles.map((role) => ROLE_LABELS[role]).join(", ")}
+                    {official.roles.map((role) => OFFICIAL_ROLE_LABELS[role]).join(", ")}
                   </p>
                   {official.token ? (
                     <p className="status__body officials-list__token-meta">
@@ -489,7 +481,7 @@ export function OfficialsPage({ meetingId }: OfficialsPageProps) {
                     onChange={() => toggleRole(role)}
                     disabled={pending}
                   />
-                  {ROLE_LABELS[role]}
+                  {OFFICIAL_ROLE_LABELS[role]}
                 </label>
               ))}
             </fieldset>
@@ -523,7 +515,7 @@ export function OfficialsPage({ meetingId }: OfficialsPageProps) {
                   {item.isLiveScreen ? "Combined live screen" : (item.personName ?? "Official")}
                 </h3>
                 <p className="status__body">
-                  {item.roles.map((role) => ROLE_LABELS[role]).join(", ")}
+                  {item.roles.map((role) => OFFICIAL_ROLE_LABELS[role]).join(", ")}
                 </p>
                 {item.token ? (
                   <>

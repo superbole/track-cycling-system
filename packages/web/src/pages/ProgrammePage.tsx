@@ -9,7 +9,6 @@ import {
   type CategoryResponse,
   type MeetingResponse,
   type RaceResponse,
-  type Role,
 } from "@tcs/shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -34,19 +33,7 @@ import {
   canShortenPublishedRace,
 } from "../lib/racePermissions";
 import { effectiveOfficialRoles } from "../lib/entryPermissions";
-
-function programmeRoleEyebrow(roles: readonly Role[]): string {
-  if (roles.includes("pc")) {
-    return "Chief Commissaire";
-  }
-  if (roles.includes("race_secretary")) {
-    return "Race Secretary";
-  }
-  if (roles.includes("race_director")) {
-    return "Race Director";
-  }
-  return "Official";
-}
+import { officialRolesEyebrow } from "../lib/officialRoleLabels.js";
 import { canManageStartList } from "../lib/startListPermissions";
 import {
   clearIdempotentWriteBinding,
@@ -517,7 +504,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
     <div className="shell shell--wide" data-testid="programme-page">
       {demoBanner}
       <header className="shell__header">
-        <p className="shell__eyebrow">{programmeRoleEyebrow(roles)}</p>
+        <p className="shell__eyebrow">{officialRolesEyebrow(roles)}</p>
         <h1 className="shell__title">Programme — {page.meeting.name}</h1>
         <p className="shell__nav">
           <a href={`/meetings/${page.meeting.id}/entries`}>Entries</a>

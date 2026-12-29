@@ -4,6 +4,7 @@ import { fetchAuthMe, fetchMeeting, isApiError } from "../../api";
 import { fetchRecords, isRecordsApiError, lockMeetingRecords } from "../../api/recordsApi";
 import { formatDurationMs } from "../../lib/formatTime";
 import { effectiveOfficialRoles } from "../../lib/entryPermissions";
+import { officialEyebrowFromAuth } from "../../lib/officialRoleLabels.js";
 import { canImportRecords, canLockRecords } from "../../lib/recordsPermissions";
 import { canPerform } from "@tcs/shared";
 import { newIdempotencyKey } from "../../lib/idempotency";
@@ -14,7 +15,7 @@ export type RecordsPageProps = { meetingId: string };
 type Phase =
   | { kind: "loading" }
   | { kind: "denied"; message: string }
-  | { kind: "ready"; meetingName: string }
+  | { kind: "ready"; meetingName: string; eyebrow: string }
   | { kind: "error"; message: string };
 
 function resolveMeetingId(auth: AuthMeResponse, routeMeetingId: string): string | null {
@@ -49,7 +50,11 @@ export function RecordsPage({ meetingId }: RecordsPageProps) {
       setCanLock(canLockRecords(roles));
       const [listed, meeting] = await Promise.all([fetchRecords(scopedId), fetchMeeting(scopedId)]);
       setRecords(listed);
-      setPhase({ kind: "ready", meetingName: meeting.name });
+      setPhase({
+        kind: "ready",
+        meetingName: meeting.name,
+        eyebrow: officialEyebrowFromAuth(auth),
+      });
     } catch (error) {
       if (isApiError(error) && (error.status === 401 || error.status === 403)) {
         setPhase({ kind: "denied", message: error.message });
@@ -96,7 +101,9 @@ export function RecordsPage({ meetingId }: RecordsPageProps) {
   return (
     <div className="shell shell--wide">
       <header className="shell__header">
-        <p className="shell__eyebrow">Race Secretary</p>
+        <p className="shell__eyebrow">
+          {phase.kind === "ready" ? phase.eyebrow : "Official"}
+        </p>
         <h1 className="shell__title">1500 m records</h1>
         <p className="shell__lede">
           {phase.kind === "ready"

@@ -10,6 +10,7 @@ import {
   isApiError,
 } from "../api";
 import { canImportEntriesCsv, effectiveOfficialRoles } from "../lib/entryPermissions";
+import { officialEyebrowFromAuth } from "../lib/officialRoleLabels.js";
 
 export type EntriesImportPageProps = {
   meetingId: string;
@@ -18,7 +19,7 @@ export type EntriesImportPageProps = {
 type Phase =
   | { kind: "loading" }
   | { kind: "denied"; message: string }
-  | { kind: "ready"; meetingId: string; meetingName: string }
+  | { kind: "ready"; meetingId: string; meetingName: string; eyebrow: string }
   | { kind: "error"; message: string };
 
 function resolveMeetingId(auth: AuthMeResponse, routeMeetingId: string): string | null {
@@ -81,6 +82,7 @@ export function EntriesImportPage({ meetingId }: EntriesImportPageProps) {
             kind: "ready",
             meetingId: scopedId,
             meetingName: meeting.name,
+            eyebrow: officialEyebrowFromAuth(auth),
           });
         }
       } catch (error) {
@@ -132,6 +134,21 @@ export function EntriesImportPage({ meetingId }: EntriesImportPageProps) {
     }
   };
 
+  const runDryRunForPhase = async (meetingId: string, text: string) => {
+    const result = await dryRunEntriesImport(meetingId, text);
+    setPreview(result);
+    if (result.valid) {
+      setMessageTone("success");
+      setMessage(`Dry run OK — ${result.rowCount} row(s) ready to import.`);
+    } else {
+      setMessageTone("error");
+      setMessage(
+        `Dry run found ${result.errors.length} problem(s). Fix the file and try again.`,
+      );
+    }
+    return result;
+  };
+
   const onDryRun = async () => {
     if (phase.kind !== "ready" || !csvText) {
       return;
@@ -141,15 +158,7 @@ export function EntriesImportPage({ meetingId }: EntriesImportPageProps) {
     setMessageTone("neutral");
     setPreview(null);
     try {
-      const result = await dryRunEntriesImport(phase.meetingId, csvText);
-      setPreview(result);
-      if (result.valid) {
-        setMessageTone("success");
-        setMessage(`Dry run OK — ${result.rowCount} row(s) ready to import.`);
-      } else {
-        setMessageTone("error");
-        setMessage(`Dry run found ${result.errors.length} problem(s). Fix the file and try again.`);
-      }
+      await runDryRunForPhase(phase.meetingId, csvText);
     } catch (error) {
       setMessageTone("error");
       setMessage(isApiError(error) ? error.message : "Dry run failed");
@@ -184,8 +193,21 @@ export function EntriesImportPage({ meetingId }: EntriesImportPageProps) {
       setFileName(null);
       setFileInputKey((current) => current + 1);
     } catch (error) {
-      setMessageTone("error");
-      setMessage(isApiError(error) ? error.message : "Import failed");
+      if (isApiError(error) && error.code === "csv_invalid") {
+        try {
+          await runDryRunForPhase(phase.meetingId, csvText);
+          setMessageTone("error");
+          setMessage(
+            "Import blocked because the file no longer matches the meeting. Review the dry run errors below.",
+          );
+        } catch (dryError) {
+          setMessageTone("error");
+          setMessage(isApiError(dryError) ? dryError.message : "Dry run failed");
+        }
+      } else {
+        setMessageTone("error");
+        setMessage(isApiError(error) ? error.message : "Import failed");
+      }
     } finally {
       setPending(false);
     }
@@ -194,7 +216,9 @@ export function EntriesImportPage({ meetingId }: EntriesImportPageProps) {
   return (
     <div className="shell shell--wide">
       <header className="shell__header">
-        <p className="shell__eyebrow">Race Secretary</p>
+        <p className="shell__eyebrow">
+          {phase.kind === "ready" ? phase.eyebrow : "Official"}
+        </p>
         <h1 className="shell__title">Import entries</h1>
         <p className="shell__lede">
           Download the sample CSV, run a dry run to check errors, then commit when the file is

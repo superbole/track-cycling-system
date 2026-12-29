@@ -574,10 +574,12 @@ body {
 .start-list-row--dragging .start-list-row__surface {
   opacity: 1;
   transform: scale(1.02);
-  box-shadow:
-    0 6px 16px rgb(11 61 46 / 18%),
-    0 0 0 2px #2f6f4f;
-  background: #f7fcf9;
+  box-shadow: 0 8px 20px rgb(11 61 46 / 22%);
+  background: #eef5f1;
+}
+
+.start-list-drag-handle {
+  touch-action: pan-y;
 }
 
 .start-list-row__surface {

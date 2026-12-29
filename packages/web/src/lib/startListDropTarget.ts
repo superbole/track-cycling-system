@@ -1,5 +1,4 @@
-import { type DropPlacement, dropPlacementForDrag } from "./startListReorder.js";
-import type { DraftState } from "./startListDraft.js";
+import { type DropPlacement } from "./startListReorder.js";
 
 export type ListSection = "rail" | "blue" | "plain";
 
@@ -69,17 +68,9 @@ export function dropzoneInsertActive(
   return Boolean(preview && draggingId && preview.section === section && preview.entryId === null);
 }
 
-export function placementForDrop(
-  draft: DraftState,
-  draggingId: string,
-  target: PointerDropHit,
-  useRailSides: boolean,
-): DropPlacement {
+export function placementForDrop(target: PointerDropHit): DropPlacement {
   if (target.entryId === null) {
     return "end";
   }
-  if (target.after) {
-    return "after";
-  }
-  return dropPlacementForDrag(draft, draggingId, target.entryId, useRailSides);
+  return target.after ? "after" : "before";
 }

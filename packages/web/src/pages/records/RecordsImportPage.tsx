@@ -8,6 +8,7 @@ import {
   isRecordsApiError,
 } from "../../api/recordsApi";
 import { effectiveOfficialRoles } from "../../lib/entryPermissions";
+import { officialEyebrowFromAuth } from "../../lib/officialRoleLabels.js";
 import { newIdempotencyKey } from "../../lib/idempotency";
 import { canImportRecords } from "../../lib/recordsPermissions";
 
@@ -21,6 +22,7 @@ type Phase =
       meetingName: string;
       level: "national" | "provincial";
       province: string | null;
+      eyebrow: string;
     }
   | { kind: "error"; message: string };
 
@@ -68,6 +70,7 @@ export function RecordsImportPage({ meetingId }: RecordsImportPageProps) {
             meetingName: meeting.name,
             level: meeting.level,
             province: meeting.province,
+            eyebrow: officialEyebrowFromAuth(auth),
           });
         }
       } catch (error) {
@@ -131,7 +134,9 @@ export function RecordsImportPage({ meetingId }: RecordsImportPageProps) {
   return (
     <div className="shell shell--wide">
       <header className="shell__header">
-        <p className="shell__eyebrow">Race Secretary</p>
+        <p className="shell__eyebrow">
+          {phase.kind === "ready" ? phase.eyebrow : "Official"}
+        </p>
         <h1 className="shell__title">Import records</h1>
         <p className="shell__lede">
           Upload the Cycling SA workbook (.xlsx) or a CSV export. V1 reads the 1500 m (rolling

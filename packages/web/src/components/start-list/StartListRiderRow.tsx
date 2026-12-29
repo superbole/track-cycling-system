@@ -1,6 +1,11 @@
 import type { RiderStatusCode, StartListEntryOfficial } from "@tcs/shared";
-import { useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { DropIndicatorPosition } from "../../lib/startListDropTarget.js";
+import {
+  START_LIST_LONG_PRESS_MS,
+  gripMoveCancelsLongPress,
+  startListPickUpHaptic,
+} from "../../lib/startListGripDrag.js";
 import type { SwipeAction } from "../../lib/startListPermissions.js";
 
 const SWIPE_COMMIT_PX = 72;
@@ -64,6 +69,34 @@ export function StartListRiderRow({
   const swipeMode = useRef<"undecided" | "horizontal" | "vertical">("undecided");
   const swipeActive = useRef(false);
   const pointerIdRef = useRef<number | null>(null);
+  const gripPointerIdRef = useRef<number | null>(null);
+  const gripHandleRef = useRef<HTMLButtonElement | null>(null);
+  const gripStartRef = useRef({ x: 0, y: 0 });
+  const gripDragActiveRef = useRef(false);
+  const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const longPressCancelledRef = useRef(false);
+
+  useEffect(() => {
+    return () => {
+      if (longPressTimerRef.current) {
+        clearTimeout(longPressTimerRef.current);
+      }
+    };
+  }, []);
+
+  const clearGripLongPress = () => {
+    if (longPressTimerRef.current) {
+      clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+    gripPointerIdRef.current = null;
+    longPressCancelledRef.current = false;
+  };
+
+  const resetGripDrag = () => {
+    clearGripLongPress();
+    gripDragActiveRef.current = false;
+  };
   const label = `#${row.entry.raceNumber} ${row.entry.firstName} ${row.entry.lastName}`;
   const scratch = row.status === "DNS" || row.status === "WD";
   const showLeftReveal = offset < -SWIPE_LABEL_PX && swipe.left;
@@ -147,23 +180,61 @@ export function StartListRiderRow({
   };
 
   const onHandlePointerDown = (event: React.PointerEvent) => {
-    if (!canReorder || !reorderHandle) {
+    if (!canReorder || !reorderHandle || gripDragActiveRef.current) {
       return;
     }
-    event.preventDefault();
-    reorderHandle.onGrab();
-    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+    const handle = event.currentTarget as HTMLButtonElement;
+    gripHandleRef.current = handle;
+    gripPointerIdRef.current = event.pointerId;
+    gripStartRef.current = { x: event.clientX, y: event.clientY };
+    longPressCancelledRef.current = false;
+    const pointerId = event.pointerId;
+    longPressTimerRef.current = setTimeout(() => {
+      longPressTimerRef.current = null;
+      if (longPressCancelledRef.current || gripPointerIdRef.current !== pointerId || !reorderHandle) {
+        return;
+      }
+      gripDragActiveRef.current = true;
+      startListPickUpHaptic();
+      reorderHandle.onGrab();
+      try {
+        gripHandleRef.current?.setPointerCapture(pointerId);
+      } catch {
+        /* pointer already released */
+      }
+    }, START_LIST_LONG_PRESS_MS);
   };
 
   const onHandlePointerMove = (event: React.PointerEvent) => {
-    if (!reorderHandle?.dragging) {
+    if (!reorderHandle) {
       return;
     }
+    if (!gripDragActiveRef.current) {
+      if (
+        gripPointerIdRef.current !== event.pointerId ||
+        longPressCancelledRef.current ||
+        longPressTimerRef.current == null
+      ) {
+        return;
+      }
+      const dx = event.clientX - gripStartRef.current.x;
+      const dy = event.clientY - gripStartRef.current.y;
+      if (gripMoveCancelsLongPress(dx, dy)) {
+        longPressCancelledRef.current = true;
+        clearGripLongPress();
+      }
+      return;
+    }
+    event.preventDefault();
     reorderHandle.onPointerMove(event.clientX, event.clientY);
   };
 
   const onHandlePointerUp = (event: React.PointerEvent) => {
     if (!reorderHandle) {
+      return;
+    }
+    if (!gripDragActiveRef.current) {
+      clearGripLongPress();
       return;
     }
     reorderHandle.onCompleteDrop(event.clientX, event.clientY);
@@ -172,6 +243,14 @@ export function StartListRiderRow({
     } catch {
       /* already released */
     }
+    resetGripDrag();
+  };
+
+  const onHandlePointerCancel = () => {
+    if (gripDragActiveRef.current) {
+      reorderHandle?.onCancelDrag();
+    }
+    resetGripDrag();
   };
 
   return (
@@ -221,7 +300,7 @@ export function StartListRiderRow({
             onPointerDown={onHandlePointerDown}
             onPointerMove={onHandlePointerMove}
             onPointerUp={onHandlePointerUp}
-            onPointerCancel={reorderHandle.onCancelDrag}
+            onPointerCancel={onHandlePointerCancel}
           >
             <svg
               className="start-list-drag-grip"
