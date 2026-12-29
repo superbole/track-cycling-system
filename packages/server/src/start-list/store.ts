@@ -338,9 +338,9 @@ export function applyStartListClose(
   if (race.version !== expectedRaceVersion) {
     return null;
   }
-  const alreadyClosed = race.startListClosedAt != null;
-  const alreadyOpen = race.startListClosedAt == null;
-  if ((close && alreadyClosed) || (!close && alreadyOpen)) {
+  const alreadyInTargetState =
+    (close && race.startListClosedAt != null) || (!close && race.startListClosedAt == null);
+  if (alreadyInTargetState) {
     return toRaceResponse(race);
   }
   const now = utcNowIso();

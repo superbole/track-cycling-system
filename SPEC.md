@@ -732,7 +732,7 @@ Entry and rider GET responses include **CSA ID only for official roles** (not Li
 | POST | `/api/v1/races/{id}/start-list/close` / `open` | Close or reopen the start list |
 | PATCH | `/api/v1/races/{id}/riders/{entryId}/status` | Set status code |
 
-**Start list writes when closed:** A Race Secretary (or any role without PC override) who PUTs the start list or changes rider status fields while `start_list_closed_at` is set gets 409 `start_list_closed`. The PC may still edit a closed start list. Repeat close or open requests that leave the list in the same state return 200 with the current race without bumping `version` or changing `start_list_closed_at`.
+**Start list PUT when closed:** A Race Secretary (or any role without PC override) who PUTs the start list (order and membership) while `start_list_closed_at` is set gets 409 `start_list_closed`. The PC may still edit a closed start list. Rider status PATCH is governed by section 5.6 (WD and DNQ remain available to the Race Secretary after close until the race starts; DNS before start for Judge Referee; PC override as in the matrix). Repeat close or open requests that leave the list in the same state return 200 with the current race without bumping `version`, changing `start_list_closed_at`, or writing an audit row.
 
 **Scoring**
 

@@ -54,6 +54,30 @@ import {
   type EntryWriteAuditPermissions,
 } from "./write-guards.js";
 
+class EntriesImportAuditUnavailableError extends Error {
+  constructor() {
+    super("Entries import completed without audit metadata");
+    this.name = "EntriesImportAuditUnavailableError";
+  }
+}
+
+function requireEntriesImportAudit(
+  audit:
+    | {
+        auditPermission: EntryWriteAuditPermissions["auditAction"];
+        programmeLockedOverride: boolean;
+      }
+    | undefined,
+): {
+  auditPermission: EntryWriteAuditPermissions["auditAction"];
+  programmeLockedOverride: boolean;
+} {
+  if (!audit) {
+    throw new EntriesImportAuditUnavailableError();
+  }
+  return audit;
+}
+
 export type RegisterEntryRoutesOptions = {
   getDb: () => SqliteDatabase;
   resolveAuth: ResolveAuth;
@@ -217,17 +241,20 @@ export async function registerEntryRoutes(
             };
             return outcome.response;
           },
-          buildAudit: (after) => ({
-            meetingId: meeting.id,
-            actor: auditActorFromOfficialRequest(request, importAudit!.auditPermission),
-            action: "entries.import",
-            entity: "meeting",
-            entityId: meeting.id,
-            after: {
-              importedCount: after.importedCount,
-              programmeLockedOverride: importAudit!.programmeLockedOverride,
-            },
-          }),
+          buildAudit: (after) => {
+            const audit = requireEntriesImportAudit(importAudit);
+            return {
+              meetingId: meeting.id,
+              actor: auditActorFromOfficialRequest(request, audit.auditPermission),
+              action: "entries.import",
+              entity: "meeting",
+              entityId: meeting.id,
+              after: {
+                importedCount: after.importedCount,
+                programmeLockedOverride: audit.programmeLockedOverride,
+              },
+            };
+          },
           successStatus: 200,
         });
         return sendSafeWriteOutcome(reply, outcome);

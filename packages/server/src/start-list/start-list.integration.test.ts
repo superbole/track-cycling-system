@@ -1462,6 +1462,7 @@ describe("start lists (issue #14)", () => {
       const afterRepeatClose = RaceResponseSchema.parse(secondClose.json());
       expect(afterRepeatClose.version).toBe(closedRace.version);
       expect(afterRepeatClose.startListClosedAt).toBe(closedAt);
+      expect(listAuditEntries(db, { action: "start_list.close", raceId: race.id }).total).toBe(1);
 
       const firstOpen = await app.inject({
         method: "POST",
@@ -1491,6 +1492,7 @@ describe("start lists (issue #14)", () => {
       const afterRepeatOpen = RaceResponseSchema.parse(secondOpen.json());
       expect(afterRepeatOpen.version).toBe(openRace.version);
       expect(afterRepeatOpen.startListClosedAt).toBeNull();
+      expect(listAuditEntries(db, { action: "start_list.open", raceId: race.id }).total).toBe(1);
     } finally {
       await app.close();
       db.close();
