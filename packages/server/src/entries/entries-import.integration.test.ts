@@ -113,7 +113,14 @@ async function raceSecretaryCookie(
   sessionSecret: string,
   meetingId: string,
 ): Promise<string> {
-  return officialCookie(db, paths, sessionSecret, meetingId, ["race_secretary"], "Synthetic Secretary");
+  return officialCookie(
+    db,
+    paths,
+    sessionSecret,
+    meetingId,
+    ["race_secretary"],
+    "Synthetic Secretary",
+  );
 }
 
 describe("entries CSV import", () => {

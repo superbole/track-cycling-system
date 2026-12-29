@@ -185,7 +185,12 @@ export async function registerEntryRoutes(
       if (!params.ok) {
         return params.response;
       }
-      const parsedQuery = validateRequest(EntriesImportQuerySchema, request.query ?? {}, reply, "query");
+      const parsedQuery = validateRequest(
+        EntriesImportQuerySchema,
+        request.query ?? {},
+        reply,
+        "query",
+      );
       if (!parsedQuery.ok) {
         return parsedQuery.response;
       }

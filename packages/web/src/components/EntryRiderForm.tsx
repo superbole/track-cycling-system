@@ -56,8 +56,7 @@ export type EntryRiderFormProps = {
 
 function valuesFromEntry(entry?: EntryOfficialResponse): EntryFormValues {
   const storedGender = entry?.gender;
-  const gender: EntryFormGender =
-    storedGender === "W" ? "W" : storedGender === "M" ? "M" : "";
+  const gender: EntryFormGender = storedGender === "W" ? "W" : storedGender === "M" ? "M" : "";
   return {
     raceNumber: entry?.raceNumber ?? "",
     firstName: entry?.firstName ?? "",
@@ -164,22 +163,21 @@ export function EntryRiderForm({
       setLocalError("Select at least one event");
       return;
     }
-  const selectedGender: EntryRiderGender | null =
-    values.gender === "" ? null : values.gender;
-  if (!selectedGender) {
-    if (mode === "create" || canEditCategory || initial?.gender === "X") {
-      setLocalError("Choose Men or Women for this rider before saving.");
+    const selectedGender: EntryRiderGender | null = values.gender === "" ? null : values.gender;
+    if (!selectedGender) {
+      if (mode === "create" || canEditCategory || initial?.gender === "X") {
+        setLocalError("Choose Men or Women for this rider before saving.");
+        return;
+      }
+    }
+    if (mode === "create") {
+      onSubmit({ mode: "create", body: toCreateBody(values, selectedGender!) });
       return;
     }
-  }
-  if (mode === "create") {
-    onSubmit({ mode: "create", body: toCreateBody(values, selectedGender!) });
-    return;
-  }
-  const comparisonGender: EntryRiderGender =
-    selectedGender ??
-    (initial!.gender === "W" || initial!.gender === "M" ? initial!.gender : "M");
-  const body = toCreateBody(values, comparisonGender);
+    const comparisonGender: EntryRiderGender =
+      selectedGender ??
+      (initial!.gender === "W" || initial!.gender === "M" ? initial!.gender : "M");
+    const body = toCreateBody(values, comparisonGender);
     if (!initial) {
       setLocalError("Missing entry to edit");
       return;

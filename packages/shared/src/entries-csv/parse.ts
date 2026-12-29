@@ -154,12 +154,7 @@ export function parseEntriesCsv(
     }
   }
   if (nonEmptyRows > ENTRIES_IMPORT_MAX_ROWS) {
-    pushError(
-      errors,
-      1,
-      "row",
-      `CSV has too many rows (maximum ${ENTRIES_IMPORT_MAX_ROWS})`,
-    );
+    pushError(errors, 1, "row", `CSV has too many rows (maximum ${ENTRIES_IMPORT_MAX_ROWS})`);
     return { valid: false, rowCount: nonEmptyRows, errors, rows: [] };
   }
 

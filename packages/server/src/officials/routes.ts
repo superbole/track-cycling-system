@@ -35,7 +35,12 @@ import {
 } from "../auth/tokens.js";
 import type { SqliteDatabase } from "../db/open.js";
 import { MeetingUpdateError, PublishMeetingError } from "../auth/meetings.js";
-import { HttpClientError, mapHttpClientError, sendApiError, validateRequest } from "../http/index.js";
+import {
+  HttpClientError,
+  mapHttpClientError,
+  sendApiError,
+  validateRequest,
+} from "../http/index.js";
 import { applyCredentialNoStore } from "../security-headers.js";
 import { createRbacGuards } from "../rbac/index.js";
 import { hashWriteRequest } from "../safe-write/hash.js";

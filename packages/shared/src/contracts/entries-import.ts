@@ -9,7 +9,7 @@ export const ENTRIES_IMPORT_MAX_ROWS = 5_000;
 export const EntriesImportQuerySchema = z.object({
   dry_run: z
     .union([z.literal("true"), z.literal("1"), z.literal("false"), z.literal("0")])
-  .optional(),
+    .optional(),
 });
 
 export type EntriesImportQuery = z.infer<typeof EntriesImportQuerySchema>;

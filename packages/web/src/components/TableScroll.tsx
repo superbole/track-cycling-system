@@ -33,11 +33,7 @@ export function TableScroll({ children, className }: TableScrollProps) {
   return (
     <div
       ref={ref}
-      className={[
-        "table-scroll",
-        showCue ? "table-scroll--more-cols" : "",
-        className ?? "",
-      ]
+      className={["table-scroll", showCue ? "table-scroll--more-cols" : "", className ?? ""]
         .filter(Boolean)
         .join(" ")}
       data-testid="table-scroll"

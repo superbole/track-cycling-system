@@ -271,8 +271,10 @@ export async function fetchMeeting(meetingId: string): Promise<MeetingResponse> 
 }
 
 export async function fetchMeetingCategories(meetingId: string): Promise<CategoriesListResponse> {
-  return requestJson(`/api/v1/meetings/${encodeId(meetingId)}/categories`, { method: "GET" }, (data) =>
-    CategoriesListResponseSchema.parse(data),
+  return requestJson(
+    `/api/v1/meetings/${encodeId(meetingId)}/categories`,
+    { method: "GET" },
+    (data) => CategoriesListResponseSchema.parse(data),
   );
 }
 
