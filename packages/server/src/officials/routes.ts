@@ -15,7 +15,9 @@ import {
 } from "@tcs/shared";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { KeyObject } from "node:crypto";
+import { writeAuditEntry } from "../audit/write.js";
 import { auditActorFromOfficialRequest } from "../audit/request-actor.js";
+import type { PermissionAction } from "@tcs/shared";
 import {
   createOfficialWithRoles,
   getMeetingById,
@@ -25,10 +27,11 @@ import {
 } from "../auth/index.js";
 import { renderQrSvg } from "../auth/qr-svg.js";
 import {
-  issueQrToken,
+  issueQrTokenWithAfterPersist,
   materializeActiveQrToken,
-  reissueQrToken,
-  revokeQrToken,
+  type QrTokenRecord,
+  reissueQrTokenWithAfterPersist,
+  revokeQrTokenWithAfterPersist,
 } from "../auth/tokens.js";
 import type { SqliteDatabase } from "../db/open.js";
 import { sendApiError, validateRequest } from "../http/index.js";
@@ -42,9 +45,7 @@ import {
   type IssuedTokenIdempotencyStub,
   replayIdempotentIfPresent,
   replayIdempotentIfPresentAsync,
-  storeIdempotentSuccess,
-  stripRevokeResponseForIdempotency,
-  toIssuedTokenIdempotencyStub,
+  issuedTokenStubFromQrRecord,
 } from "./idempotent.js";
 import { listMeetingOfficials, loadOfficialRow } from "./store.js";
 
@@ -55,6 +56,25 @@ export type RegisterOfficialRoutesOptions = {
   publicUrl: string | undefined;
   qrPrivateKey: KeyObject;
 };
+
+function auditActorWithName(request: FastifyRequest, db: SqliteDatabase, action: PermissionAction) {
+  const actor = auditActorFromOfficialRequest(request, action);
+  if (request.auth?.kind === "official") {
+    const nameRow = db
+      .prepare(`SELECT person_name FROM Official WHERE id = ?`)
+      .get(request.auth.officialId) as { person_name: string | null } | undefined;
+    return {
+      role: actor.role,
+      tokenId: request.auth.tokenId,
+      name: nameRow?.person_name ?? null,
+    };
+  }
+  return {
+    role: actor.role,
+    tokenId: actor.tokenId ?? null,
+    name: null,
+  };
+}
 
 function parseIdempotencyKey(
   request: FastifyRequest,
@@ -128,8 +148,7 @@ function sendOfficialWriteError(reply: FastifyReply, error: unknown): FastifyRep
 }
 
 async function issuedTokenHttpResponse(
-  record:
-    Awaited<ReturnType<typeof issueQrToken>> | Awaited<ReturnType<typeof materializeActiveQrToken>>,
+  record: QrTokenRecord | Awaited<ReturnType<typeof materializeActiveQrToken>>,
 ): Promise<IssuedTokenHttpResponse> {
   if (!record) {
     throw new Error("Token not found");
@@ -269,6 +288,17 @@ export async function registerOfficialRoutes(
         meetingName: meeting.name,
         items,
       });
+      const tokensShown = items.filter((item) => item.token !== null).length;
+      if (tokensShown > 0) {
+        writeAuditEntry(db, {
+          meetingId: meeting.id,
+          actor: auditActorWithName(request, db, "manage_officials_and_qr"),
+          action: "official.qr_sheet_view",
+          entity: "meeting",
+          entityId: meeting.id,
+          after: { tokensShown },
+        });
+      }
       applyCredentialNoStore(reply);
       return reply.send(body);
     },
@@ -429,27 +459,27 @@ export async function registerOfficialRoutes(
         if (parsed.data.roles !== undefined) {
           patchInput.roles = parsed.data.roles;
         }
-        const { official } = patchOfficial(db, officialId, patchInput, {
-          actor,
-          audit: true,
-        });
-        const body = OfficialResponseSchema.parse({
-          id: official.id,
-          meetingId: official.meetingId,
-          personName: official.personName,
-          roles: [...official.roles],
-        });
-        const stored = storeIdempotentSuccess({
-          db,
-          sessionId: auth.sessionId,
-          key: rawKey,
-          method: "PATCH",
-          path,
-          body: request.body ?? {},
-          status: 200,
-          response: body,
-        });
-        return reply.send(stored);
+        const body = db.transaction(() => {
+          const { official } = patchOfficial(db, officialId, patchInput, {
+            actor,
+            audit: true,
+          });
+          const response = OfficialResponseSchema.parse({
+            id: official.id,
+            meetingId: official.meetingId,
+            personName: official.personName,
+            roles: [...official.roles],
+          });
+          insertIdempotencyRecord(db, {
+            sessionId: auth.sessionId,
+            key: rawKey,
+            requestHash: hashWriteRequest("PATCH", path, request.body ?? {}),
+            responseStatus: 200,
+            responseBody: response,
+          });
+          return response;
+        })();
+        return reply.send(body);
       } catch (error) {
         return sendOfficialWriteError(reply, error);
       }
@@ -526,22 +556,26 @@ export async function registerOfficialRoutes(
       const actor = auditActorFromOfficialRequest(request, "manage_officials_and_qr");
 
       try {
-        const token = await issueQrToken(db, options.qrPrivateKey, {
-          officialId: official.id,
-          publicUrl: options.publicUrl,
-          actor,
-        });
-        const body = await issuedTokenHttpResponse(token);
-        storeIdempotentSuccess({
+        const requestHash = hashWriteRequest("POST", path, request.body ?? {});
+        const token = await issueQrTokenWithAfterPersist(
           db,
-          sessionId: auth.sessionId,
-          key: rawKey,
-          method: "POST",
-          path,
-          body: request.body ?? {},
-          status: 201,
-          response: toIssuedTokenIdempotencyStub(body),
-        });
+          options.qrPrivateKey,
+          {
+            officialId: official.id,
+            publicUrl: options.publicUrl,
+            actor,
+          },
+          (record) => {
+            insertIdempotencyRecord(db, {
+              sessionId: auth.sessionId,
+              key: rawKey,
+              requestHash,
+              responseStatus: 201,
+              responseBody: issuedTokenStubFromQrRecord(record),
+            });
+          },
+        );
+        const body = await issuedTokenHttpResponse(token);
         applyCredentialNoStore(reply);
         return reply.status(201).send(body);
       } catch (error) {
@@ -654,55 +688,70 @@ export async function registerOfficialRoutes(
       const reissue = parsed.data.reissue === true;
 
       try {
+        const requestHash = hashWriteRequest("POST", path, request.body ?? {});
         let body: ReturnType<typeof RevokeTokenResponseSchema.parse>;
         if (reissue) {
-          if (tokenRow.revoked_at) {
-            return sendApiError(
-              reply,
-              409,
-              "token_already_revoked",
-              "This token is already revoked",
-            );
-          }
-          const replacement = await reissueQrToken(db, options.qrPrivateKey!, {
-            officialId: tokenRow.official_id,
-            publicUrl: options.publicUrl!,
-            actor,
-            reason: parsed.data.reason ?? "reissue",
-            revokeTokenId: params.data.tokenId,
-          });
-          const reissued = await issuedTokenHttpResponse(replacement);
-          const row = db
-            .prepare(`SELECT revoked_at FROM QrToken WHERE id = ?`)
-            .get(params.data.tokenId) as { revoked_at: string | null };
+          const { issued, revokedAt } = await reissueQrTokenWithAfterPersist(
+            db,
+            options.qrPrivateKey!,
+            {
+              officialId: tokenRow.official_id,
+              publicUrl: options.publicUrl!,
+              actor,
+              reason: parsed.data.reason ?? "reissue",
+              revokeTokenId: params.data.tokenId,
+            },
+            (result) => {
+              insertIdempotencyRecord(db, {
+                sessionId: auth.sessionId,
+                key: rawKey,
+                requestHash,
+                responseStatus: 200,
+                responseBody: {
+                  tokenId: params.data.tokenId,
+                  revokedAt: result.revokedAt,
+                  reissued: issuedTokenStubFromQrRecord(result.issued),
+                },
+              });
+            },
+          );
+          const reissued = await issuedTokenHttpResponse(issued);
           body = RevokeTokenResponseSchema.parse({
             tokenId: params.data.tokenId,
-            revokedAt: row.revoked_at ?? new Date().toISOString(),
+            revokedAt,
             reissued,
           });
         } else {
-          const row = revokeQrToken(db, {
-            tokenId: params.data.tokenId,
-            actor,
-            reason: parsed.data.reason ?? null,
-          });
+          const row = revokeQrTokenWithAfterPersist(
+            db,
+            {
+              tokenId: params.data.tokenId,
+              actor,
+              reason: parsed.data.reason ?? null,
+            },
+            () => {
+              const revoked = db
+                .prepare(`SELECT id, revoked_at FROM QrToken WHERE id = ?`)
+                .get(params.data.tokenId) as { id: string; revoked_at: string | null };
+              insertIdempotencyRecord(db, {
+                sessionId: auth.sessionId,
+                key: rawKey,
+                requestHash,
+                responseStatus: 200,
+                responseBody: {
+                  tokenId: revoked.id,
+                  revokedAt: revoked.revoked_at!,
+                  reissued: null,
+                },
+              });
+            },
+          );
           body = RevokeTokenResponseSchema.parse({
             tokenId: row.id,
             revokedAt: row.revoked_at!,
             reissued: null,
           });
         }
-
-        storeIdempotentSuccess({
-          db,
-          sessionId: auth.sessionId,
-          key: rawKey,
-          method: "POST",
-          path,
-          body: request.body ?? {},
-          status: 200,
-          response: stripRevokeResponseForIdempotency(body),
-        });
         if (body.reissued) {
           applyCredentialNoStore(reply);
         }

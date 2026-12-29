@@ -5,10 +5,13 @@ import {
   IDEMPOTENCY_KEY_HEADER,
   OfficialsListResponseSchema,
   OfficialResponseSchema,
+  PrintableQrSheetResponseSchema,
   RevokeTokenResponseSchema,
 } from "@tcs/shared";
 import { afterEach, describe, expect, it } from "vitest";
+import { listAuditEntries } from "../audit/index.js";
 import { buildApp } from "../app.js";
+import { utcNowIso } from "../db/time.js";
 import {
   SESSION_COOKIE_NAME,
   createMeeting,
@@ -318,6 +321,147 @@ describe("officials and QR routes (SPEC.md 5.6)", () => {
         payload: { personName: "Synthetic Official", roles: ["race_secretary"] },
       });
       expect(res.statusCode, JSON.stringify(res.json())).toBe(200);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("audits printable QR sheet views with live token count", async () => {
+    const { db, sessionSecret, paths } = await openTestDb();
+    const keys = loadQrSigningKey(paths);
+    const meeting = await seedMeeting(db);
+    const judge = createOfficialWithRoles(db, {
+      meetingId: meeting.id,
+      personName: "Sheet Judge",
+      roles: ["judge"],
+    });
+    await issueQrToken(db, keys.privateKey, {
+      officialId: judge.id,
+      publicUrl: PUBLIC_URL,
+      actor: { role: "system_admin" },
+    });
+    const { cookie: rsCookie } = await officialSessionCookie(db, paths, sessionSecret, meeting.id, [
+      "race_secretary",
+    ]);
+    const app = await buildApp({
+      db,
+      resolveAuth: createResolveAuth({ getDb: () => db, sessionSecret }),
+      sessionSecret,
+      qrPublicKey: keys.publicKey,
+      qrPrivateKey: keys.privateKey,
+      cookieSecure: false,
+      publicUrl: PUBLIC_URL,
+    });
+    try {
+      const before = listAuditEntries(db, { action: "official.qr_sheet_view" }).total;
+      const sheet = await app.inject({
+        method: "GET",
+        url: `/api/v1/meetings/${meeting.id}/officials/printable-qr-sheet`,
+        headers: { cookie: rsCookie },
+      });
+      expect(sheet.statusCode).toBe(200);
+      const parsed = PrintableQrSheetResponseSchema.parse(sheet.json());
+      const withTokens = parsed.items.filter((item) => item.token !== null).length;
+      expect(withTokens).toBeGreaterThan(0);
+      const listed = listAuditEntries(db, { action: "official.qr_sheet_view" });
+      expect(listed.total).toBe(before + 1);
+      const entry = listed.entries[0];
+      expect(entry?.actorRole).toBe("race_secretary");
+      expect(entry?.after).toEqual({ tokensShown: withTokens });
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("omits expired tokens from the printable sheet", async () => {
+    const { db, sessionSecret, paths } = await openTestDb();
+    const keys = loadQrSigningKey(paths);
+    const meeting = await seedMeeting(db);
+    const judge = createOfficialWithRoles(db, {
+      meetingId: meeting.id,
+      personName: "Expired Judge",
+      roles: ["judge"],
+    });
+    const token = await issueQrToken(db, keys.privateKey, {
+      officialId: judge.id,
+      publicUrl: PUBLIC_URL,
+      actor: { role: "system_admin" },
+    });
+    db.prepare(`UPDATE QrToken SET expires_at = ? WHERE id = ?`).run(
+      utcNowIso(new Date(Date.now() - 60_000)),
+      token.id,
+    );
+    const { cookie: rsCookie } = await officialSessionCookie(db, paths, sessionSecret, meeting.id, [
+      "race_secretary",
+    ]);
+    const app = await buildApp({
+      db,
+      resolveAuth: createResolveAuth({ getDb: () => db, sessionSecret }),
+      sessionSecret,
+      qrPublicKey: keys.publicKey,
+      qrPrivateKey: keys.privateKey,
+      cookieSecure: false,
+      publicUrl: PUBLIC_URL,
+    });
+    try {
+      const sheet = await app.inject({
+        method: "GET",
+        url: `/api/v1/meetings/${meeting.id}/officials/printable-qr-sheet`,
+        headers: { cookie: rsCookie },
+      });
+      expect(sheet.statusCode).toBe(200);
+      const parsed = PrintableQrSheetResponseSchema.parse(sheet.json());
+      const judgeRow = parsed.items.find((item) => item.officialId === judge.id);
+      expect(judgeRow?.token).toBeNull();
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("stores token generate idempotency in the same transaction as the issue", async () => {
+    const { db, sessionSecret, paths } = await openTestDb();
+    const keys = loadQrSigningKey(paths);
+    const meeting = await seedMeeting(db);
+    const judge = createOfficialWithRoles(db, {
+      meetingId: meeting.id,
+      personName: "Idempotent Judge",
+      roles: ["judge"],
+    });
+    const { cookie: rsCookie } = await officialSessionCookie(db, paths, sessionSecret, meeting.id, [
+      "race_secretary",
+    ]);
+    const app = await buildApp({
+      db,
+      resolveAuth: createResolveAuth({ getDb: () => db, sessionSecret }),
+      sessionSecret,
+      qrPublicKey: keys.publicKey,
+      qrPrivateKey: keys.privateKey,
+      cookieSecure: false,
+      publicUrl: PUBLIC_URL,
+    });
+    try {
+      const payload = { officialId: judge.id };
+      const first = await app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meeting.id}/tokens/generate`,
+        headers: { cookie: rsCookie, [IDEMPOTENCY_KEY_HEADER]: "gen-atomic-1" },
+        payload,
+      });
+      const second = await app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meeting.id}/tokens/generate`,
+        headers: { cookie: rsCookie, [IDEMPOTENCY_KEY_HEADER]: "gen-atomic-1" },
+        payload,
+      });
+      expect(first.statusCode).toBe(201);
+      expect(second.statusCode).toBe(201);
+      const activeCount = db
+        .prepare(`SELECT COUNT(*) AS c FROM QrToken WHERE official_id = ? AND revoked_at IS NULL`)
+        .get(judge.id) as { c: number };
+      expect(activeCount.c).toBe(1);
     } finally {
       await app.close();
       db.close();

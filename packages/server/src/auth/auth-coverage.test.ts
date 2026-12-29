@@ -405,6 +405,13 @@ describe("auth coverage edges", () => {
         "https://tcs.example.local",
       );
       expect(materialized?.loginUrl).toContain("#t=");
+      db.prepare(`UPDATE QrToken SET expires_at = ? WHERE id = ?`).run(
+        utcNowIso(new Date(Date.now() - 60_000)),
+        token.id,
+      );
+      expect(
+        await materializeActiveQrToken(db, keys.privateKey, token.id, "https://tcs.example.local"),
+      ).toBeNull();
       revokeQrToken(db, { tokenId: token.id, actor: { role: "system_admin" } });
       expect(
         await materializeActiveQrToken(db, keys.privateKey, token.id, "https://tcs.example.local"),

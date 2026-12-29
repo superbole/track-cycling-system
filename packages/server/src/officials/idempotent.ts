@@ -1,4 +1,5 @@
 import type { OfficialRole } from "@tcs/shared";
+import type { QrTokenRecord } from "../auth/tokens.js";
 import type { FastifyReply } from "fastify";
 import type { WriteAuditEntryInput } from "../audit/write.js";
 import { writeAuditEntry } from "../audit/write.js";
@@ -38,6 +39,19 @@ export type IssuedTokenHttpResponse = {
   loginUrl: string;
   qrSvg: string;
 };
+
+export function issuedTokenStubFromQrRecord(record: QrTokenRecord): IssuedTokenIdempotencyStub {
+  return {
+    __kind: ISSUED_TOKEN_IDEMPOTENCY_KIND,
+    id: record.id,
+    officialId: record.officialId,
+    meetingId: record.meetingId,
+    issuedAt: record.issuedAt,
+    expiresAt: record.expiresAt,
+    roles: record.roles,
+    name: record.name,
+  };
+}
 
 export function toIssuedTokenIdempotencyStub(
   body: IssuedTokenHttpResponse,
