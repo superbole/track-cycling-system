@@ -1,0 +1,6 @@
+# Approved commit SHAs for Trivy GitHub Actions (issue #192).
+# Format: <action> <40-character-sha>
+# A new Trivy version needs review and must be added here in the same PR as the bump.
+# See SECURITY.md for the approval steps.
+
+aquasecurity/trivy-action ed142fd0673e97e23eac54620cfb913e5ce36c25
