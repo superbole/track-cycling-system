@@ -9,6 +9,8 @@ describe("isPrivateOrLocalhostHost", () => {
     expect(isPrivateOrLocalhostHost("192.168.1.10")).toBe(true);
     expect(isPrivateOrLocalhostHost("10.0.0.5")).toBe(true);
     expect(isPrivateOrLocalhostHost("172.16.0.2")).toBe(true);
+    expect(isPrivateOrLocalhostHost("[::1]")).toBe(true);
+    expect(isPrivateOrLocalhostHost("::1")).toBe(true);
   });
 
   it("treats public hostnames and IPs as non-private", () => {

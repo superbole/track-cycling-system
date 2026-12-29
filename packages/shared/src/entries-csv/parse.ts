@@ -7,6 +7,7 @@ import {
   type EntryDiscipline,
   type EntryRiderGender,
 } from "../contracts/entries.js";
+import { ENTRIES_IMPORT_MAX_ROWS } from "../contracts/entries-import.js";
 import { ENTRIES_CSV_COLUMNS, ENTRIES_CSV_HEADER, type EntriesCsvColumn } from "./constants.js";
 import { parseCsvRows } from "./rfc4180.js";
 
@@ -145,11 +146,21 @@ export function parseEntriesCsv(
   const headerCells = rawRows[0]!.map((cell) => cell.trim());
   if (headerCells.join(",") !== ENTRIES_CSV_HEADER) {
     pushError(errors, 1, "header", `Header must be exactly: ${ENTRIES_CSV_HEADER}`);
-    return { valid: false, rowCount: 0, errors, rowNumbers: [], rows };
+    return { valid: false, rowCount: 0, errors, rowNumbers: [], rows: [] };
   }
 
   const dataRows = rawRows.slice(1);
   let rowCount = 0;
+  let nonEmptyRows = 0;
+  for (const cells of dataRows) {
+    if (!cells.every((cell) => cell.trim() === "")) {
+      nonEmptyRows += 1;
+    }
+  }
+  if (nonEmptyRows > ENTRIES_IMPORT_MAX_ROWS) {
+    pushError(errors, 1, "row", `CSV has too many rows (maximum ${ENTRIES_IMPORT_MAX_ROWS})`);
+    return { valid: false, rowCount: nonEmptyRows, errors, rowNumbers: [], rows: [] };
+  }
 
   for (let index = 0; index < dataRows.length; index += 1) {
     const cells = dataRows[index]!;

@@ -7,7 +7,10 @@ import { fileURLToPath } from "node:url";
  */
 export function resolveSampleEntriesCsvPath(): string {
   const fromEnv = process.env.TCS_SAMPLE_ENTRIES_CSV;
-  if (fromEnv && existsSync(fromEnv)) {
+  if (fromEnv) {
+    if (!existsSync(fromEnv)) {
+      throw new Error(`TCS_SAMPLE_ENTRIES_CSV is set but the file does not exist: ${fromEnv}`);
+    }
     return fromEnv;
   }
 
@@ -23,4 +26,15 @@ export function resolveSampleEntriesCsvPath(): string {
   }
 
   return cwdDoc;
+}
+
+/** Fail fast at startup when the sample CSV is missing (issue #163). */
+export function assertSampleEntriesCsvAvailable(): void {
+  const filePath = resolveSampleEntriesCsvPath();
+  if (!existsSync(filePath)) {
+    const hint = process.env.TCS_SAMPLE_ENTRIES_CSV
+      ? `TCS_SAMPLE_ENTRIES_CSV=${process.env.TCS_SAMPLE_ENTRIES_CSV}`
+      : "default docs/sample-entries.csv";
+    throw new Error(`Sample entries CSV not found (${hint}).`);
+  }
 }

@@ -1,3 +1,5 @@
 -- Version marker for #210 (live-screen official created with each meeting).
--- Existing meetings are backfilled in application code on every database open via
--- backfillLiveScreenOfficials() in packages/server/src/db/init.ts (idempotent; no SQL DML here).
+-- Backfill is deliberately not in SQL: it must call the audit helper so each created
+-- live-screen official gets an official.create audit row. Existing meetings are
+-- backfilled in application code on every database open via backfillLiveScreenOfficials()
+-- in packages/server/src/db/init.ts (idempotent; no SQL DML here).

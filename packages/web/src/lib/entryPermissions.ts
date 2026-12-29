@@ -91,11 +91,10 @@ export function canChangeEntryProgramme(roles: readonly Role[], programmeLocked:
   );
 }
 
+/** SPEC.md 5.6: day-entry add/correct uses add_scratch_* (before/after close). */
 export function canAddOrEditEntries(roles: readonly Role[]): boolean {
   return (
-    canPerform(roles, "add_scratch_before_close") ||
-    canPerform(roles, "add_scratch_after_close") ||
-    canPerform(roles, "change_category_before_racing")
+    canPerform(roles, "add_scratch_before_close") || canPerform(roles, "add_scratch_after_close")
   );
 }
 

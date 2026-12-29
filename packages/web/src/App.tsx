@@ -36,7 +36,7 @@ function HomePage() {
             setSession(me);
           }
         } catch (error) {
-          if (!cancelled && (!isApiError(error) || error.status !== 401)) {
+          if (!cancelled && isApiError(error) && error.status === 401) {
             setSession(null);
           }
         }

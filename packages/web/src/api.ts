@@ -102,6 +102,10 @@ async function parseError(response: Response): Promise<ApiError> {
   }
 }
 
+function encodeId(segment: string): string {
+  return encodeURIComponent(segment);
+}
+
 async function requestJson<T>(
   path: string,
   init: RequestInit | undefined,
@@ -261,19 +265,21 @@ export async function qrLogin(token: string): Promise<AuthMeResponse> {
 }
 
 export async function fetchMeeting(meetingId: string): Promise<MeetingResponse> {
-  return requestJson(`/api/v1/meetings/${meetingId}`, { method: "GET" }, (data) =>
+  return requestJson(`/api/v1/meetings/${encodeId(meetingId)}`, { method: "GET" }, (data) =>
     MeetingResponseSchema.parse(data),
   );
 }
 
 export async function fetchMeetingCategories(meetingId: string): Promise<CategoriesListResponse> {
-  return requestJson(`/api/v1/meetings/${meetingId}/categories`, { method: "GET" }, (data) =>
-    CategoriesListResponseSchema.parse(data),
+  return requestJson(
+    `/api/v1/meetings/${encodeId(meetingId)}/categories`,
+    { method: "GET" },
+    (data) => CategoriesListResponseSchema.parse(data),
   );
 }
 
 export async function fetchEntries(meetingId: string): Promise<EntriesListResponse> {
-  return requestJson(`/api/v1/meetings/${meetingId}/entries`, { method: "GET" }, (data) =>
+  return requestJson(`/api/v1/meetings/${encodeId(meetingId)}/entries`, { method: "GET" }, (data) =>
     EntriesListResponseSchema.parse(data),
   );
 }
@@ -285,7 +291,7 @@ export async function createEntry(
 ): Promise<EntryOfficialResponse> {
   const body = CreateEntryInputSchema.parse(input);
   return writeEntryJson(
-    `/api/v1/meetings/${meetingId}/entries`,
+    `/api/v1/meetings/${encodeId(meetingId)}/entries`,
     {
       method: "POST",
       body: JSON.stringify(body),
@@ -304,7 +310,7 @@ export async function updateEntry(
 ): Promise<EntryOfficialResponse> {
   const body = UpdateEntryInputSchema.parse({ ...input, version: expectedVersion });
   return writeEntryJson(
-    `/api/v1/meetings/${meetingId}/entries/${entryId}`,
+    `/api/v1/meetings/${encodeId(meetingId)}/entries/${encodeId(entryId)}`,
     {
       method: "PATCH",
       body: JSON.stringify(body),
@@ -333,7 +339,7 @@ export async function dryRunEntriesImport(
   csv: string,
 ): Promise<EntriesImportDryRunResponse> {
   return requestJson(
-    `/api/v1/meetings/${meetingId}/entries/import?dry_run=true`,
+    `/api/v1/meetings/${encodeId(meetingId)}/entries/import?dry_run=true`,
     { method: "POST", body: JSON.stringify({ csv }) },
     (data) => EntriesImportDryRunResponseSchema.parse(data),
   );
@@ -345,7 +351,7 @@ export async function commitEntriesImport(
   idempotencyKey: string,
 ): Promise<EntriesImportResponse> {
   return requestJson(
-    `/api/v1/meetings/${meetingId}/entries/import`,
+    `/api/v1/meetings/${encodeId(meetingId)}/entries/import`,
     {
       method: "POST",
       body: JSON.stringify({ csv }),

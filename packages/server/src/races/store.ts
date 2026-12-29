@@ -155,11 +155,7 @@ function assertRiddenDistanceInBounds(
   }
 }
 
-function assertDistancesEditable(
-  meeting: MeetingRow,
-  row: RaceRow,
-  changingDistance: boolean,
-): void {
+function assertDistancesEditable(meeting: MeetingRow, changingDistance: boolean): void {
   if (!changingDistance) {
     return;
   }
@@ -336,7 +332,7 @@ export function applyRaceUpdate(
     distancePatch.sprintIntervalLaps = patch.sprintIntervalLaps;
   }
   const changingDistance = distanceFieldsChanged(current, distancePatch);
-  assertDistancesEditable(meeting, current, changingDistance);
+  assertDistancesEditable(meeting, changingDistance);
 
   const nextCategories = patch.categories ?? parseCategories(current.categories);
   if (patch.categories) {
@@ -458,6 +454,18 @@ export function applyRaceShorten(
       "shorten_not_shorter",
       400,
       "New distance must be shorter than the current ridden distance",
+    );
+  }
+
+  if (
+    current.discipline === "points" &&
+    current.sprintIntervalLaps != null &&
+    distance.laps < current.sprintIntervalLaps
+  ) {
+    throw new RaceWriteError(
+      "shorten_below_sprint_interval",
+      422,
+      "Points Race cannot be shortened below its sprint interval",
     );
   }
 

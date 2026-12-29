@@ -548,7 +548,7 @@ describe("POST /api/v1/auth/qr and session lifecycle", () => {
           publicUrl: PUBLIC_URL,
           actor: { role: "system_admin" },
         }),
-      ).rejects.toThrow(/no roles/);
+      ).rejects.toThrow(/no assigned roles/);
 
       const row = db.prepare(`SELECT revoked_at FROM QrToken WHERE id = ?`).get(token.id) as {
         revoked_at: string | null;

@@ -13,6 +13,14 @@ function parseHostname(publicUrl: string): string | undefined {
   }
 }
 
+function unwrapIpv6Hostname(hostname: string): string {
+  const trimmed = hostname.toLowerCase();
+  if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
+    return trimmed.slice(1, -1);
+  }
+  return trimmed;
+}
+
 function isIpv4(host: string): boolean {
   return /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host);
 }
@@ -30,7 +38,7 @@ function ipv4ToInt(host: string): number | undefined {
 
 /** True for localhost names and RFC1918 / link-local IPv4 (SPEC.md 5.2 venue LAN). */
 export function isPrivateOrLocalhostHost(hostname: string): boolean {
-  const host = hostname.toLowerCase();
+  const host = unwrapIpv6Hostname(hostname);
   if (host === "localhost" || host.endsWith(".localhost")) {
     return true;
   }

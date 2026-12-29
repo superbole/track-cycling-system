@@ -74,13 +74,14 @@ API: `GET/POST /api/v1/meetings/{id}/races`, `GET/PATCH /api/v1/races/{id}`, `PA
 
 - Every save uses an **Idempotency-Key** tied to that exact request body. If the network drops after the server saved but before your phone got the response, retry the same save (same fields) and the same key returns the original success instead of duplicating the change. If you change the form after a failed save, the app issues a new key so the server does not respond with `idempotency_key_reuse`.
 - If someone else changed the same entry first, the server returns **409 Conflict** with the current entry (including fresh `version` and `riderVersion`).
-- The app shows a **Conflict on save** banner. Tap **Reload entry from server**, review the server copy beside your draft, adjust if needed, and save again. Do not discard your draft until you have compared the two.
-- If the save is not confirmed, the form stays open with your draft marked as unsaved until you retry or cancel (SPEC.md 6.4).
+- The app shows a **Conflict on save** banner with a one-line summary of the server copy (race number, name, entry version, rider version). Tap **Reload entry from server** to replace your draft with that copy, then edit and save again. There is no side-by-side field diff on this screen yet.
+- If the save is not confirmed, the form stays open and keeps your draft in memory until you retry or cancel; reloading the page discards unsaved edits (SPEC.md 6.4).
 
 #### Import entries CSV
 
 - V1 import **adds new riders only**. A race number already in the meeting is rejected (dry run and commit). Merge-on-reimport is deferred to issue #146; correct existing rows on the **Entries** form instead.
-- Download the sample CSV from **Import CSV** on the home screen or Entries page (`/meetings/{meetingId}/entries/import`), or `GET /api/v1/entries/sample.csv` (same file as `docs/sample-entries.csv`). Use synthetic data only in demos.
+- Download the sample CSV from **Import CSV** on the home screen or Entries page (`/meetings/{meetingId}/entries/import`), or `GET /api/v1/entries/sample.csv`. The server serves `docs/sample-entries.csv` unless the operator sets **`TCS_SAMPLE_ENTRIES_CSV`** to another readable path on the meeting device. Use synthetic data only in demos.
+- Import accepts up to **5 MiB** of CSV text and a shared row cap (see API schema). Larger files are rejected before commit.
 - Prepare your file with the exact header row from SPEC.md 7.1.
 - Choose the file, run **Dry run**, fix every listed row/column error, then **Import entries** to commit (writes are idempotent and audited). Dry run also flags, per row: a **duplicate CSA ID** in the file, a **rider already entered** in this meeting (same stored CSA ID), or a **CSA ID tied to a different name or gender** than the row.
 - API: `POST /api/v1/meetings/{id}/entries/import?dry_run=true` then `POST .../import` with `Idempotency-Key` and `{ "csv": "..." }` body. Race Secretary, Race Director and PC override may import.

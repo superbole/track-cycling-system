@@ -1011,7 +1011,7 @@ describe("admin route edge cases", () => {
       expect(invalid.statusCode).toBe(400);
       expect(invalid.json()).toEqual({
         error: {
-          code: "bad_request",
+          code: "invalid_dates",
           message: "End date must be on or after start date",
         },
       });

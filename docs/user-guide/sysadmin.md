@@ -35,8 +35,11 @@ Source of truth: SPEC.md 2.3 and `.env.example`. Secrets never go in the image, 
 | `TCS_TRUST_PROXY` | Reverse proxy whose forwarded client IP is trusted | unset → ignore forwarded headers |
 | `TCS_SESSION_SECRET` | Signs session cookies | generated and stored under `TCS_DATA_DIR` if unset |
 | `TCS_COOKIE_SECURE` | Session cookie `Secure` flag (`true`/`false` or `1`/`0`) | `true` in cloud mode and when `TCS_PUBLIC_URL` is `https://`; see Session cookies below |
+| `TCS_SAMPLE_ENTRIES_CSV` | Readable path served by `GET /api/v1/entries/sample.csv` | `docs/sample-entries.csv` in the repo or image when unset |
 
 Copy `.env.example` to `.env` for compose. Never commit `.env`.
+
+The server refuses to start when the resolved sample CSV path is missing. If `TCS_SAMPLE_ENTRIES_CSV` is set but the file does not exist, startup fails immediately (no fallback to the default path). The Docker smoke check verifies `docs/sample-entries.csv` is present in the production image.
 
 ### Session cookies (`TCS_COOKIE_SECURE`)
 

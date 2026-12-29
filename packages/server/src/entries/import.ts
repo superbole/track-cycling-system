@@ -33,6 +33,7 @@ export type EntriesImportCommitOutcome = {
   response: EntriesImportCommitResponse;
   auditPermission: PermissionAction;
   programmeLockedOverride: boolean;
+  importedRaceNumbers: string[];
 };
 
 export function commitParsedEntriesImport(
@@ -53,6 +54,7 @@ export function commitParsedEntriesImport(
   const run = db.transaction(() => {
     const races = loadMeetingWriteRaces(db, meeting.id);
     let importedCount = 0;
+    const importedRaceNumbers: string[] = [];
     let auditPermission: PermissionAction = "import_entries_or_records";
     let programmeLockedOverride = false;
     for (const row of parsed.rows) {
@@ -69,15 +71,17 @@ export function commitParsedEntriesImport(
         auditPermission = rowPermission;
       }
       createEntry(db, meeting, row);
+      importedRaceNumbers.push(row.raceNumber);
       importedCount += 1;
     }
-    return { importedCount, auditPermission, programmeLockedOverride };
+    return { importedCount, importedRaceNumbers, auditPermission, programmeLockedOverride };
   });
 
-  const { importedCount, auditPermission, programmeLockedOverride } = run();
+  const { importedCount, importedRaceNumbers, auditPermission, programmeLockedOverride } = run();
   return {
     response: { dryRun: false, importedCount },
     auditPermission,
     programmeLockedOverride,
+    importedRaceNumbers,
   };
 }

@@ -47,7 +47,11 @@ export function buildEntryUpdatePatch(options: {
   if (body.lastName !== initial.lastName) {
     patch.lastName = body.lastName;
   }
-  if (canEditCategory && body.gender !== initial.gender) {
+  if (
+    canEditCategory &&
+    (body.gender === "M" || body.gender === "W") &&
+    body.gender !== initial.gender
+  ) {
     patch.gender = body.gender;
   }
   if (showCsaId && nextCsa !== prevCsa) {

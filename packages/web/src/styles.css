@@ -53,7 +53,7 @@ body {
 .shell__nav a {
   display: inline-flex;
   align-items: center;
-  min-height: 3rem;
+  min-height: 48px;
   padding: 0.25rem 0.35rem;
   color: var(--brand);
   font-weight: 600;
@@ -860,10 +860,26 @@ body {
 }
 
 .table-scroll {
+  position: relative;
   overflow-x: auto;
   max-width: 100%;
   margin-top: 0.5rem;
   -webkit-overflow-scrolling: touch;
+}
+
+.table-scroll--more-cols::after {
+  content: "Scroll for more →";
+  position: sticky;
+  right: 0;
+  bottom: 0.35rem;
+  float: right;
+  margin-top: -1.75rem;
+  padding: 0.2rem 0.45rem;
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--muted);
+  background: linear-gradient(90deg, rgb(255 255 255 / 0%), rgb(255 255 255 / 92%) 35%);
+  pointer-events: none;
 }
 
 .data-table {

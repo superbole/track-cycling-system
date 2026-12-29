@@ -108,7 +108,7 @@ describe("EntryRiderForm", () => {
       screen.getByLabelText(/Gender/i).querySelectorAll("option"),
       (option) => option.getAttribute("value"),
     );
-    expect(genderOptions).toEqual(["M", "W"]);
+    expect(genderOptions).toEqual(["", "M", "W"]);
   });
 
   it("keeps category when gender changes while category is locked after racing", () => {
@@ -130,5 +130,35 @@ describe("EntryRiderForm", () => {
     expect(screen.getByLabelText(/Category/i)).toBeDisabled();
     expect(screen.getByLabelText(/Gender/i)).toBeDisabled();
     expect(screen.getByLabelText(/Category/i)).toHaveValue("elite-men");
+  });
+
+  it("requires Men or Women when editing a legacy gender X rider (#246)", () => {
+    const onSubmit = vi.fn();
+    const xEntry = EntryOfficialResponseSchema.parse({
+      ...lockedEntry,
+      gender: "X",
+    });
+    const openRaces = [{ ...races[0]!, status: "scheduled" as const, startListClosedAt: null }];
+    render(
+      <EntryRiderForm
+        mode="edit"
+        categories={[...CANONICAL_CATEGORIES]}
+        races={openRaces}
+        roles={["race_secretary"]}
+        initial={xEntry}
+        showCsaIdField={false}
+        pending={false}
+        formError={null}
+        onSubmit={onSubmit}
+        onCancel={() => undefined}
+      />,
+    );
+    expect(screen.getByTestId("entry-gender-x-hint")).toBeInTheDocument();
+    fireEvent.submit(screen.getByTestId("entry-rider-form"));
+    expect(screen.getByTestId("entry-form-error")).toHaveTextContent(/Men or Women/i);
+    expect(onSubmit).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText(/Gender/i), { target: { value: "M" } });
+    fireEvent.submit(screen.getByTestId("entry-rider-form"));
+    expect(onSubmit).toHaveBeenCalled();
   });
 });

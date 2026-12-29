@@ -7,6 +7,7 @@ import { effectiveOfficialRoles } from "../../lib/entryPermissions";
 import { canImportRecords, canLockRecords } from "../../lib/recordsPermissions";
 import { canPerform } from "@tcs/shared";
 import { newIdempotencyKey } from "../../lib/idempotency";
+import { TableScroll } from "../../components/TableScroll";
 
 export type RecordsPageProps = { meetingId: string };
 
@@ -157,7 +158,7 @@ export function RecordsPage({ meetingId }: RecordsPageProps) {
               No records imported yet.{canImport ? " Use Import file." : ""}
             </p>
           ) : (
-            <div className="table-scroll">
+            <TableScroll>
               <table className="data-table">
                 <thead>
                   <tr>
@@ -180,7 +181,7 @@ export function RecordsPage({ meetingId }: RecordsPageProps) {
                   ))}
                 </tbody>
               </table>
-            </div>
+            </TableScroll>
           )}
         </section>
       ) : null}
