@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { initDraft, moveActiveEntry } from "./startListDraft.js";
-import { placementForDrop } from "./startListDropTarget.js";
+import {
+  dropIndicatorForRow,
+  dropzoneInsertActive,
+  placementForDrop,
+} from "./startListDropTarget.js";
 import { StartListResponseSchema, type StartListEntryOfficial } from "@tcs/shared";
 
 const MEETING = "00000000-0000-4000-8000-0000000000aa";
@@ -38,6 +42,28 @@ function row(
     },
   };
 }
+
+describe("startListDropTarget drop indicator", () => {
+  it("shows an after indicator on the hovered row across sections", () => {
+    const preview = {
+      section: "blue" as const,
+      entryId: "00000000-0000-4000-8000-000000000002",
+      after: true,
+    };
+    expect(
+      dropIndicatorForRow(preview, "00000000-0000-4000-8000-000000000003", "blue", preview.entryId),
+    ).toBe("after");
+    expect(
+      dropIndicatorForRow(preview, "00000000-0000-4000-8000-000000000003", "rail", preview.entryId),
+    ).toBeNull();
+  });
+
+  it("highlights an empty-section drop target", () => {
+    const preview = { section: "blue" as const, entryId: null, after: false };
+    expect(dropzoneInsertActive(preview, "a", "blue")).toBe(true);
+    expect(dropzoneInsertActive(preview, "a", "rail")).toBe(false);
+  });
+});
 
 describe("startListDropTarget placement", () => {
   it("places a rider at the end of an empty blue band section", () => {

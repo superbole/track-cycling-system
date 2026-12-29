@@ -123,6 +123,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
   const [shortenDistanceValue, setShortenDistanceValue] = useState("");
   const [shortenDistanceUnit, setShortenDistanceUnit] = useState<"m" | "km" | "laps">("km");
   const [shortenReason, setShortenReason] = useState("");
+  const [shortenError, setShortenError] = useState<string | null>(null);
   const idempotencyBindingRef = useRef<IdempotentWriteBinding | null>(null);
 
   const load = useCallback(async () => {
@@ -306,17 +307,18 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
     setShortenDistanceValue(String(race.distanceValue));
     setShortenDistanceUnit(race.distanceUnit);
     setShortenReason("");
+    setShortenError(null);
     setFormError(null);
   };
 
   const handleShorten = async (race: RaceResponse) => {
     const distanceValue = Number(shortenDistanceValue);
     if (!shortenReason.trim()) {
-      setFormError("A reason is required to shorten a race.");
+      setShortenError("A reason is required to shorten a race.");
       return;
     }
     if (!Number.isFinite(distanceValue) || distanceValue <= 0) {
-      setFormError("New distance must be a positive number.");
+      setShortenError("New distance must be a positive number.");
       return;
     }
     const binding = resolveIdempotencyKey(
@@ -325,7 +327,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
     );
     idempotencyBindingRef.current = binding;
     setPending(true);
-    setFormError(null);
+    setShortenError(null);
     try {
       await shortenRace(
         race.id,
@@ -338,13 +340,14 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
         race.version,
       );
       setShortenRaceId(null);
+      setShortenError(null);
       await load();
     } catch (error) {
       if (isRaceVersionConflict(error)) {
-        setFormError("Someone else changed this race. Reload and try again.");
+        setShortenError("Someone else changed this race. Reload and try again.");
         await load();
       } else {
-        setFormError(isApiError(error) ? error.message : "Shorten failed");
+        setShortenError(isApiError(error) ? error.message : "Shorten failed");
         idempotencyBindingRef.current = clearIdempotentWriteBinding();
       }
     } finally {
@@ -516,7 +519,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
         )}
       </header>
 
-      {formError ? (
+      {formError && !shortenRaceId ? (
         <p className="status__body status__body--error" role="alert">
           {formError}
         </p>
@@ -567,7 +570,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
         {page.races.length === 0 ? (
           <p className="status__body">No races yet.</p>
         ) : (
-          <div className="entries-table-wrap">
+          <div className="entries-table-wrap programme-races">
             <table className="entries-table">
               <thead>
                 <tr>
@@ -583,8 +586,8 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
               <tbody>
                 {page.races.map((race) => (
                   <tr key={race.id}>
-                    <td>{race.eventNo}</td>
-                    <td className="programme-col-start-list">
+                    <td data-label="Event">{race.eventNo}</td>
+                    <td className="programme-col-start-list" data-label="Start list">
                       {canPerform(roles, "view_races") ? (
                         <a
                           href={`/meetings/${page.meeting.id}/races/${race.id}/start-list`}
@@ -594,16 +597,16 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                         </a>
                       ) : null}
                     </td>
-                    <td>
+                    <td data-label="Group">
                       {race.raceGroup}
                       <br />
                       <small>
                         {race.categories.map((id) => categoryLabel(page.categories, id)).join(", ")}
                       </small>
                     </td>
-                    <td>{race.discipline}</td>
-                    <td>{formatDistance(race)}</td>
-                    <td>
+                    <td data-label="Discipline">{race.discipline}</td>
+                    <td data-label="Distance">{formatDistance(race)}</td>
+                    <td data-label="Status">
                       <select
                         className="input programme-status-select"
                         value={race.status}
@@ -637,7 +640,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                       </select>
                       {race.cancelReason ? <small>{race.cancelReason}</small> : null}
                     </td>
-                    <td>
+                    <td className="programme-col-actions" data-label="Actions">
                       {canEdit && !isRaceSetupLocked(race) ? (
                         <button
                           type="button"
@@ -835,6 +838,15 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
               onChange={(event) => setShortenReason(event.target.value)}
             />
           </label>
+          {shortenError ? (
+            <p
+              className="status__body status__body--error"
+              role="alert"
+              data-testid="shorten-error"
+            >
+              {shortenError}
+            </p>
+          ) : null}
           <div className="entries-toolbar">
             <button
               type="button"
@@ -855,6 +867,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
               onClick={() => {
                 setShortenRaceId(null);
                 setShortenReason("");
+                setShortenError(null);
               }}
             >
               Back

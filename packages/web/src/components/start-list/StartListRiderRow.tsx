@@ -1,5 +1,6 @@
 import type { RiderStatusCode, StartListEntryOfficial } from "@tcs/shared";
 import { useRef, useState, type KeyboardEvent } from "react";
+import type { DropIndicatorPosition } from "../../lib/startListDropTarget.js";
 import type { SwipeAction } from "../../lib/startListPermissions.js";
 
 const SWIPE_COMMIT_PX = 72;
@@ -19,8 +20,10 @@ export type StartListRiderRowProps = {
   onClearScratch?: () => void;
   scratchStatusLabel?: RiderStatusCode;
   readOnlyStatus?: RiderStatusCode | null;
+  dropIndicator?: DropIndicatorPosition;
   reorderHandle?: {
     onGrab: () => void;
+    onPointerMove: (clientX: number, clientY: number) => void;
     onCompleteDrop: (clientX: number, clientY: number) => void;
     onCancelDrag: () => void;
     onKeyDown: (event: KeyboardEvent) => void;
@@ -53,6 +56,7 @@ export function StartListRiderRow({
   readOnlyStatus,
   reorderHandle,
   dropTargetProps,
+  dropIndicator = null,
 }: StartListRiderRowProps) {
   const [offset, setOffset] = useState(0);
   const startX = useRef(0);
@@ -151,6 +155,13 @@ export function StartListRiderRow({
     (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
   };
 
+  const onHandlePointerMove = (event: React.PointerEvent) => {
+    if (!reorderHandle?.dragging) {
+      return;
+    }
+    reorderHandle.onPointerMove(event.clientX, event.clientY);
+  };
+
   const onHandlePointerUp = (event: React.PointerEvent) => {
     if (!reorderHandle) {
       return;
@@ -165,12 +176,19 @@ export function StartListRiderRow({
 
   return (
     <li
-      className={`start-list-row${scratch ? " start-list-row--scratch" : ""}${reorderHandle?.dragging ? " start-list-row--dragging" : ""}`}
+      className={`start-list-row${scratch ? " start-list-row--scratch" : ""}${reorderHandle?.dragging ? " start-list-row--dragging" : ""}${dropIndicator ? " start-list-row--drop-target" : ""}`}
       data-entry-id={row.entryId}
       data-drop-section={dropTargetProps?.["data-drop-section"]}
       onDragOver={dropTargetProps?.onDragOver}
       onDrop={dropTargetProps?.onDrop}
     >
+      {dropIndicator === "before" ? (
+        <div
+          className="start-list-drop-indicator"
+          data-testid="start-list-drop-indicator"
+          aria-hidden
+        />
+      ) : null}
       {showLeftReveal ? (
         <div className="start-list-row__reveal start-list-row__reveal--left start-list-row__reveal--active">
           {swipe.left ? actionLabel(swipe.left) : null}
@@ -201,6 +219,7 @@ export function StartListRiderRow({
             tabIndex={reorderHandle.tabIndex}
             onKeyDown={reorderHandle.onKeyDown}
             onPointerDown={onHandlePointerDown}
+            onPointerMove={onHandlePointerMove}
             onPointerUp={onHandlePointerUp}
             onPointerCancel={reorderHandle.onCancelDrag}
           >
@@ -274,6 +293,13 @@ export function StartListRiderRow({
           </span>
         ) : null}
       </div>
+      {dropIndicator === "after" ? (
+        <div
+          className="start-list-drop-indicator start-list-drop-indicator--after"
+          data-testid="start-list-drop-indicator"
+          aria-hidden
+        />
+      ) : null}
     </li>
   );
 }

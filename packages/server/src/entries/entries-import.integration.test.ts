@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  ApiErrorResponseSchema,
   EntriesImportCommitResponseSchema,
   EntriesImportDryRunResponseSchema,
   EntriesListResponseSchema,
@@ -10,6 +11,8 @@ import {
 } from "@tcs/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import { listAuditEntries } from "../audit/index.js";
+import { parseMeetingEntriesCsv } from "./import.js";
+import { createEntry } from "./store.js";
 import { buildApp } from "../app.js";
 import {
   SESSION_COOKIE_NAME,
@@ -28,6 +31,17 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../
 const sampleCsv = () => readFileSync(path.join(repoRoot, "docs/sample-entries.csv"), "utf8");
 
 const tempDirs: string[] = [];
+
+function meetingDatesFromNow(): { startDate: string; endDate: string } {
+  const start = new Date();
+  start.setUTCDate(start.getUTCDate() + 60);
+  const end = new Date(start);
+  end.setUTCDate(end.getUTCDate() + 1);
+  return {
+    startDate: start.toISOString().slice(0, 10),
+    endDate: end.toISOString().slice(0, 10),
+  };
+}
 
 afterEach(() => {
   while (tempDirs.length > 0) {
@@ -109,8 +123,7 @@ describe("entries CSV import", () => {
     try {
       const meeting = createMeeting(db, {
         name: "CSV Import Meeting",
-        startDate: "2026-12-25",
-        endDate: "2026-12-26",
+        ...meetingDatesFromNow(),
         venue: "Synthetic Velodrome",
         trackLengthM: 250,
         level: "national",
@@ -173,8 +186,7 @@ describe("entries CSV import", () => {
     try {
       const meeting = createMeeting(db, {
         name: "Idempotent Import Meeting",
-        startDate: "2026-12-25",
-        endDate: "2026-12-26",
+        ...meetingDatesFromNow(),
         venue: "Synthetic Velodrome",
         trackLengthM: 250,
         level: "national",
@@ -220,14 +232,174 @@ describe("entries CSV import", () => {
     }
   });
 
+  it("reports CSA and rider meeting conflicts on dry run", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = createMeeting(db, {
+        name: "CSV Conflict Meeting",
+        ...meetingDatesFromNow(),
+        venue: "Synthetic Velodrome",
+        trackLengthM: 250,
+        level: "national",
+      });
+      const cookie = await raceSecretaryCookie(db, paths, sessionSecret, meeting.id);
+      const header =
+        "race_number,first_name,last_name,gender,category,province_or_club,csa_id,events\n";
+
+      createEntry(db, meeting, {
+        raceNumber: "50",
+        firstName: "Existing",
+        lastName: "Rider",
+        gender: "M",
+        categoryId: "elite-men",
+        provinceOrClub: "Club",
+        csaId: "CSA-DRY-CONFLICT-1",
+        events: ["points"],
+      });
+
+      const duplicateCsa =
+        header +
+        "99,Existing,Rider,M,Elite Men,Club,CSA-DRY-CONFLICT-1,points\n100,Other,Person,M,Elite Men,Club,CSA-DRY-CONFLICT-1,points\n";
+      const dupPreview = EntriesImportDryRunResponseSchema.parse(
+        (
+          await app.inject({
+            method: "POST",
+            url: `/api/v1/meetings/${meeting.id}/entries/import?dry_run=true`,
+            headers: { cookie },
+            payload: { csv: duplicateCsa },
+          })
+        ).json(),
+      );
+      expect(dupPreview.valid).toBe(false);
+      expect(
+        dupPreview.errors.some(
+          (error) => error.column === "csa_id" && error.message === "Duplicate CSA ID in this file",
+        ),
+      ).toBe(true);
+      expect(
+        dupPreview.errors.some(
+          (error) =>
+            error.column === "csa_id" &&
+            error.message === "Rider is already entered in this meeting",
+        ),
+      ).toBe(true);
+
+      const identityConflict =
+        header + "51,Wrong,Identity,M,Elite Men,Club,CSA-DRY-CONFLICT-1,points\n";
+      const identityPreview = EntriesImportDryRunResponseSchema.parse(
+        (
+          await app.inject({
+            method: "POST",
+            url: `/api/v1/meetings/${meeting.id}/entries/import?dry_run=true`,
+            headers: { cookie },
+            payload: { csv: identityConflict },
+          })
+        ).json(),
+      );
+      expect(identityPreview.valid).toBe(false);
+      expect(identityPreview.errors).toContainEqual({
+        row: 2,
+        column: "csa_id",
+        message: "CSA ID is already stored for a different rider identity",
+      });
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("rejects commit with the same validation as dry run for import conflicts", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = createMeeting(db, {
+        name: "CSV Commit Conflict Meeting",
+        ...meetingDatesFromNow(),
+        venue: "Synthetic Velodrome",
+        trackLengthM: 250,
+        level: "national",
+      });
+      const cookie = await raceSecretaryCookie(db, paths, sessionSecret, meeting.id);
+      const header =
+        "race_number,first_name,last_name,gender,category,province_or_club,csa_id,events\n";
+
+      createEntry(db, meeting, {
+        raceNumber: "50",
+        firstName: "Existing",
+        lastName: "Rider",
+        gender: "M",
+        categoryId: "elite-men",
+        provinceOrClub: "Club",
+        csaId: "CSA-COMMIT-CONFLICT-1",
+        events: ["points"],
+      });
+
+      const identityCsv =
+        header + "51,Wrong,Identity,M,Elite Men,Club,CSA-COMMIT-CONFLICT-1,points\n";
+      const dryRun = EntriesImportDryRunResponseSchema.parse(
+        (
+          await app.inject({
+            method: "POST",
+            url: `/api/v1/meetings/${meeting.id}/entries/import?dry_run=true`,
+            headers: { cookie },
+            payload: { csv: identityCsv },
+          })
+        ).json(),
+      );
+      const expectedRowError = {
+        row: 2,
+        column: "csa_id",
+        message: "CSA ID is already stored for a different rider identity",
+      };
+      expect(dryRun.valid).toBe(false);
+      expect(dryRun.errors).toContainEqual(expectedRowError);
+
+      const parsed = parseMeetingEntriesCsv(db, meeting, identityCsv);
+      expect(parsed.errors).toContainEqual(expectedRowError);
+
+      const entryCountBefore = EntriesListResponseSchema.parse(
+        (
+          await app.inject({
+            method: "GET",
+            url: `/api/v1/meetings/${meeting.id}/entries`,
+            headers: { cookie },
+          })
+        ).json(),
+      ).entries.length;
+
+      const commit = await app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meeting.id}/entries/import`,
+        headers: { cookie, [IDEMPOTENCY_KEY_HEADER]: "import-commit-conflict-1" },
+        payload: { csv: identityCsv },
+      });
+      expect(commit.statusCode).toBe(400);
+      expect(ApiErrorResponseSchema.parse(commit.json()).error.code).toBe("csv_invalid");
+
+      const entryCountAfter = EntriesListResponseSchema.parse(
+        (
+          await app.inject({
+            method: "GET",
+            url: `/api/v1/meetings/${meeting.id}/entries`,
+            headers: { cookie },
+          })
+        ).json(),
+      ).entries.length;
+      expect(entryCountAfter).toBe(entryCountBefore);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
   it("reports row errors on dry run without writing", async () => {
     const { db, paths, sessionSecret } = await openTestDb();
     const app = await buildTestApp(db, paths, sessionSecret);
     try {
       const meeting = createMeeting(db, {
         name: "CSV Errors Meeting",
-        startDate: "2026-12-25",
-        endDate: "2026-12-26",
+        ...meetingDatesFromNow(),
         venue: "Synthetic Velodrome",
         trackLengthM: 250,
         level: "national",
