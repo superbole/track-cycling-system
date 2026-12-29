@@ -191,6 +191,7 @@ export {
   RacesListResponseSchema,
   UpdateRaceInputSchema,
   UpdateRaceStatusInputSchema,
+  ShortenRaceInputSchema,
   type CreateRaceInput,
   type RaceDistanceUnit,
   type RaceIdParams,
@@ -199,6 +200,7 @@ export {
   type RacesListResponse,
   type UpdateRaceInput,
   type UpdateRaceStatusInput,
+  type ShortenRaceInput,
 } from "./races.js";
 
 export {

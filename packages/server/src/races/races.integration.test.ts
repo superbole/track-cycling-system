@@ -11,6 +11,7 @@ import {
   type RaceStatus,
 } from "@tcs/shared";
 import { afterEach, describe, expect, it } from "vitest";
+import { listAuditEntries } from "../audit/index.js";
 import { buildApp } from "../app.js";
 import {
   SESSION_COOKIE_NAME,
@@ -227,7 +228,39 @@ describe("V0.2 programme and races", () => {
     }
   });
 
-  it("rejects distance changes after publication for every role", async () => {
+  it("rejects ridden distance outside the one-lap band on create", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = sampleMeeting(db);
+      const cookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["race_secretary"],
+        "Synthetic Secretary",
+      );
+      const response = await app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meeting.id}/races`,
+        headers: { cookie, [IDEMPOTENCY_KEY_HEADER]: "ridden-bounds" },
+        payload: {
+          ...sampleRaceBody({ eventNo: 99 }),
+          riddenDistanceM: 9000,
+        },
+      });
+      expect(response.statusCode).toBe(400);
+      expect(ApiErrorResponseSchema.parse(response.json()).error.code).toBe(
+        "ridden_distance_out_of_bounds",
+      );
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("rejects PATCH distance changes after publication (including PC via PATCH)", async () => {
     const { db, paths, sessionSecret } = await openTestDb();
     const app = await buildTestApp(db, paths, sessionSecret);
     try {
@@ -268,6 +301,60 @@ describe("V0.2 programme and races", () => {
       expect(patch.statusCode).toBe(409);
       const body = ApiErrorResponseSchema.parse(patch.json());
       expect(body.error.code).toBe("distances_locked");
+
+      const pcCookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["pc"],
+        "Synthetic PC",
+      );
+      const pcPatch = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/races/${race.id}`,
+        headers: {
+          cookie: pcCookie,
+          [IDEMPOTENCY_KEY_HEADER]: "pc-dist-lock",
+          [IF_MATCH_HEADER]: String(race.version),
+        },
+        payload: { distanceValue: 8, distanceUnit: "km", version: race.version },
+      });
+      expect(pcPatch.statusCode).toBe(409);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("locks sprintIntervalLaps after publication", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = sampleMeeting(db);
+      const cookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["race_secretary"],
+        "Synthetic Secretary",
+      );
+      const race = await createRaceHttp(app, meeting.id, cookie, "sprint-lock-1", { eventNo: 98 });
+      publishMeetingInDb(db, meeting.id);
+
+      const patch = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/races/${race.id}`,
+        headers: {
+          cookie,
+          [IDEMPOTENCY_KEY_HEADER]: "sprint-lock-patch",
+          [IF_MATCH_HEADER]: String(race.version),
+        },
+        payload: { sprintIntervalLaps: 5, version: race.version },
+      });
+      expect(patch.statusCode).toBe(409);
+      expect(ApiErrorResponseSchema.parse(patch.json()).error.code).toBe("distances_locked");
     } finally {
       await app.close();
       db.close();
@@ -746,6 +833,165 @@ describe("cancel permissions (SPEC.md 5.6)", () => {
         "Secretary role still valid",
       );
       expect(ok.statusCode).toBe(200);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+});
+
+describe("publish programme (SPEC.md 5.6)", () => {
+  async function publishHttp(
+    app: Awaited<ReturnType<typeof buildTestApp>>,
+    meeting: MeetingRow,
+    cookie: string,
+    key: string,
+  ) {
+    return app.inject({
+      method: "POST",
+      url: `/api/v1/meetings/${meeting.id}/publish`,
+      headers: {
+        cookie,
+        [IDEMPOTENCY_KEY_HEADER]: key,
+        [IF_MATCH_HEADER]: "0",
+      },
+      payload: { version: 0 },
+    });
+  }
+
+  it("allows Race Secretary, Race Director and PC; denies judge", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      for (const role of ["race_secretary", "race_director", "pc"] as const) {
+        const meeting = sampleMeeting(db);
+        const cookie = await officialCookie(
+          db,
+          paths,
+          sessionSecret,
+          meeting.id,
+          [role],
+          `Synthetic ${role}`,
+        );
+        await createRaceHttp(
+          app,
+          meeting.id,
+          await officialCookie(db, paths, sessionSecret, meeting.id, ["race_secretary"], "Sec"),
+          `pub-race-${role}`,
+          { eventNo: 1 },
+        );
+        const res = await publishHttp(app, meeting, cookie, `publish-${role}`);
+        expect(res.statusCode, role).toBe(200);
+      }
+
+      const meeting = sampleMeeting(db);
+      const judgeCookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["judge"],
+        "Synthetic Judge",
+      );
+      const denied = await publishHttp(app, meeting, judgeCookie, "publish-judge");
+      expect(denied.statusCode).toBe(403);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+});
+
+describe("PC shorten published race (#215)", () => {
+  async function shortenRaceHttp(
+    app: Awaited<ReturnType<typeof buildTestApp>>,
+    race: RaceResponse,
+    cookie: string,
+    key: string,
+    body: { distanceValue: number; distanceUnit: "m" | "km" | "laps"; reason: string },
+  ) {
+    return app.inject({
+      method: "POST",
+      url: `/api/v1/races/${race.id}/shorten`,
+      headers: {
+        cookie,
+        [IDEMPOTENCY_KEY_HEADER]: key,
+        [IF_MATCH_HEADER]: String(race.version),
+      },
+      payload: { ...body, version: race.version },
+    });
+  }
+
+  it("allows PC before start, denies others, missing reason, and after racing starts", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = sampleMeeting(db);
+      const secretaryCookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["race_secretary"],
+        "Synthetic Secretary",
+      );
+      const pcCookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["pc"],
+        "Synthetic PC",
+      );
+      let race = await createRaceHttp(app, meeting.id, secretaryCookie, "shorten-1", {
+        eventNo: 40,
+      });
+      publishMeetingInDb(db, meeting.id);
+
+      const rsDenied = await shortenRaceHttp(app, race, secretaryCookie, "shorten-rs", {
+        distanceValue: 8,
+        distanceUnit: "km",
+        reason: "Weather",
+      });
+      expect(rsDenied.statusCode).toBe(403);
+
+      const noReason = await app.inject({
+        method: "POST",
+        url: `/api/v1/races/${race.id}/shorten`,
+        headers: {
+          cookie: pcCookie,
+          [IDEMPOTENCY_KEY_HEADER]: "shorten-no-reason",
+          [IF_MATCH_HEADER]: String(race.version),
+        },
+        payload: { distanceValue: 8, distanceUnit: "km", reason: "  ", version: race.version },
+      });
+      expect(noReason.statusCode).toBe(400);
+
+      const ok = await shortenRaceHttp(app, race, pcCookie, "shorten-ok", {
+        distanceValue: 8,
+        distanceUnit: "km",
+        reason: "Programme running late",
+      });
+      expect(ok.statusCode).toBe(200);
+      const shortened = RaceResponseSchema.parse(ok.json());
+      expect(shortened.laps).toBe(32);
+      expect(shortened.riddenDistanceM).toBe(8000);
+
+      const audits = listAuditEntries(db, { action: "race.shorten", entityId: race.id });
+      expect(audits.total).toBe(1);
+      expect(audits.entries[0]?.reason).toBe("Programme running late");
+
+      setRaceStatus(db, race.id, "racing");
+      race = { ...shortened, status: "racing", version: getRaceVersion(db, race.id) };
+      const afterStart = await shortenRaceHttp(app, race, pcCookie, "shorten-racing", {
+        distanceValue: 6,
+        distanceUnit: "km",
+        reason: "Too late",
+      });
+      expect(afterStart.statusCode).toBe(409);
+      expect(ApiErrorResponseSchema.parse(afterStart.json()).error.code).toBe(
+        "shorten_race_started",
+      );
     } finally {
       await app.close();
       db.close();

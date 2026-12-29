@@ -493,6 +493,7 @@ export async function registerEntryRoutes(
               ? { ...after, correctedFields: [...writeAudit!.correctedFields] }
               : after,
           }),
+          shouldWriteAudit: () => writeAudit?.skipAudit !== true,
           toConflictCurrent: (current) => toEntryResponse(current, showCsaId),
         });
         return sendSafeWriteOutcome(reply, outcome);
@@ -597,6 +598,7 @@ export async function registerEntryRoutes(
       const showCsaId = includeCsaId(request);
       const roles = request.rbac!.roles;
 
+      // Load entry before the rider version check so guards see programme lock state for this rider.
       const entryForGuards = getEntryJoinForRider(db, meeting.id, params.data.riderId);
 
       if (!entryForGuards) {
@@ -630,6 +632,7 @@ export async function registerEntryRoutes(
               ? { ...after, correctedFields: [...writeAudit!.correctedFields] }
               : after,
           }),
+          shouldWriteAudit: () => writeAudit?.skipAudit !== true,
           toConflictCurrent: (current) => toRiderResponse(current, showCsaId),
         });
         return sendSafeWriteOutcome(reply, outcome);

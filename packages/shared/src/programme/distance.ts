@@ -13,6 +13,32 @@ export function riddenDistanceFromLaps(laps: number, trackLengthM: number): numb
   return laps * trackLengthM;
 }
 
+/** Allowed ridden distance band when the start line is moved by less than one lap (SPEC.md 3.2). */
+export function riddenDistanceBounds(
+  laps: number,
+  trackLengthM: number,
+): { minInclusive: number; maxInclusive: number; nominalM: number } {
+  const nominalM = laps * trackLengthM;
+  return {
+    nominalM,
+    minInclusive: nominalM - trackLengthM,
+    maxInclusive: nominalM + trackLengthM,
+  };
+}
+
+/** Returns an error message when ridden distance is outside the one-lap band. */
+export function validateRiddenDistanceM(
+  riddenDistanceM: number,
+  laps: number,
+  trackLengthM: number,
+): string | null {
+  const { minInclusive, maxInclusive, nominalM } = riddenDistanceBounds(laps, trackLengthM);
+  if (riddenDistanceM <= 0 || riddenDistanceM < minInclusive || riddenDistanceM > maxInclusive) {
+    return `riddenDistanceM must stay within one lap of ${nominalM} m (${minInclusive}–${maxInclusive} m)`;
+  }
+  return null;
+}
+
 export function resolveDistanceFields(
   distanceValue: number,
   distanceUnit: DistanceUnit,

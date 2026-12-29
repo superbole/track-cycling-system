@@ -23,6 +23,7 @@ import {
   RacesListResponseSchema,
   UpdateEntryInputSchema,
   UpdateRaceInputSchema,
+  ShortenRaceInputSchema,
   UpdateMeetingInputSchema,
   UpdateRaceStatusInputSchema,
   PutStartListInputSchema,
@@ -56,6 +57,7 @@ import {
   type UpdateEntryInput,
   type UpdateMeetingInput,
   type UpdateRaceInput,
+  type ShortenRaceInput,
   type UpdateRaceStatusInput,
   type PutStartListInput,
   type StartListResponse,
@@ -651,6 +653,27 @@ export async function updateRace(
     `/api/v1/races/${raceId}`,
     {
       method: "PATCH",
+      body: JSON.stringify(body),
+      headers: {
+        [IDEMPOTENCY_KEY_HEADER]: idempotencyKey,
+        [IF_MATCH_HEADER]: String(expectedVersion),
+      },
+    },
+    (data) => RaceResponseSchema.parse(data),
+  );
+}
+
+export async function shortenRace(
+  raceId: string,
+  input: ShortenRaceInput,
+  idempotencyKey: string,
+  expectedVersion: number,
+): Promise<RaceResponse> {
+  const body = ShortenRaceInputSchema.parse({ ...input, version: expectedVersion });
+  return writeRaceJson(
+    `/api/v1/races/${raceId}/shorten`,
+    {
+      method: "POST",
       body: JSON.stringify(body),
       headers: {
         [IDEMPOTENCY_KEY_HEADER]: idempotencyKey,

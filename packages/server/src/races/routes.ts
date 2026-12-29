@@ -4,6 +4,7 @@ import {
   RaceIdParamsSchema,
   RaceResponseSchema,
   RacesListResponseSchema,
+  ShortenRaceInputSchema,
   UpdateRaceInputSchema,
   UpdateRaceStatusInputSchema,
   canPerform,
@@ -23,6 +24,7 @@ import {
 } from "../safe-write/index.js";
 import { RaceWriteError } from "./errors.js";
 import {
+  applyRaceShorten,
   applyRaceStatusUpdate,
   applyRaceUpdate,
   createRace,
@@ -244,6 +246,89 @@ export async function registerRaceRoutes(
             entityId: raceId,
             before: toRaceResponse(before),
             after,
+          }),
+          toConflictCurrent: (current) => toRaceResponse(current),
+        });
+        return sendSafeWriteOutcome(reply, outcome);
+      } catch (error) {
+        return sendRaceError(reply, error);
+      }
+    },
+  );
+
+  app.post(
+    "/api/v1/races/:raceId/shorten",
+    {
+      preHandler: [attachAuth, guards.requirePermission("change_distances_after_publication")],
+    },
+    async (request, reply) => {
+      const auth = request.auth!;
+      const params = validateRequest(RaceIdParamsSchema, request.params, reply, "params");
+      if (!params.ok) {
+        return params.response;
+      }
+
+      const parsed = validateRequest(ShortenRaceInputSchema, request.body ?? {}, reply);
+      if (!parsed.ok) {
+        return parsed.response;
+      }
+
+      const rawKey = readIdempotencyKey(request);
+      if (rawKey === undefined) {
+        return sendApiError(reply, 400, "bad_request", "Idempotency-Key header is required");
+      }
+
+      const db = options.getDb();
+      const raceId = params.data.raceId;
+      const existing = getRaceById(db, raceId);
+      if (!existing) {
+        return sendApiError(reply, 404, "not_found", "Race not found");
+      }
+      if (auth.kind === "official" && auth.meetingId !== existing.meetingId) {
+        return sendApiError(reply, 403, "forbidden", "Race is outside your meeting scope");
+      }
+
+      const { version: bodyVersion, reason, ...distanceFields } = parsed.data;
+      const expectedVersion = resolveExpectedVersion(request, bodyVersion);
+      const path = `/api/v1/races/${raceId}/shorten`;
+
+      try {
+        const outcome = executeVersionedWrite({
+          db,
+          sessionId: auth.sessionId,
+          idempotencyKey: rawKey,
+          method: "POST",
+          path,
+          body: request.body ?? {},
+          expectedVersion,
+          loadCurrent: () => getRaceById(db, raceId) ?? null,
+          apply: (current) =>
+            applyRaceShorten(db, raceId, current.version, {
+              ...distanceFields,
+              reason,
+            }),
+          buildAudit: (before, after) => ({
+            meetingId: before.meetingId,
+            raceId,
+            actor: auditActorFromOfficialRequest(request, "change_distances_after_publication"),
+            action: "race.shorten",
+            entity: "race",
+            entityId: raceId,
+            before: {
+              distanceValue: before.distanceValue,
+              distanceUnit: before.distanceUnit,
+              laps: before.laps,
+              riddenDistanceM: before.riddenDistanceM,
+              sprintIntervalLaps: before.sprintIntervalLaps,
+            },
+            after: {
+              distanceValue: after.distanceValue,
+              distanceUnit: after.distanceUnit,
+              laps: after.laps,
+              riddenDistanceM: after.riddenDistanceM,
+              sprintIntervalLaps: after.sprintIntervalLaps,
+            },
+            reason,
           }),
           toConflictCurrent: (current) => toRaceResponse(current),
         });

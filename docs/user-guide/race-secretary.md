@@ -44,7 +44,7 @@ Not allowed:
 - Meeting edits use `PATCH /api/v1/meetings/{id}` with `If-Match` / `version` and an `Idempotency-Key`. After publication, meeting details cannot be edited.
 - [ ] Open **Programme** (`/meetings/{meetingId}/programme`) and add races (Points, Scratch, 1500m straight finals).
 - [ ] Set event number, group name, categories, distance (value + unit `m`, `km`, or `laps`). Laps and ridden distance are computed from the meeting track length.
-- [ ] For Points Race, sprint interval defaults from track length (10 laps on 250 m, 8 on 333.33 m, 5 on 457 m) and can be overridden per race.
+- [ ] For Points Race, sprint interval defaults from track length (10 laps on 250 m, 8 on 333.33 m, 5 on 457 m) and can be overridden per race until publication; after publication it is locked like distance fields.
 - [ ] For combined categories, use **Use shortest** when single-category races already exist in the programme (shortest ridden distance among those categories).
 - [ ] Change race state with the status dropdown (`scheduled` through `cancelled`). `official` and `corrected` are set only via sign-off/reopen (not this screen). Cancelling requires a reason; you cannot change the reason by cancelling again. Races are never deleted.
 - [ ] As Race Secretary you may move a race only between **`scheduled` and `start_list`**. Once a race is **`racing` or `provisional`**, you cannot move it back to `scheduled` or `start_list` on this screen (the API returns `403`). Only the PC may roll a race back from racing/provisional (override).

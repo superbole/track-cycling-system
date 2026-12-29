@@ -253,7 +253,7 @@ U23-within-Elite is a South African national-level-only sub-classification (not 
 | distance_value | REAL | |
 | distance_unit | TEXT enum | `m` \| `km` \| `laps` |
 | laps | INTEGER | Computed from distance and track length (section 4.1) |
-| ridden_distance_m | REAL | Distance actually ridden. Defaults to laps × track length; set by hand when the start line is moved to make the exact distance. Locked with the distance. Used for record checks (section 4.4) |
+| ridden_distance_m | REAL | Distance actually ridden. Defaults to laps × track length; set by hand when the start line is moved to make the exact distance (must stay within one lap of laps × track length). Locked with the distance. Used for record checks (section 4.4) |
 | sprint_interval_laps | INTEGER nullable | Points Race only; default from track length, configurable per race |
 | start_time | TEXT nullable | Scheduled time |
 | status | TEXT enum | `scheduled`, `start_list`, `racing`, `provisional`, `official`, `cancelled`, `corrected` |
@@ -441,7 +441,7 @@ One person can hold several roles (several rows). These rows are the authority f
 1. Race number plus name is the working day identity for unlicensed riders; CSA ID can be attached later (21 Dec).
 2. Race number is unique within a meeting.
 3. **U23-within-Elite sub-classification** (a South African national-level-only sub-classification, not an international UCI track category; enabled by the generic optional `parent_category_id` link on `Category`) is generated from the one finishing order of the combined race, **never retyped**. U23 riders also keep their place among the Elites.
-4. **Distances are locked once the programme is published** (`Meeting.published_at` set). Nobody changes distances on race day.
+4. **Distances are locked once the programme is published** (`Meeting.published_at` set), including `sprint_interval_laps` on Points Races (defaults from track length per section 4.1; editable per race only before publication). Exception: the PC may shorten a published race before it starts (`scheduled` or `start_list` only), with a required reason and an audit row (section 5.6).
 5. **Races are never deleted.** A race that will not run is marked `cancelled` with a `cancel_reason` (e.g. insufficient entries), and the record is kept.
 6. Corrections void or supersede earlier entries (e.g. `LapEvent.voided`); nothing that affects a result is hard-deleted.
 7. Results store both `overall_place` (race as ridden) and `category_place`, plus `sub_classification_place` for U23 riders.
@@ -539,6 +539,8 @@ The dropdown offers only the other states.
 
 Typical flow (guidance, not enforced): scheduled → start list → racing → provisional → official; official → corrected when the PC reopens; corrected → provisional, then signed off again.
 
+Only the **PC** may move a race from `racing` or `provisional` back to `scheduled` or `start_list` (section 5.6).
+
 Results appear on the live screen as soon as they are entered, marked **Provisional**, and stay public until signed off.
 
 ---
@@ -624,7 +626,8 @@ Legend: **Yes** = allowed; **No** = not allowed; **Override** = allowed as PC ov
 | Create a meeting (design review) | No | No | No | No | No | No | Yes |
 | Edit meeting details **before publication** (design review) | Yes | No | No | Yes | Yes | No | Yes |
 | Build programme, schedule and distances **before publication** | Yes (proposed) | No | No | Yes | Yes | No | No |
-| Change distances **after publication** | No | No | No | No | No | No | No |
+| Publish programme (`Meeting.published_at`) | Yes | No | No | Yes | Yes | No | No |
+| Change distances **after publication** | No | No | No | Yes (shorten only, `scheduled`/`start_list`, reason required) | No | No | No |
 | Move a race between `scheduled` and `start_list` (proposed) | Yes | No | No | Override | No | No | No |
 | Move a race to `racing` or `provisional` (decided 25 Dec) | No | Yes | Yes | Yes | No | No | No |
 | Cancel a race (with reason) | Yes (proposed, before racing) | No | No | Yes | Yes (proposed, before publication) | No | No |
@@ -644,7 +647,7 @@ Legend: **Yes** = allowed; **No** = not allowed; **Override** = allowed as PC ov
 
 **Entry and rider writes vs race state (decided 28 Dec 2026):** An entry is one row per rider per meeting; start lists and race status are per race. **Relevant races** are non-`cancelled` races in the same meeting whose programme categories include the entry's category and whose discipline appears in the entry's `events` list (same rule as start-list eligibility). When evaluating a write, use the **union** of the stored snapshot and the requested snapshot (current and new category/events) so officials cannot bypass locks by dropping events or changing category out of a closed race.
 
-**Structural** writes (create entry, change `events`, change `categoryId`) apply `add_scratch_before_close` vs `add_scratch_after_close` when any relevant race in that union has a non-null `start_list_closed_at` **or** has status `racing`, `provisional`, `official`, or `corrected` (racing counts as closed for add/scratch even if the list was never formally closed). Category changes also use `change_category_before_racing` vs `change_category_after_racing` when any relevant race in the union is programme-locked or has racing started. Gender cannot be changed while category change is locked.
+**Structural** writes (create entry, change `events`, change `categoryId`) apply `add_scratch_before_close` vs `add_scratch_after_close` when any relevant race in that union has a non-null `start_list_closed_at` **or** has status `racing`, `provisional`, `official`, or `corrected` (racing counts as closed for add/scratch even if the list was never formally closed). Re-sending an unchanged `categoryId` or `events` on PATCH is not a structural write. Category changes also use `change_category_before_racing` vs `change_category_after_racing` when any relevant race in the union is programme-locked or has racing started. Gender cannot be changed while category change is locked.
 
 **Corrections** (race number, names, province/club, CSA ID) stay open to the Race Secretary after a relevant start list closes; only structural writes need the after-close add/scratch permission. Race Director CSV import uses `import_entries_or_records` before close and PC override after close, with the same per-row structural rules and full rollback on denial.
 
@@ -652,7 +655,7 @@ Guards run inside the write transaction where practical so race state cannot cha
 
 Pending TD notes:
 - **Starter / Assistant Starter** line-side powers: adding a missing, legitimately entered rider at the start pen and marking DNS for no-shows. Pending TD check on the exact title. Not in the V1 app.
-- **Program Director** (nationals / later): may delay, reorder or reshuffle events on the day for crashes or weather, but still cannot change distances or category rules. Pending TD confirmation.
+- **Program Director** (nationals / later): may delay, reorder or reshuffle events on the day for crashes or weather, and will get the power to shorten published races like the PC (#216); V1 leaves that to the PC only. Pending TD confirmation.
 - Long term: the TD sets seeding rules up front, enforced on the day by the Race Secretary with PC override.
 - Items marked "proposed" are defaults where the notes do not name a role; maintainer to confirm.
 
@@ -882,6 +885,7 @@ race_number,first_name,last_name,gender,category,province_or_club,csa_id,events
 - A full laptop wipe is the only way audit rows are removed, because they contain personal data. The new audit log starts with an entry recording the wipe (**design review**).
 - Records who (token, role, name), what (action, entity, before/after), when (server time), and reason where given.
 - Logged: result entries and corrections, status changes, state changes, sign-offs, reopens, imports, token issue/revoke, record locks, demo-mode switches, backups, restores, wipes.
+- **Entry and rider write actions (V0.2):** `entry.create`, `entry.update` (structural programme change), `entry.correct` (correction fields only), `entry.change_category`, and `entries.import`. Rider `PATCH` corrections use the same `entry.*` action names (not `rider.update`), with `entity` `rider` where the rider row changed.
 - **Viewable by System Admin only** (decided 24 Dec).
 
 ### 8.4 Non-functional requirements

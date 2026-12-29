@@ -718,6 +718,7 @@ describe("entry write guards (#103, #147)", () => {
       });
       expect(noop.statusCode).toBe(200);
       const afterNoop = EntryOfficialResponseSchema.parse(noop.json());
+      expect(listAuditEntries(db, { action: "entry.correct", entityId: entry.id }).total).toBe(0);
 
       const denied = await app.inject({
         method: "PATCH",
@@ -830,12 +831,13 @@ describe("entry write guards (#103, #147)", () => {
         "race_number,first_name,last_name,gender,category,province_or_club,csa_id,events",
         "902,Audit,Import,M,Elite Men,Club,,points",
       ].join("\n");
-      await app.inject({
+      const importRes = await app.inject({
         method: "POST",
         url: `/api/v1/meetings/${meeting.id}/entries/import`,
         headers: { cookie: pcCookie, [IDEMPOTENCY_KEY_HEADER]: "audit-pc-import" },
         payload: { csv: afterCloseCsv },
       });
+      expect(importRes.statusCode).toBe(200);
       const importAudits = listAuditEntries(db, {
         action: "entries.import",
         meetingId: meeting.id,

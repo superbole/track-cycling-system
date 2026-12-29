@@ -146,7 +146,7 @@ function validateMappingCategoryGenders(
     }
     const category = categoryById.get(item.categoryId);
     if (!category) {
-      continue;
+      continue; // PUT route rejects unknown categoryId before this helper runs.
     }
     if (category.gender !== "M" && category.gender !== "W") {
       return `Record category mapping applies only to men's and women's categories (${category.name})`;
@@ -169,7 +169,7 @@ function validateMappingRecordCategories(
     }
     const category = categoryById.get(item.categoryId);
     if (!category) {
-      continue;
+      continue; // PUT route rejects unknown categoryId before this helper runs.
     }
     const gender = category.gender === "W" ? "W" : "M";
     const allowed = available[gender];

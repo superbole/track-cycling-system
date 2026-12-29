@@ -21,6 +21,8 @@ export type EntryWriteAuditPermissions = {
   /** Human-readable audit log action (e.g. entry.correct). */
   logAction: string;
   correctedFields?: readonly string[];
+  /** When true, the write may succeed but must not append an audit row. */
+  skipAudit?: boolean;
 };
 
 /** Detail fields that do not add or remove the rider from a programme race (SPEC.md 5.6). */
@@ -201,6 +203,7 @@ function correctionPatchAudit(
     auditAction,
     logAction: "entry.correct",
     correctedFields,
+    skipAudit: correctedFields.length === 0,
   };
 }
 
