@@ -217,6 +217,8 @@ export {
   parseRecordTime,
   parseRecordsCsvSheet,
   RECORDS_IMPORT_MAX_BODY_BYTES,
+  RECORDS_XLSX_MAX_SHEET_ROWS,
+  RECORDS_XLSX_MAX_UNCOMPRESSED_BYTES,
   type Parsed1500mRecord,
   type RecordsImportRowError as RecordsParseRowError,
   type RecordsParseResult,

@@ -90,7 +90,10 @@ API: `GET/POST /api/v1/meetings/{id}/races`, `GET/PATCH /api/v1/races/{id}`, `PA
 1. Open **Records** from the home screen or **Entries** nav (`/meetings/{meetingId}/records`).
 2. **Import file:** upload the Cycling SA workbook (`.xlsx`) or a CSV export. V1 reads the men's and women's **1500 m (Rolling Start)** blocks only. Use dry run, fix errors, then commit (audited, idempotent).
 3. **Category mapping:** match each event category to a workbook category (for example Masters Women Open → Open Masters). Leave **Excluded** for bands you do not use (for example 30–34). Finish mapping before the PC locks records.
-4. After the PC locks records, mapping is read-only on site (same freeze as the record list). Locked rows cannot be changed by re-import or mapping edits.
+   - `GET .../records/mapping` returns a meeting-level **`version`**. Every `PUT` must send that `version`; if another official saved first, the server responds with **409 Conflict** and the current mapping so you can reload and retry (same pattern as meeting entry versions).
+   - Only men's and women's event categories can be mapped to a workbook band; unknown category ids or record bands are rejected before save.
+4. **Dry run** responses list **`lockedUnchanged`** when a locked record keeps the same time but incoming holder, location, or date differ (the row stays unchanged; this is informational, not a hard error). **`lockedConflicts`** still block a time change on a locked row.
+5. After the PC locks records, mapping is read-only on site (same freeze as the record list). Locked rows cannot be changed by re-import or mapping edits. The PC cannot lock until at least one record has been imported (**422** `records_lock_empty`).
 
 API: `POST /api/v1/meetings/{id}/records/import`, `GET/PUT .../records/mapping`, `GET .../records`, `POST .../records/lock` (PC). Upload limit 4 MB (typical national workbook ~2 MB).
 

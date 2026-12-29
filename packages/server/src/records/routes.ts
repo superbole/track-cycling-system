@@ -11,7 +11,9 @@ import {
   RecordsLockResponseSchema,
   RecordsMappingPutBodySchema,
   RecordsMappingPutResponseSchema,
-  RecordsMappingResponseSchema,
+  canPerform,
+  type Role,
+  versionConflictResponse,
 } from "@tcs/shared";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { getMeetingById, type ResolveAuth } from "../auth/index.js";
@@ -28,13 +30,17 @@ import {
 } from "../safe-write/index.js";
 import { listCategories } from "../entries/store.js";
 import { RecordWriteError } from "./errors.js";
-import { commitParsedRecordsImport, validateRecordsImport } from "./import.js";
-import { parseRecordsFile } from "./workbook.js";
+import {
+  commitParsedRecordsImport,
+  parseRecordsImportFile,
+  validateRecordsImport,
+} from "./import.js";
+import { buildRecordsMappingResponse } from "./mapping-response.js";
 import {
   allRecordsLocked,
+  countMeetingRecords,
   distinctRecordCategoriesByGender,
   isMeetingRecordsLocked,
-  listMeetingRecordMappings,
   listRecordsForMeeting,
   lockAllMeetingRecords,
   saveMeetingRecordMappings,
@@ -90,6 +96,11 @@ function resolveImportProvince(
   if (scope === "national") {
     return null;
   }
+  if (bodyProvince && meeting.province && bodyProvince !== meeting.province) {
+    return {
+      error: `Provincial records import province must match the meeting province (${meeting.province})`,
+    };
+  }
   const province = bodyProvince ?? meeting.province;
   if (!province) {
     return { error: "Provincial records import requires a province on the meeting or in the body" };
@@ -120,12 +131,53 @@ function toOfficialRecord(row: ReturnType<typeof listRecordsForMeeting>[number])
   });
 }
 
-function canViewHolderName(roles: readonly string[]): boolean {
-  return roles.some((role) =>
-    ["race_secretary", "race_director", "pc", "judge", "judge_referee", "system_admin"].includes(
-      role,
-    ),
-  );
+function canViewHolderName(roles: readonly Role[]): boolean {
+  return canPerform(roles, "view_record_holder_names");
+}
+
+function validateMappingCategoryGenders(
+  categories: ReturnType<typeof listCategories>,
+  mappings: Array<{ categoryId: string; recordCategory: string | null }>,
+): string | null {
+  const categoryById = new Map(categories.map((c) => [c.id, c]));
+  for (const item of mappings) {
+    if (item.recordCategory === null) {
+      continue;
+    }
+    const category = categoryById.get(item.categoryId);
+    if (!category) {
+      continue;
+    }
+    if (category.gender !== "M" && category.gender !== "W") {
+      return `Record category mapping applies only to men's and women's categories (${category.name})`;
+    }
+  }
+  return null;
+}
+
+function validateMappingRecordCategories(
+  db: ReturnType<RegisterRecordRoutesOptions["getDb"]>,
+  meetingId: string,
+  categories: ReturnType<typeof listCategories>,
+  mappings: Array<{ categoryId: string; recordCategory: string | null }>,
+): string | null {
+  const available = distinctRecordCategoriesByGender(db, meetingId);
+  const categoryById = new Map(categories.map((c) => [c.id, c]));
+  for (const item of mappings) {
+    if (item.recordCategory === null) {
+      continue;
+    }
+    const category = categoryById.get(item.categoryId);
+    if (!category) {
+      continue;
+    }
+    const gender = category.gender === "W" ? "W" : "M";
+    const allowed = available[gender];
+    if (!allowed.includes(item.recordCategory)) {
+      return `Unknown record category for ${category.name}: ${item.recordCategory}`;
+    }
+  }
+  return null;
 }
 
 export async function registerRecordRoutes(
@@ -215,7 +267,17 @@ export async function registerRecordRoutes(
         typeof provinceResult === "object" &&
         "error" in provinceResult
       ) {
-        return sendApiError(reply, 400, "records_province_required", provinceResult.error);
+        const mismatch =
+          parsedBody.data.scope === "provincial" &&
+          parsedBody.data.province &&
+          meeting.province &&
+          parsedBody.data.province !== meeting.province;
+        return sendApiError(
+          reply,
+          400,
+          mismatch ? "records_province_mismatch" : "records_province_required",
+          provinceResult.error,
+        );
       }
 
       const importArgs = {
@@ -239,6 +301,7 @@ export async function registerRecordRoutes(
             recordCategories: validation.recordCategories,
             errors: validation.errors,
             lockedConflicts: validation.lockedConflicts,
+            lockedUnchanged: validation.lockedUnchanged,
           });
         } catch (error) {
           const sent = sendRecordWriteError(reply, error);
@@ -286,7 +349,14 @@ export async function registerRecordRoutes(
       }
 
       try {
-        const validation = await validateRecordsImport(db, importArgs);
+        const { parsed } = await parseRecordsImportFile({
+          fileName: importArgs.fileName,
+          fileBase64: importArgs.fileBase64,
+          ...("csvSheetGender" in importArgs && importArgs.csvSheetGender
+            ? { csvSheetGender: importArgs.csvSheetGender }
+            : {}),
+        });
+        const validation = await validateRecordsImport(db, importArgs, { parsed });
         if (!validation.valid) {
           return sendApiError(
             reply,
@@ -295,14 +365,6 @@ export async function registerRecordRoutes(
             "Records file has validation errors or locked conflicts; run a dry run first",
           );
         }
-        const buffer = Buffer.from(importArgs.fileBase64, "base64");
-        const parsed = await parseRecordsFile({
-          fileName: importArgs.fileName,
-          buffer,
-          ...("csvSheetGender" in importArgs && importArgs.csvSheetGender
-            ? { csvSheetGender: importArgs.csvSheetGender }
-            : {}),
-        });
 
         const outcome = executeIdempotentWrite({
           db,
@@ -360,26 +422,7 @@ export async function registerRecordRoutes(
         return sendApiError(reply, 404, "not_found", "Meeting not found");
       }
       const categories = listCategories(db, { meetingLevel: meeting.level });
-      const saved = new Map(
-        listMeetingRecordMappings(db, meeting.id).map((m) => [m.categoryId, m.recordCategory]),
-      );
-      const mappings = categories.map((category) => {
-        const override = saved.get(category.id);
-        const recordCategory =
-          override === undefined ? (category.recordCategory ?? null) : override;
-        return {
-          categoryId: category.id,
-          categoryName: category.name,
-          gender: category.gender,
-          defaultRecordCategory: category.recordCategory ?? null,
-          recordCategory,
-        };
-      });
-      return RecordsMappingResponseSchema.parse({
-        mappings,
-        availableRecordCategories: distinctRecordCategoriesByGender(db, meeting.id),
-        allLocked: allRecordsLocked(db, meeting.id),
-      });
+      return buildRecordsMappingResponse(db, meeting.id, categories);
     },
   );
 
@@ -435,6 +478,21 @@ export async function registerRecordRoutes(
         );
       }
 
+      const mappingGenderError = validateMappingCategoryGenders(categories, parsed.data.mappings);
+      if (mappingGenderError) {
+        return sendApiError(reply, 400, "records_mapping_invalid", mappingGenderError);
+      }
+
+      const mappingCategoryError = validateMappingRecordCategories(
+        db,
+        meeting.id,
+        categories,
+        parsed.data.mappings,
+      );
+      if (mappingCategoryError) {
+        return sendApiError(reply, 400, "records_mapping_invalid", mappingCategoryError);
+      }
+
       const mappingPath = `/api/v1/meetings/${meeting.id}/records/mapping`;
 
       try {
@@ -446,26 +504,10 @@ export async function registerRecordRoutes(
           path: mappingPath,
           body: request.body ?? {},
           apply: () => {
-            saveMeetingRecordMappings(db, meeting.id, parsed.data.mappings);
-            const saved = new Map(
-              listMeetingRecordMappings(db, meeting.id).map((m) => [
-                m.categoryId,
-                m.recordCategory,
-              ]),
+            saveMeetingRecordMappings(db, meeting.id, parsed.data.mappings, parsed.data.version);
+            return RecordsMappingPutResponseSchema.parse(
+              buildRecordsMappingResponse(db, meeting.id, categories),
             );
-            const mappings = categories.map((category) => {
-              const override = saved.get(category.id);
-              const recordCategory =
-                override === undefined ? (category.recordCategory ?? null) : override;
-              return {
-                categoryId: category.id,
-                categoryName: category.name,
-                gender: category.gender,
-                defaultRecordCategory: category.recordCategory ?? null,
-                recordCategory,
-              };
-            });
-            return RecordsMappingPutResponseSchema.parse({ mappings });
           },
           buildAudit: (after) => ({
             meetingId: meeting.id,
@@ -479,6 +521,21 @@ export async function registerRecordRoutes(
         });
         return sendSafeWriteOutcome(reply, outcome);
       } catch (error) {
+        if (
+          error &&
+          typeof error === "object" &&
+          "mappingVersionConflict" in error &&
+          (error as { mappingVersionConflict?: boolean }).mappingVersionConflict
+        ) {
+          return reply
+            .status(409)
+            .send(
+              versionConflictResponse(
+                "Record mapping was changed by another official; reload and check",
+                buildRecordsMappingResponse(db, meeting.id, categories),
+              ),
+            );
+        }
         const sent = sendRecordWriteError(reply, error);
         if (sent) {
           return sent;
@@ -512,6 +569,15 @@ export async function registerRecordRoutes(
       const meeting = getMeetingById(db, params.data.meetingId);
       if (!meeting) {
         return sendApiError(reply, 404, "not_found", "Meeting not found");
+      }
+
+      if (countMeetingRecords(db, meeting.id) === 0) {
+        return sendApiError(
+          reply,
+          422,
+          "records_lock_empty",
+          "Import records before locking; locking with no records would freeze mapping and imports",
+        );
       }
 
       const lockPath = `/api/v1/meetings/${meeting.id}/records/lock`;

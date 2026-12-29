@@ -57,6 +57,13 @@ export const RecordsImportDryRunResponseSchema = z.object({
       message: z.string(),
     }),
   ),
+  lockedUnchanged: z.array(
+    z.object({
+      gender: z.enum(["M", "W"]),
+      recordCategory: z.string(),
+      message: z.string(),
+    }),
+  ),
 });
 
 export type RecordsImportDryRunResponse = z.infer<typeof RecordsImportDryRunResponseSchema>;
@@ -129,11 +136,14 @@ export const RecordsMappingResponseSchema = z.object({
   }),
   /** True when the PC has locked records; mapping writes are rejected until a future unlock flow exists. */
   allLocked: z.boolean(),
+  /** Max mapping row version for optimistic locking on PUT (0 when nothing saved yet). */
+  version: z.number().int().nonnegative(),
 });
 
 export type RecordsMappingResponse = z.infer<typeof RecordsMappingResponseSchema>;
 
 export const RecordsMappingPutBodySchema = z.object({
+  version: z.number().int().nonnegative(),
   mappings: z.array(
     z.object({
       categoryId: z.string().min(1),
@@ -144,9 +154,7 @@ export const RecordsMappingPutBodySchema = z.object({
 
 export type RecordsMappingPutBody = z.infer<typeof RecordsMappingPutBodySchema>;
 
-export const RecordsMappingPutResponseSchema = z.object({
-  mappings: z.array(RecordCategoryMappingItemSchema),
-});
+export const RecordsMappingPutResponseSchema = RecordsMappingResponseSchema;
 
 export type RecordsMappingPutResponse = z.infer<typeof RecordsMappingPutResponseSchema>;
 

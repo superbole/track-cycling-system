@@ -19,3 +19,12 @@ export const RECORDS_IMPORT_MAX_FILE_BYTES = 4 * 1024 * 1024;
 
 /** Base64 JSON body limit matches server route bodyLimit (SPEC.md 7.2 upload cap). */
 export const RECORDS_IMPORT_MAX_BODY_BYTES = RECORDS_IMPORT_MAX_FILE_BYTES;
+
+/**
+ * Reject `.xlsx` uploads whose ZIP central directory sums above this uncompressed total.
+ * Complements RECORDS_IMPORT_MAX_FILE_BYTES on the compressed upload (SPEC.md 7.2).
+ */
+export const RECORDS_XLSX_MAX_UNCOMPRESSED_BYTES = 16 * 1024 * 1024;
+
+/** Max data rows read from any single workbook sheet during records import. */
+export const RECORDS_XLSX_MAX_SHEET_ROWS = 10_000;

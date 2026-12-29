@@ -18,6 +18,7 @@ import {
 const EXPECTED_GRANTS: Record<Role, readonly PermissionAction[]> = {
   race_secretary: [
     "view_races",
+    "view_record_holder_names",
     "enter_manual_1500m_times",
     "set_wd",
     "set_dnq",
@@ -36,6 +37,7 @@ const EXPECTED_GRANTS: Record<Role, readonly PermissionAction[]> = {
   ],
   judge: [
     "view_races",
+    "view_record_holder_names",
     "enter_manual_1500m_times",
     "enter_sprint_places",
     "enter_points_final_lap_order",
@@ -44,6 +46,7 @@ const EXPECTED_GRANTS: Record<Role, readonly PermissionAction[]> = {
   ],
   judge_referee: [
     "view_races",
+    "view_record_holder_names",
     "enter_manual_1500m_times",
     "enter_sprint_places",
     "enter_points_final_lap_order",
@@ -58,6 +61,7 @@ const EXPECTED_GRANTS: Record<Role, readonly PermissionAction[]> = {
   ],
   pc: [
     "view_races",
+    "view_record_holder_names",
     "enter_manual_1500m_times",
     "enter_sprint_places",
     "enter_points_final_lap_order",
@@ -90,6 +94,7 @@ const EXPECTED_GRANTS: Record<Role, readonly PermissionAction[]> = {
   ],
   race_director: [
     "view_races",
+    "view_record_holder_names",
     "edit_meeting_before_publication",
     "build_programme_before_publication",
     "cancel_race",
@@ -102,6 +107,7 @@ const EXPECTED_GRANTS: Record<Role, readonly PermissionAction[]> = {
   live_screen: ["view_races"],
   system_admin: [
     "view_races",
+    "view_record_holder_names",
     "create_meeting",
     "edit_meeting_before_publication",
     "invalidate_qr_token",
@@ -131,7 +137,7 @@ const PC_BACKSTOP_ACTIONS: readonly PermissionAction[] = ["invalidate_qr_token"]
 
 describe("PERMISSION_MATRIX (SPEC.md 5.6)", () => {
   it("defines every action and every role cell", () => {
-    expect(PERMISSION_ACTIONS.length).toBe(36);
+    expect(PERMISSION_ACTIONS.length).toBe(37);
     for (const action of PERMISSION_ACTIONS) {
       const row = PERMISSION_MATRIX[action];
       expect(row).toBeDefined();
