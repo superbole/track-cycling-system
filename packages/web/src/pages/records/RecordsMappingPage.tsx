@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { fetchAuthMe, fetchMeeting, isApiError } from "../../api";
 import { fetchRecordsMapping, isRecordsApiError, saveRecordsMapping } from "../../api/recordsApi";
 import { effectiveOfficialRoles } from "../../lib/entryPermissions";
+import { officialEyebrowFromAuth } from "../../lib/officialRoleLabels.js";
 import { TableScroll } from "../../components/TableScroll";
 import { newIdempotencyKey } from "../../lib/idempotency";
 import { canImportRecords } from "../../lib/recordsPermissions";
@@ -17,7 +18,7 @@ export type RecordsMappingPageProps = { meetingId: string };
 type Phase =
   | { kind: "loading" }
   | { kind: "denied"; message: string }
-  | { kind: "ready"; meetingName: string }
+  | { kind: "ready"; meetingName: string; eyebrow: string }
   | { kind: "error"; message: string };
 
 function resolveMeetingId(auth: AuthMeResponse, routeMeetingId: string): string | null {
@@ -57,7 +58,11 @@ export function RecordsMappingPage({ meetingId }: RecordsMappingPageProps) {
       setMapping(data);
       setDraft(Object.fromEntries(data.mappings.map((m) => [m.categoryId, m.recordCategory])));
       setMappingEditable(canImportRecords(roles) && !data.allLocked);
-      setPhase({ kind: "ready", meetingName: meeting.name });
+      setPhase({
+        kind: "ready",
+        meetingName: meeting.name,
+        eyebrow: officialEyebrowFromAuth(auth),
+      });
     } catch (error) {
       setPhase({
         kind: "error",
@@ -123,7 +128,7 @@ export function RecordsMappingPage({ meetingId }: RecordsMappingPageProps) {
   return (
     <div className="shell shell--wide">
       <header className="shell__header">
-        <p className="shell__eyebrow">Race Secretary</p>
+        <p className="shell__eyebrow">{phase.kind === "ready" ? phase.eyebrow : "Official"}</p>
         <h1 className="shell__title">Record category mapping</h1>
         <p className="shell__lede">
           Map each event category to a record workbook category. Use empty to skip record checks

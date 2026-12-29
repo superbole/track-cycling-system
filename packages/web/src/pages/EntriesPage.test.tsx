@@ -92,6 +92,40 @@ afterEach(() => {
 });
 
 describe("EntriesPage", () => {
+  it("shows Judge Referee in the page eyebrow for a judge_referee session", async () => {
+    vi.mocked(api.fetchAuthMe).mockResolvedValue({
+      ...officialMe,
+      roles: ["judge_referee"],
+      tokenRoles: ["judge_referee"],
+    });
+    mockEntriesPageLoads();
+
+    render(<EntriesPage meetingId={meetingId} />);
+
+    await waitFor(() => {
+      expect(
+        screen.getByText("Judge Referee", { selector: ".shell__eyebrow" }),
+      ).toBeInTheDocument();
+    });
+  });
+
+  it("shows President of Commissaires in the page eyebrow for a pc session", async () => {
+    vi.mocked(api.fetchAuthMe).mockResolvedValue({
+      ...officialMe,
+      roles: ["pc"],
+      tokenRoles: ["pc"],
+    });
+    mockEntriesPageLoads();
+
+    render(<EntriesPage meetingId={meetingId} />);
+
+    await waitFor(() => {
+      expect(
+        screen.getByText("President of Commissaires", { selector: ".shell__eyebrow" }),
+      ).toBeInTheDocument();
+    });
+  });
+
   it("shows denied when the session is outside meeting scope", async () => {
     vi.mocked(api.fetchAuthMe).mockResolvedValue({
       ...officialMe,

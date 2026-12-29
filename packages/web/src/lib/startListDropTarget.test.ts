@@ -75,16 +75,47 @@ describe("startListDropTarget placement", () => {
       entries: [row(a, 1, "1", "rail")],
     });
     const draft = initDraft(list, true);
-    const placement = placementForDrop(
-      draft,
-      a,
-      { section: "blue", entryId: null, after: false },
-      true,
-    );
+    const placement = placementForDrop({ section: "blue", entryId: null, after: false });
     expect(placement).toBe("end");
     const moved = moveActiveEntry(draft, a, "blue", null, true, placement);
     expect(moved.blueOrder).toEqual([a]);
     expect(moved.railOrder).toEqual([]);
+  });
+
+  it("places before the last row when the drop target is the top half of that row", () => {
+    const a = "00000000-0000-4000-8000-000000000001";
+    const b = "00000000-0000-4000-8000-000000000002";
+    const c = "00000000-0000-4000-8000-000000000003";
+    const list = StartListResponseSchema.parse({
+      raceId: RACE,
+      startListClosedAt: null,
+      eligibleEntryCount: 3,
+      entries: [row(a, 1, "1"), row(b, 2, "2"), row(c, 3, "3")],
+    });
+    const draft = initDraft(list, false);
+    const target = { section: "plain" as const, entryId: c, after: false };
+    const placement = placementForDrop(target);
+    expect(placement).toBe("before");
+    const moved = moveActiveEntry(draft, a, "plain", c, false, placement);
+    expect(moved.plainOrder).toEqual([b, a, c]);
+  });
+
+  it("places in the gap above the last rider when dropping after the second-last row", () => {
+    const a = "00000000-0000-4000-8000-000000000001";
+    const b = "00000000-0000-4000-8000-000000000002";
+    const c = "00000000-0000-4000-8000-000000000003";
+    const list = StartListResponseSchema.parse({
+      raceId: RACE,
+      startListClosedAt: null,
+      eligibleEntryCount: 3,
+      entries: [row(a, 1, "1"), row(b, 2, "2"), row(c, 3, "3")],
+    });
+    const draft = initDraft(list, false);
+    const target = { section: "plain" as const, entryId: b, after: true };
+    const placement = placementForDrop(target);
+    expect(placement).toBe("after");
+    const moved = moveActiveEntry(draft, a, "plain", b, false, placement);
+    expect(moved.plainOrder).toEqual([b, a, c]);
   });
 
   it("moves from rail to blue at a specific row without using the source section", () => {

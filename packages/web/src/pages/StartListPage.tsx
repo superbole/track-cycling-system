@@ -349,7 +349,7 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
       if (!target || target.entryId === movingId) {
         return;
       }
-      const placement = placementForDrop(draft, movingId, target, useRailSides);
+      const placement = placementForDrop(target);
       setDraft(
         moveActiveEntry(draft, movingId, target.section, target.entryId, useRailSides, placement),
       );
