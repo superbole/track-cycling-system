@@ -3,7 +3,7 @@ import type { EntryRiderGender } from "@tcs/shared";
 export type RiderIdentityFields = {
   firstName: string;
   lastName: string;
-  gender: EntryRiderGender;
+  gender: EntryRiderGender | "X";
 };
 
 /** Same comparison used when resolving a rider on entry create (store.ts). */
