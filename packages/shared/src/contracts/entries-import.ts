@@ -6,8 +6,11 @@ export const ENTRIES_IMPORT_CSV_MAX_BYTES = 5 * 1024 * 1024;
 /** Fastify `bodyLimit` for JSON `{ csv }` plus wrapper overhead. */
 export const ENTRIES_IMPORT_BODY_LIMIT_BYTES = ENTRIES_IMPORT_CSV_MAX_BYTES + 4096;
 
-/** @deprecated Use ENTRIES_IMPORT_CSV_MAX_BYTES; kept for callers that imported the old name. */
-export const ENTRIES_IMPORT_CSV_MAX_CHARS = ENTRIES_IMPORT_CSV_MAX_BYTES;
+const utf8Encoder = new TextEncoder();
+
+function utf8ByteLength(value: string): number {
+  return utf8Encoder.encode(value).byteLength;
+}
 
 /** Upper bound on data rows accepted per import (dry run and commit). */
 export const ENTRIES_IMPORT_MAX_ROWS = 5_000;
@@ -37,7 +40,7 @@ export const EntriesImportBodySchema = z.object({
   csv: z
     .string()
     .min(1)
-    .refine((value) => Buffer.byteLength(value, "utf8") <= ENTRIES_IMPORT_CSV_MAX_BYTES, {
+    .refine((value) => utf8ByteLength(value) <= ENTRIES_IMPORT_CSV_MAX_BYTES, {
       message: `CSV must be at most ${ENTRIES_IMPORT_CSV_MAX_BYTES} UTF-8 bytes`,
     }),
 });

@@ -27,7 +27,7 @@ export function riddenDistanceBounds(
 }
 
 /** Tolerance for hand-entered / computed distances on non-integer tracks (e.g. 333.33 m). */
-export const RIDEN_DISTANCE_EPSILON_M = 0.05;
+export const RIDDEN_DISTANCE_EPSILON_M = 0.05;
 
 /** Returns an error message when ridden distance is outside the one-lap band. */
 export function validateRiddenDistanceM(
@@ -36,8 +36,8 @@ export function validateRiddenDistanceM(
   trackLengthM: number,
 ): string | null {
   const { minInclusive, maxInclusive, nominalM } = riddenDistanceBounds(laps, trackLengthM);
-  const low = minInclusive - RIDEN_DISTANCE_EPSILON_M;
-  const high = maxInclusive + RIDEN_DISTANCE_EPSILON_M;
+  const low = minInclusive - RIDDEN_DISTANCE_EPSILON_M;
+  const high = maxInclusive + RIDDEN_DISTANCE_EPSILON_M;
   if (riddenDistanceM <= 0 || riddenDistanceM < low || riddenDistanceM > high) {
     return `riddenDistanceM must stay within one lap of ${nominalM} m (${minInclusive}–${maxInclusive} m)`;
   }

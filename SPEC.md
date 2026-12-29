@@ -140,7 +140,7 @@ V1 facts that shape everything else (decided):
 | `TCS_TRUST_PROXY` | Address of the reverse proxy whose forwarded client IP is trusted (section 5.4) | none; forwarded headers ignored |
 | `TCS_SESSION_SECRET` | Signs session cookies | generated and stored in `/data` if unset |
 | `TCS_COOKIE_SECURE` | Session cookie `Secure` attribute (section 5.2) | `true` in cloud mode and when `TCS_PUBLIC_URL` is `https://`; `false` only for local plain HTTP (isolated venue LAN / `localhost`) |
-| `TCS_SAMPLE_ENTRIES_CSV` | Readable path for `GET /api/v1/entries/sample.csv` (section 6.5) | `docs/sample-entries.csv` in the image when unset; startup fails if missing; when set, the path must exist (no silent fallback) |
+| `TCS_SAMPLE_ENTRIES_CSV` | Readable path for `GET /api/v1/entries/sample.csv` (section 6.2) | `docs/sample-entries.csv` in the image when unset; startup fails if missing; when set, the path must exist (no silent fallback) |
 
 Secrets never go in the image, the repo or logs.
 

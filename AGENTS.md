@@ -51,6 +51,7 @@ When a brief line reads `Grok · high · HITL/Plan`, only the first word is the 
 1. Start the built app and open it in a browser (for example Playwright) at two **builder convention** viewports (not spec requirements): phone portrait at `375px` and big-screen at `1920px`, exercising the layouts described in SPEC.md section 6.5 (mobile-first officials' phones and TV/projector live screen).
 2. Click through the affected official workflow end-to-end, including empty and error states.
 3. Inspect rendered screenshots for layout, tap-target size, contrast/readability, and visual rough edges; fix the worst spots first.
+4. Attach verification screenshots to the **pull request** (PR description or CI/agent artifacts). Do not commit them to `main` (see `docs/builder-verification/` in `.gitignore`).
 
 Keep this to **one focused polish pass**. Do not run open-ended loops. Do not invent product or track-cycling rules outside `SPEC.md`; raise a `Decision needed:` comment instead.
 

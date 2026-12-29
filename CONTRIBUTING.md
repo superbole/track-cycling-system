@@ -16,7 +16,7 @@ Planning, priority, and backlog tracking use **GitHub Issues** and **GitHub Mile
 2. Create a branch from `main`: `feature/<issue-number>-short-name`, `fix/<issue-number>-short-name` or `docs/<issue-number>-short-name`.
 3. Build the change with tests. Update docs if behaviour changes. If the change affects a role's day-to-day use of the app, update that role's page under `docs/user-guide/`.
 4. For every new or changed `/api/v1` endpoint, add Zod request/response schemas under `packages/shared/src/contracts/`, validate on the server, parse on the client, and assert live responses in integration tests (see [AGENTS.md](AGENTS.md) "Shared Zod API contracts").
-5. Open a pull request using the template, and link the issue with `Closes #<issue-number>` so merging closes it.
+5. Open a pull request using the template, and link the issue with `Closes #<issue-number>` so merging closes it. For UI changes, attach builder verification screenshots in the PR body (or CI artifacts); do not commit them under `docs/builder-verification/`.
 6. CI must pass (lint, type check, unit, integration and end-to-end tests, security scans). A Trivy Action bump also needs the new commit SHA added to `.github/trivy-action-allowlist.txt` after review (see [SECURITY.md](SECURITY.md)).
 7. Claude reviews. Address review comments in new commits.
 8. @superbole merges (squash merge recommended).
