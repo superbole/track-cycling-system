@@ -41,6 +41,17 @@ import { displayRolesFromClaims } from "./tokens.js";
 
 const tempDirs: string[] = [];
 
+function meetingDatesFromNow(): { startDate: string; endDate: string } {
+  const start = new Date();
+  start.setUTCDate(start.getUTCDate() + 60);
+  const end = new Date(start);
+  end.setUTCDate(end.getUTCDate() + 1);
+  return {
+    startDate: start.toISOString().slice(0, 10),
+    endDate: end.toISOString().slice(0, 10),
+  };
+}
+
 function makeTempDir(): string {
   const dir = mkdtempSync(path.join(tmpdir(), "tcs-auth-cov-"));
   tempDirs.push(dir);
@@ -342,8 +353,7 @@ describe("auth coverage edges", () => {
     try {
       const meeting = createMeeting(db, {
         name: "Officials helpers",
-        startDate: "2026-12-25",
-        endDate: "2026-12-26",
+        ...meetingDatesFromNow(),
         venue: "V",
         trackLengthM: 250,
         level: "national",

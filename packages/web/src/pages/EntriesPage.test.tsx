@@ -55,12 +55,22 @@ vi.mock("../api", () => ({
 
 import * as api from "../api";
 
+function meetingDatesFromNow(): { startDate: string; endDate: string } {
+  const start = new Date();
+  start.setUTCDate(start.getUTCDate() + 60);
+  const end = new Date(start);
+  end.setUTCDate(end.getUTCDate() + 1);
+  return {
+    startDate: start.toISOString().slice(0, 10),
+    endDate: end.toISOString().slice(0, 10),
+  };
+}
+
 function mockEntriesPageLoads() {
   vi.mocked(api.fetchMeeting).mockResolvedValue({
     id: meetingId,
     name: "Demo Meeting",
-    startDate: "2026-12-27",
-    endDate: "2026-12-30",
+    ...meetingDatesFromNow(),
     venue: "Track",
     trackLengthM: 250,
     level: "national",

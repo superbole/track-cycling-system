@@ -53,11 +53,21 @@ function cookieHeader(sessionId: string, secret: string): string {
   return `${SESSION_COOKIE_NAME}=${signSessionCookieValue(sessionId, secret)}`;
 }
 
+function meetingDatesFromNow(): { startDate: string; endDate: string } {
+  const start = new Date();
+  start.setUTCDate(start.getUTCDate() + 60);
+  const end = new Date(start);
+  end.setUTCDate(end.getUTCDate() + 1);
+  return {
+    startDate: start.toISOString().slice(0, 10),
+    endDate: end.toISOString().slice(0, 10),
+  };
+}
+
 async function seedMeeting(db: SqliteDatabase) {
   return createMeeting(db, {
     name: "Officials Test Meeting",
-    startDate: "2026-12-25",
-    endDate: "2026-12-26",
+    ...meetingDatesFromNow(),
     venue: "Synthetic Velodrome",
     trackLengthM: 250,
     level: "national",
