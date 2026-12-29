@@ -211,6 +211,7 @@ describe("migrations", () => {
         "008_meeting_records_locked.sql",
         "009_v02_start_list.sql",
         "010_meeting_start_list_sides.sql",
+        "011_meeting_records_mapping_version.sql",
       ]);
       expect(migrateResult.backedUp).toBe(false);
 

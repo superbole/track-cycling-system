@@ -628,6 +628,7 @@ Legend: **Yes** = allowed; **No** = not allowed; **Override** = allowed as PC ov
 | Delete a race | No | No | No | No | No | No | No |
 | Invalidate leaked QR token / force re-scan | Yes | No | No | Backstop | Yes | No | Yes (design review) |
 | Import entries CSV or records file | Yes | No | No | Override | Yes | No | No |
+| View record holder names (records list; public/live screen omits holder) | Yes | Yes | Yes | Yes | Yes | No | Yes |
 | Review and lock records | No (proposed) | No | No | Yes | No | No | No |
 | Manage event officials list and role assignments, and generate QR tokens | Yes | No | No | Yes (adjust on the day for no-shows) | Yes | No | Yes (first setup, design review) |
 | Print/display official result sheet and export CSV (when built, EF) | Yes | No | No | Override | Yes | No | No |

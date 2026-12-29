@@ -97,6 +97,50 @@ export type LockedConflict = {
   message: string;
 };
 
+export type LockedUnchanged = LockedConflict;
+
+function recordDetailsDiffer(existing: RecordRow, incoming: Parsed1500mRecord): boolean {
+  const norm = (value: string | null | undefined): string => (value ?? "").trim();
+  return (
+    norm(existing.holderName) !== norm(incoming.holderName) ||
+    norm(existing.location) !== norm(incoming.location) ||
+    norm(existing.dateSet) !== norm(incoming.dateSet)
+  );
+}
+
+export function findLockedImportUnchanged(
+  db: SqliteDatabase,
+  meetingId: string,
+  scope: RecordScope,
+  province: string | null,
+  incoming: Parsed1500mRecord[],
+): LockedUnchanged[] {
+  const notes: LockedUnchanged[] = [];
+  for (const record of incoming) {
+    const existing = findRecordByKey(db, {
+      meetingId,
+      scope,
+      province,
+      gender: record.gender as RecordGender,
+      recordCategory: record.recordCategory,
+    });
+    if (!existing?.locked) {
+      continue;
+    }
+    if (existing.timeMs !== record.timeMs) {
+      continue;
+    }
+    if (recordDetailsDiffer(existing, record)) {
+      notes.push({
+        gender: record.gender as RecordGender,
+        recordCategory: record.recordCategory,
+        message: "Locked record unchanged (incoming holder, location, or date differs)",
+      });
+    }
+  }
+  return notes;
+}
+
 export function findLockedImportConflicts(
   db: SqliteDatabase,
   meetingId: string,
@@ -281,16 +325,44 @@ export function getMeetingRecordMapping(
   return row ? row.record_category : undefined;
 }
 
+export function getMeetingRecordsMappingVersion(db: SqliteDatabase, meetingId: string): number {
+  const row = db
+    .prepare(`SELECT records_mapping_version AS version FROM Meeting WHERE id = ?`)
+    .get(meetingId) as { version: number } | undefined;
+  return row?.version ?? 0;
+}
+
+export function countMeetingRecords(db: SqliteDatabase, meetingId: string): number {
+  const row = db
+    .prepare(`SELECT COUNT(*) AS total FROM Record WHERE meeting_id = ?`)
+    .get(meetingId) as { total: number };
+  return row.total;
+}
+
 export function saveMeetingRecordMappings(
   db: SqliteDatabase,
   meetingId: string,
   mappings: MappingRow[],
+  expectedVersion: number,
 ): void {
   const now = utcNowIso();
   const run = db.transaction(() => {
+    const bumped = db
+      .prepare(
+        `UPDATE Meeting
+            SET records_mapping_version = records_mapping_version + 1,
+                updated_at = ?
+          WHERE id = ? AND records_mapping_version = ?`,
+      )
+      .run(now, meetingId, expectedVersion);
+    if (bumped.changes !== 1) {
+      throw Object.assign(new Error("Record mapping was changed by another official"), {
+        mappingVersionConflict: true as const,
+      });
+    }
     const upsert = db.prepare(
       `INSERT INTO MeetingCategoryRecordMapping (meeting_id, category_id, record_category, version, created_at, updated_at)
-        VALUES (?, ?, ?, 0, ?, ?)
+        VALUES (?, ?, ?, 1, ?, ?)
         ON CONFLICT(meeting_id, category_id) DO UPDATE SET
           record_category = excluded.record_category,
           version = MeetingCategoryRecordMapping.version + 1,
