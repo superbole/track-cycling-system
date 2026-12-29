@@ -38,8 +38,7 @@ export function DemoRoleBanner({ demoRole, onChanged }: DemoRoleBannerProps) {
         <p className="demo-banner__title">Demo mode</p>
         <p className="demo-banner__lede">
           Viewing <strong>{SESSION_ROLE_LABELS[demoRole ?? SYSTEM_ADMIN_ROLE]}</strong>. Underlying
-          session
-          stays System Admin.
+          session stays System Admin.
         </p>
       </div>
       <form className="demo-banner__form" onSubmit={(event) => void onSubmit(event)}>

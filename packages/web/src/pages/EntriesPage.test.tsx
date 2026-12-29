@@ -103,7 +103,9 @@ describe("EntriesPage", () => {
     render(<EntriesPage meetingId={meetingId} />);
 
     await waitFor(() => {
-      expect(screen.getByText("Judge Referee", { selector: ".shell__eyebrow" })).toBeInTheDocument();
+      expect(
+        screen.getByText("Judge Referee", { selector: ".shell__eyebrow" }),
+      ).toBeInTheDocument();
     });
   });
 

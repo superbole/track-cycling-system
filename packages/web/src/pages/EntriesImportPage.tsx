@@ -142,9 +142,7 @@ export function EntriesImportPage({ meetingId }: EntriesImportPageProps) {
       setMessage(`Dry run OK — ${result.rowCount} row(s) ready to import.`);
     } else {
       setMessageTone("error");
-      setMessage(
-        `Dry run found ${result.errors.length} problem(s). Fix the file and try again.`,
-      );
+      setMessage(`Dry run found ${result.errors.length} problem(s). Fix the file and try again.`);
     }
     return result;
   };
@@ -216,9 +214,7 @@ export function EntriesImportPage({ meetingId }: EntriesImportPageProps) {
   return (
     <div className="shell shell--wide">
       <header className="shell__header">
-        <p className="shell__eyebrow">
-          {phase.kind === "ready" ? phase.eyebrow : "Official"}
-        </p>
+        <p className="shell__eyebrow">{phase.kind === "ready" ? phase.eyebrow : "Official"}</p>
         <h1 className="shell__title">Import entries</h1>
         <p className="shell__lede">
           Download the sample CSV, run a dry run to check errors, then commit when the file is

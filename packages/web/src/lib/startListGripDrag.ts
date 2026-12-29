@@ -4,8 +4,7 @@ export const START_LIST_HAPTIC_MS = 20;
 
 export function gripMoveCancelsLongPress(dx: number, dy: number): boolean {
   return (
-    Math.abs(dx) > START_LIST_LONG_PRESS_MOVE_PX ||
-    Math.abs(dy) > START_LIST_LONG_PRESS_MOVE_PX
+    Math.abs(dx) > START_LIST_LONG_PRESS_MOVE_PX || Math.abs(dy) > START_LIST_LONG_PRESS_MOVE_PX
   );
 }
 

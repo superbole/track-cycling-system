@@ -191,7 +191,11 @@ export function StartListRiderRow({
     const pointerId = event.pointerId;
     longPressTimerRef.current = setTimeout(() => {
       longPressTimerRef.current = null;
-      if (longPressCancelledRef.current || gripPointerIdRef.current !== pointerId || !reorderHandle) {
+      if (
+        longPressCancelledRef.current ||
+        gripPointerIdRef.current !== pointerId ||
+        !reorderHandle
+      ) {
         return;
       }
       gripDragActiveRef.current = true;

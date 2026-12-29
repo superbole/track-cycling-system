@@ -32,7 +32,8 @@ const officialMe = {
   tokenRoles: ["race_secretary" as const],
 };
 
-const csvText = "race_number,first_name,last_name,gender,category,province_or_club,events\n99,X,Y,M,elite-men,Club,points\n";
+const csvText =
+  "race_number,first_name,last_name,gender,category,province_or_club,events\n99,X,Y,M,elite-men,Club,points\n";
 
 function meetingDatesFromNow(): { startDate: string; endDate: string } {
   const start = new Date();

@@ -101,9 +101,7 @@ export function RecordsPage({ meetingId }: RecordsPageProps) {
   return (
     <div className="shell shell--wide">
       <header className="shell__header">
-        <p className="shell__eyebrow">
-          {phase.kind === "ready" ? phase.eyebrow : "Official"}
-        </p>
+        <p className="shell__eyebrow">{phase.kind === "ready" ? phase.eyebrow : "Official"}</p>
         <h1 className="shell__title">1500 m records</h1>
         <p className="shell__lede">
           {phase.kind === "ready"

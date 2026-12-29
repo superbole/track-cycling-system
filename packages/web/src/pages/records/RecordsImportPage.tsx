@@ -134,9 +134,7 @@ export function RecordsImportPage({ meetingId }: RecordsImportPageProps) {
   return (
     <div className="shell shell--wide">
       <header className="shell__header">
-        <p className="shell__eyebrow">
-          {phase.kind === "ready" ? phase.eyebrow : "Official"}
-        </p>
+        <p className="shell__eyebrow">{phase.kind === "ready" ? phase.eyebrow : "Official"}</p>
         <h1 className="shell__title">Import records</h1>
         <p className="shell__lede">
           Upload the Cycling SA workbook (.xlsx) or a CSV export. V1 reads the 1500 m (rolling

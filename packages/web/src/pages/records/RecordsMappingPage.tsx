@@ -128,9 +128,7 @@ export function RecordsMappingPage({ meetingId }: RecordsMappingPageProps) {
   return (
     <div className="shell shell--wide">
       <header className="shell__header">
-        <p className="shell__eyebrow">
-          {phase.kind === "ready" ? phase.eyebrow : "Official"}
-        </p>
+        <p className="shell__eyebrow">{phase.kind === "ready" ? phase.eyebrow : "Official"}</p>
         <h1 className="shell__title">Record category mapping</h1>
         <p className="shell__lede">
           Map each event category to a record workbook category. Use empty to skip record checks
