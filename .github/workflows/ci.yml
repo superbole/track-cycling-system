@@ -54,6 +54,9 @@ jobs:
       - name: PII / privacy guardrail
         run: npm run check:pii
 
+      - name: Trivy action allowlist
+        run: npm run check:trivy-allowlist
+
       - name: Build
         run: npm run build
 

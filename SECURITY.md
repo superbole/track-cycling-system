@@ -34,3 +34,17 @@ Only the latest release on the `stable` channel is supported. The `beta` channel
 8. CodeQL Action kept at 4.39.7 or later; secret scanning with push protection turned on.
 9. `CODEOWNERS` requires the owner's review for changes under `.github/workflows` (and for `SPEC.md`).
 10. Watch for unexpected workflow runs, gaps in run numbers, or odd pull requests such as "docs: dependency audit notes".
+11. Trivy Actions (`aquasecurity/trivy-action`, and `aquasecurity/setup-trivy` if used) may run only at a commit SHA listed in `.github/trivy-action-allowlist.txt`. CI fails otherwise.
+
+## Approving a new Trivy version
+
+Dependabot may open a pull request that bumps a Trivy Action pin. The allowlist check is the merge gate: a new SHA cannot reach `main` until it is reviewed and added to `.github/trivy-action-allowlist.txt`. Dependabot cooldown does not delay security updates, so this check is the actual control.
+
+To approve a new version:
+
+1. Confirm the GitHub release is immutable (the tag still points at the same commit SHA).
+2. Review the release changes and any nested action pins used by the Trivy Action.
+3. Update the workflow pin and add the new SHA to the allowlist in the same pull request.
+4. Remove an old SHA from the allowlist only after no workflow still references it.
+
+If CI reports that a Trivy Action reference is not approved, the new version needs review and must be added to the allowlist. Do not merge the bump on the pin change alone.

@@ -18,6 +18,7 @@
     "test:scripts": "vitest run --config scripts/vitest.config.ts",
     "test:coverage": "npm run build -w @tcs/shared && npm run test:coverage -w @tcs/shared && npm run test:coverage -w @tcs/server",
     "check:pii": "node scripts/check-pii.mjs",
+    "check:trivy-allowlist": "node scripts/check-trivy-allowlist.mjs",
     "lint": "eslint .",
     "typecheck": "npm run build -w @tcs/shared && npm run typecheck --workspaces --if-present",
     "format": "prettier --write .",
