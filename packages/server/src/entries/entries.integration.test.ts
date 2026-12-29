@@ -27,6 +27,7 @@ import {
   signSessionCookieValue,
 } from "../auth/index.js";
 import { initDatabase, resolveDataPaths, type SqliteDatabase } from "../db/index.js";
+import { meetingDatesFromNow } from "../test/meeting-dates.js";
 
 const PUBLIC_URL = "https://tcs.example.local";
 const SYNTHETIC_CSA_ID = "TEST-0099";
@@ -128,8 +129,7 @@ describe("V0.2 categories, riders and entries", () => {
     try {
       const meeting = createMeeting(db, {
         name: "Seed Meeting",
-        startDate: "2026-12-25",
-        endDate: "2026-12-26",
+        ...meetingDatesFromNow(),
         venue: "Synthetic Velodrome",
         trackLengthM: 250,
         level: "national",
@@ -170,8 +170,7 @@ describe("V0.2 categories, riders and entries", () => {
     try {
       const meeting = createMeeting(db, {
         name: "Gender Meeting",
-        startDate: "2026-12-25",
-        endDate: "2026-12-26",
+        ...meetingDatesFromNow(),
         venue: "Synthetic Velodrome",
         trackLengthM: 250,
         level: "national",
@@ -206,8 +205,7 @@ describe("V0.2 categories, riders and entries", () => {
     try {
       const meeting = createMeeting(db, {
         name: "Gender PATCH Meeting",
-        startDate: "2026-12-25",
-        endDate: "2026-12-26",
+        ...meetingDatesFromNow(),
         venue: "Synthetic Velodrome",
         trackLengthM: 250,
         level: "national",
@@ -254,8 +252,7 @@ describe("V0.2 categories, riders and entries", () => {
     try {
       const meeting = createMeeting(db, {
         name: "Bad key meeting",
-        startDate: "2026-12-25",
-        endDate: "2026-12-26",
+        ...meetingDatesFromNow(),
         venue: "Synthetic Velodrome",
         trackLengthM: 250,
         level: "national",
@@ -307,8 +304,7 @@ describe("V0.2 categories, riders and entries", () => {
     try {
       const meeting = createMeeting(db, {
         name: "Provincial Meeting",
-        startDate: "2026-12-25",
-        endDate: "2026-12-26",
+        ...meetingDatesFromNow(),
         venue: "Synthetic Velodrome",
         trackLengthM: 333.33,
         level: "provincial",
@@ -351,8 +347,7 @@ describe("V0.2 categories, riders and entries", () => {
     try {
       const meeting = createMeeting(db, {
         name: "Entries Meeting",
-        startDate: "2026-12-25",
-        endDate: "2026-12-26",
+        ...meetingDatesFromNow(),
         venue: "Synthetic Velodrome",
         trackLengthM: 250,
         level: "national",
@@ -428,8 +423,7 @@ describe("V0.2 categories, riders and entries", () => {
     try {
       const meeting = createMeeting(db, {
         name: "Race Number Meeting",
-        startDate: "2026-12-25",
-        endDate: "2026-12-26",
+        ...meetingDatesFromNow(),
         venue: "Synthetic Velodrome",
         trackLengthM: 457,
         level: "national",
@@ -474,16 +468,14 @@ describe("V0.2 categories, riders and entries", () => {
     try {
       const meetingA = createMeeting(db, {
         name: "Meeting A",
-        startDate: "2026-12-25",
-        endDate: "2026-12-26",
+        ...meetingDatesFromNow(),
         venue: "Synthetic Velodrome",
         trackLengthM: 250,
         level: "national",
       });
       const meetingB = createMeeting(db, {
         name: "Meeting B",
-        startDate: "2026-12-25",
-        endDate: "2026-12-26",
+        ...meetingDatesFromNow(),
         venue: "Synthetic Velodrome B",
         trackLengthM: 250,
         level: "national",
@@ -530,16 +522,14 @@ describe("V0.2 categories, riders and entries", () => {
     try {
       const meetingA = createMeeting(db, {
         name: "Meeting A",
-        startDate: "2026-12-25",
-        endDate: "2026-12-26",
+        ...meetingDatesFromNow(),
         venue: "Synthetic Velodrome",
         trackLengthM: 250,
         level: "national",
       });
       const meetingB = createMeeting(db, {
         name: "Meeting B",
-        startDate: "2026-12-25",
-        endDate: "2026-12-26",
+        ...meetingDatesFromNow(),
         venue: "Synthetic Velodrome B",
         trackLengthM: 250,
         level: "national",
@@ -596,8 +586,7 @@ describe("V0.2 categories, riders and entries", () => {
     try {
       const meeting = createMeeting(db, {
         name: "Rider Version Meeting",
-        startDate: "2026-12-25",
-        endDate: "2026-12-26",
+        ...meetingDatesFromNow(),
         venue: "Synthetic Velodrome",
         trackLengthM: 250,
         level: "national",
@@ -663,8 +652,7 @@ describe("V0.2 categories, riders and entries", () => {
     try {
       const meeting = createMeeting(db, {
         name: "Safe Entry Meeting",
-        startDate: "2026-12-25",
-        endDate: "2026-12-26",
+        ...meetingDatesFromNow(),
         venue: "Synthetic Velodrome",
         trackLengthM: 250,
         level: "national",
@@ -733,8 +721,7 @@ describe("V0.2 categories, riders and entries", () => {
     try {
       const meeting = createMeeting(db, {
         name: "Rider Meeting",
-        startDate: "2026-12-25",
-        endDate: "2026-12-26",
+        ...meetingDatesFromNow(),
         venue: "Synthetic Velodrome",
         trackLengthM: 250,
         level: "national",
@@ -807,8 +794,7 @@ describe("V0.2 categories, riders and entries", () => {
     try {
       const meeting = createMeeting(db, {
         name: "Track Meeting",
-        startDate: "2026-12-25",
-        endDate: "2026-12-26",
+        ...meetingDatesFromNow(),
         venue: "Synthetic Velodrome",
         trackLengthM: 250,
         level: "national",

@@ -676,7 +676,7 @@ Pending TD notes:
   - Something not saved yet has version `0`. If two phones both create sprint 3, the second gets 409.
   - Lap events only add rows, so they need an idempotency key but no version.
   - Every write that can affect the result also raises `Race.results_version`. Sign-off must send the `results_version` the official was looking at; if it has changed, sign-off gets 409 and shows the new results.
-- **Retries (design review):** every write carries an `Idempotency-Key`. The server checks it **before** the version, so a retry of a save that succeeded returns the original answer and not a 409. Permissions are still checked first. **Required:** race create, race shorten, race `PATCH` (programme fields), race status `PATCH`, meeting publish, and entry import commit reject a missing header with **400** `bad_request`. Meeting `PATCH` and entry create/PATCH treat a missing key as optional (no idempotency row; retries may repeat work).
+- **Retries (design review):** every write carries an `Idempotency-Key`. The server checks it **before** the version, so a retry of a save that succeeded returns the original answer and not a 409. Permissions are still checked first. **Required:** race create, race shorten, and meeting publish reject a missing header with **400** `bad_request`; race `PATCH` (programme fields), race status `PATCH`, and entry import commit reject with **400** `idempotency_key_required`. Meeting `PATCH` and entry create/PATCH treat a missing key as optional (no idempotency row; retries may repeat work); tightening optional routes is tracked in issue #251 (V0.3).
 - The change, its audit row and its idempotency row are saved in **one transaction**.
 - Every write is recorded in the audit log.
 - Times in API payloads are ISO-8601 UTC; the UI shows local time (SAST).
@@ -707,7 +707,7 @@ Pending TD notes:
 | POST | `/api/v1/meetings/{id}/publish` | `build_programme_before_publication` | Publish programme; locks distances |
 | GET | `/api/v1/entries/sample.csv` | `import_entries_or_records` | Download sample entries CSV (decided). Path override: `TCS_SAMPLE_ENTRIES_CSV`. |
 | POST | `/api/v1/meetings/{id}/entries/import?dry_run=true` | `import_entries_or_records` | Validate CSV (`dry_run` query `true` or `1` only), return row errors |
-| POST | `/api/v1/meetings/{id}/entries/import` | `import_entries_or_records` + entry write rules per row | Commit import (max 5 MiB CSV, row cap in shared schema) |
+| POST | `/api/v1/meetings/{id}/entries/import` | `import_entries_or_records` + entry write rules per row | Commit import (max 5 MiB CSV UTF-8; `ENTRIES_IMPORT_MAX_ROWS` = 5_000 data rows on dry run and commit) |
 | GET | `/api/v1/categories` | `view_races` | List canonical category definitions |
 | GET | `/api/v1/meetings/{id}/categories` | `view_races` | List categories for the meeting's level |
 | GET | `/api/v1/meetings/{id}/entries` | `view_races` | List entries for the meeting |
