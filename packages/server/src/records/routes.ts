@@ -135,6 +135,26 @@ function canViewHolderName(roles: readonly Role[]): boolean {
   return canPerform(roles, "view_record_holder_names");
 }
 
+function validateMappingCategoryGenders(
+  categories: ReturnType<typeof listCategories>,
+  mappings: Array<{ categoryId: string; recordCategory: string | null }>,
+): string | null {
+  const categoryById = new Map(categories.map((c) => [c.id, c]));
+  for (const item of mappings) {
+    if (item.recordCategory === null) {
+      continue;
+    }
+    const category = categoryById.get(item.categoryId);
+    if (!category) {
+      continue;
+    }
+    if (category.gender !== "M" && category.gender !== "W") {
+      return `Record category mapping applies only to men's and women's categories (${category.name})`;
+    }
+  }
+  return null;
+}
+
 function validateMappingRecordCategories(
   db: ReturnType<RegisterRecordRoutesOptions["getDb"]>,
   meetingId: string,
@@ -151,10 +171,7 @@ function validateMappingRecordCategories(
     if (!category) {
       continue;
     }
-    const gender = category.gender === "W" ? "W" : category.gender === "M" ? "M" : null;
-    if (gender === null) {
-      continue;
-    }
+    const gender = category.gender === "W" ? "W" : "M";
     const allowed = available[gender];
     if (!allowed.includes(item.recordCategory)) {
       return `Unknown record category for ${category.name}: ${item.recordCategory}`;
@@ -459,6 +476,11 @@ export async function registerRecordRoutes(
           "records_locked",
           "Record category mapping is frozen after the PC locks records for this meeting",
         );
+      }
+
+      const mappingGenderError = validateMappingCategoryGenders(categories, parsed.data.mappings);
+      if (mappingGenderError) {
+        return sendApiError(reply, 400, "records_mapping_invalid", mappingGenderError);
       }
 
       const mappingCategoryError = validateMappingRecordCategories(

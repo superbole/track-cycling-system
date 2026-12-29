@@ -108,7 +108,7 @@ async function buildTestApp(
   });
 }
 
-type OfficialRole = "race_secretary" | "pc" | "judge" | "live_screen";
+type OfficialRole = "race_secretary" | "pc" | "judge" | "live_screen" | "race_director";
 
 async function officialCookie(
   db: SqliteDatabase,
@@ -586,6 +586,73 @@ describe("national records import", () => {
     }
   });
 
+  it("returns 409 when a second official saves with a stale mapping version", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = createNationalMeeting(db, "Mapping version two officials");
+      const officialA = await officialCookie(db, paths, sessionSecret, meeting.id, [
+        "race_secretary",
+      ]);
+      const officialB = await officialCookie(db, paths, sessionSecret, meeting.id, [
+        "race_secretary",
+      ]);
+      const menBody = {
+        fileName: "men.csv",
+        fileBase64: Buffer.from(syntheticMenCsv(), "utf8").toString("base64"),
+        scope: "national" as const,
+        sheetGender: "M" as const,
+      };
+      await app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meeting.id}/records/import`,
+        headers: { cookie: officialA, [IDEMPOTENCY_KEY_HEADER]: "two-off-import" },
+        payload: menBody,
+      });
+      const getA = await app.inject({
+        method: "GET",
+        url: `/api/v1/meetings/${meeting.id}/records/mapping`,
+        headers: { cookie: officialA },
+      });
+      const getB = await app.inject({
+        method: "GET",
+        url: `/api/v1/meetings/${meeting.id}/records/mapping`,
+        headers: { cookie: officialB },
+      });
+      const bodyA = RecordsMappingResponseSchema.parse(JSON.parse(getA.body));
+      const bodyB = RecordsMappingResponseSchema.parse(JSON.parse(getB.body));
+      expect(bodyA.version).toBe(bodyB.version);
+      const eliteMen = bodyA.mappings.find((m) => m.categoryId === "elite-men");
+      const u13Boys = bodyA.mappings.find((m) => m.categoryId === "u13-boys");
+
+      const saveA = await app.inject({
+        method: "PUT",
+        url: `/api/v1/meetings/${meeting.id}/records/mapping`,
+        headers: { cookie: officialA, [IDEMPOTENCY_KEY_HEADER]: "two-off-a" },
+        payload: {
+          version: bodyA.version,
+          mappings: [{ categoryId: eliteMen!.categoryId, recordCategory: "Elite" }],
+        },
+      });
+      expect(saveA.statusCode).toBe(200);
+
+      const saveB = await app.inject({
+        method: "PUT",
+        url: `/api/v1/meetings/${meeting.id}/records/mapping`,
+        headers: { cookie: officialB, [IDEMPOTENCY_KEY_HEADER]: "two-off-b" },
+        payload: {
+          version: bodyB.version,
+          mappings: [{ categoryId: u13Boys!.categoryId, recordCategory: "U13" }],
+        },
+      });
+      expect(saveB.statusCode).toBe(409);
+      VersionConflictResponseSchema.parse(saveB.json());
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
   it("returns 409 when mapping save uses a stale version", async () => {
     const { db, paths, sessionSecret } = await openTestDb();
     const app = await buildTestApp(db, paths, sessionSecret);
@@ -740,6 +807,72 @@ describe("national records import", () => {
       });
       expect(lock.statusCode).toBe(422);
       expect(ApiErrorResponseSchema.parse(lock.json()).error.code).toBe("records_lock_empty");
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("includes holder names for Race Director on GET records", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = createNationalMeeting(db, "Director holder names");
+      const secretaryCookie = await officialCookie(db, paths, sessionSecret, meeting.id, [
+        "race_secretary",
+      ]);
+      const directorCookie = await officialCookie(db, paths, sessionSecret, meeting.id, [
+        "race_director",
+      ]);
+      await app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meeting.id}/records/import`,
+        headers: { cookie: secretaryCookie, [IDEMPOTENCY_KEY_HEADER]: "director-import" },
+        payload: {
+          fileName: "men.csv",
+          fileBase64: Buffer.from(syntheticMenCsv(), "utf8").toString("base64"),
+          scope: "national" as const,
+          sheetGender: "M" as const,
+        },
+      });
+      const list = await app.inject({
+        method: "GET",
+        url: `/api/v1/meetings/${meeting.id}/records`,
+        headers: { cookie: directorCookie },
+      });
+      const body = RecordsListOfficialResponseSchema.parse(JSON.parse(list.body));
+      expect(body.records.some((r) => r.holderName != null && r.holderName.length > 0)).toBe(true);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("rejects mapping writes with unknown category ids", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = createNationalMeeting(db, "Unknown mapping category");
+      const secretaryCookie = await officialCookie(db, paths, sessionSecret, meeting.id, [
+        "race_secretary",
+      ]);
+      const mappingGet = await app.inject({
+        method: "GET",
+        url: `/api/v1/meetings/${meeting.id}/records/mapping`,
+        headers: { cookie: secretaryCookie },
+      });
+      const mappingBody = RecordsMappingResponseSchema.parse(JSON.parse(mappingGet.body));
+      const bad = await app.inject({
+        method: "PUT",
+        url: `/api/v1/meetings/${meeting.id}/records/mapping`,
+        headers: { cookie: secretaryCookie, [IDEMPOTENCY_KEY_HEADER]: "unknown-cat" },
+        payload: {
+          version: mappingBody.version,
+          mappings: [{ categoryId: "not-a-real-category", recordCategory: "Elite" }],
+        },
+      });
+      expect(bad.statusCode).toBe(400);
+      expect(ApiErrorResponseSchema.parse(bad.json()).error.message).toContain("Unknown category");
     } finally {
       await app.close();
       db.close();

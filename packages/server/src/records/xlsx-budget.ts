@@ -4,10 +4,13 @@ import { RecordWriteError } from "./errors.js";
 const ZIP_EOCD_SIGNATURE = 0x06054b50;
 const ZIP_CENTRAL_SIGNATURE = 0x02014b50;
 
-/** Sum uncompressed sizes from a ZIP central directory without inflating entries. */
-export function sumXlsxZipUncompressedBytes(buffer: Buffer): number {
+/**
+ * Sum uncompressed sizes from a ZIP central directory without inflating entries.
+ * Returns null when the central directory cannot be read (reject the upload).
+ */
+export function sumXlsxZipUncompressedBytes(buffer: Buffer): number | null {
   if (buffer.length < 22) {
-    return 0;
+    return null;
   }
   let eocdOffset = -1;
   const searchStart = Math.max(0, buffer.length - 65557);
@@ -18,18 +21,21 @@ export function sumXlsxZipUncompressedBytes(buffer: Buffer): number {
     }
   }
   if (eocdOffset < 0) {
-    return 0;
+    return null;
   }
   const centralOffset = buffer.readUInt32LE(eocdOffset + 16);
   const entryCount = buffer.readUInt16LE(eocdOffset + 10);
+  if (centralOffset + 46 > buffer.length) {
+    return null;
+  }
   let total = 0;
   let cursor = centralOffset;
   for (let entry = 0; entry < entryCount; entry += 1) {
     if (cursor + 46 > buffer.length) {
-      break;
+      return null;
     }
     if (buffer.readUInt32LE(cursor) !== ZIP_CENTRAL_SIGNATURE) {
-      break;
+      return null;
     }
     const compressedSize = buffer.readUInt32LE(cursor + 20);
     const uncompressedSize = buffer.readUInt32LE(cursor + 24);
@@ -50,6 +56,13 @@ export function assertRecordsXlsxBudget(buffer: Buffer, fileName: string): void 
     return;
   }
   const uncompressed = sumXlsxZipUncompressedBytes(buffer);
+  if (uncompressed === null) {
+    throw new RecordWriteError(
+      "records_invalid",
+      400,
+      "Workbook is not a readable .xlsx ZIP archive",
+    );
+  }
   if (uncompressed > RECORDS_XLSX_MAX_UNCOMPRESSED_BYTES) {
     throw new RecordWriteError(
       "records_file_too_large",

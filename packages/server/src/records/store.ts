@@ -325,13 +325,11 @@ export function getMeetingRecordMapping(
   return row ? row.record_category : undefined;
 }
 
-export function getMeetingRecordMappingMaxVersion(db: SqliteDatabase, meetingId: string): number {
+export function getMeetingRecordsMappingVersion(db: SqliteDatabase, meetingId: string): number {
   const row = db
-    .prepare(
-      `SELECT COALESCE(MAX(version), 0) AS maxVersion FROM MeetingCategoryRecordMapping WHERE meeting_id = ?`,
-    )
-    .get(meetingId) as { maxVersion: number };
-  return row.maxVersion;
+    .prepare(`SELECT records_mapping_version AS version FROM Meeting WHERE id = ?`)
+    .get(meetingId) as { version: number } | undefined;
+  return row?.version ?? 0;
 }
 
 export function countMeetingRecords(db: SqliteDatabase, meetingId: string): number {
@@ -349,11 +347,17 @@ export function saveMeetingRecordMappings(
 ): void {
   const now = utcNowIso();
   const run = db.transaction(() => {
-    const currentVersion = getMeetingRecordMappingMaxVersion(db, meetingId);
-    if (currentVersion !== expectedVersion) {
+    const bumped = db
+      .prepare(
+        `UPDATE Meeting
+            SET records_mapping_version = records_mapping_version + 1,
+                updated_at = ?
+          WHERE id = ? AND records_mapping_version = ?`,
+      )
+      .run(now, meetingId, expectedVersion);
+    if (bumped.changes !== 1) {
       throw Object.assign(new Error("Record mapping was changed by another official"), {
         mappingVersionConflict: true as const,
-        currentVersion,
       });
     }
     const upsert = db.prepare(

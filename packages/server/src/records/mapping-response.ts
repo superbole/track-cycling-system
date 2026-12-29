@@ -7,7 +7,7 @@ import type { SqliteDatabase } from "../db/open.js";
 import {
   allRecordsLocked,
   distinctRecordCategoriesByGender,
-  getMeetingRecordMappingMaxVersion,
+  getMeetingRecordsMappingVersion,
   listMeetingRecordMappings,
 } from "./store.js";
 
@@ -34,6 +34,6 @@ export function buildRecordsMappingResponse(
     mappings,
     availableRecordCategories: distinctRecordCategoriesByGender(db, meetingId),
     allLocked: allRecordsLocked(db, meetingId),
-    version: getMeetingRecordMappingMaxVersion(db, meetingId),
+    version: getMeetingRecordsMappingVersion(db, meetingId),
   });
 }

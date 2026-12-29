@@ -94,6 +94,7 @@ const EXPECTED_GRANTS: Record<Role, readonly PermissionAction[]> = {
   ],
   race_director: [
     "view_races",
+    "view_record_holder_names",
     "edit_meeting_before_publication",
     "build_programme_before_publication",
     "cancel_race",

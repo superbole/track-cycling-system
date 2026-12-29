@@ -28,9 +28,15 @@ describe("records xlsx budget", () => {
     buffer.writeUInt32LE(46, eocdOffset + 12);
     buffer.writeUInt32LE(0, eocdOffset + 16);
 
-    expect(sumXlsxZipUncompressedBytes(buffer)).toBeGreaterThan(
-      RECORDS_XLSX_MAX_UNCOMPRESSED_BYTES,
-    );
+    const sum = sumXlsxZipUncompressedBytes(buffer);
+    expect(sum).not.toBeNull();
+    expect(sum!).toBeGreaterThan(RECORDS_XLSX_MAX_UNCOMPRESSED_BYTES);
     expect(() => assertRecordsXlsxBudget(buffer, "oversized.xlsx")).toThrow(RecordWriteError);
+  });
+
+  it("rejects unreadable xlsx zip archives", () => {
+    const buffer = Buffer.from("not-a-zip");
+    expect(sumXlsxZipUncompressedBytes(buffer)).toBeNull();
+    expect(() => assertRecordsXlsxBudget(buffer, "bad.xlsx")).toThrow(RecordWriteError);
   });
 });
