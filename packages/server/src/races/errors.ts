@@ -8,6 +8,7 @@ export type RaceWriteErrorCode =
   | "cancel_reason_required"
   | "cancel_not_allowed"
   | "status_not_allowed"
+  | "forbidden"
   | "programme_locked"
   | "start_list_closed"
   | "start_list_race_underway"

@@ -188,6 +188,16 @@ export function getEntryJoin(
     .get(meetingId, entryId) as EntryJoinRow | undefined;
 }
 
+export function getEntryJoinForRider(
+  db: SqliteDatabase,
+  meetingId: string,
+  riderId: string,
+): EntryJoinRow | undefined {
+  return db
+    .prepare(`${ENTRY_JOIN_SELECT} WHERE e.meeting_id = ? AND e.rider_id = ?`)
+    .get(meetingId, riderId) as EntryJoinRow | undefined;
+}
+
 export function listEntriesForMeeting(db: SqliteDatabase, meetingId: string): EntryJoinRow[] {
   return db
     .prepare(`${ENTRY_JOIN_SELECT} WHERE e.meeting_id = ? ORDER BY e.race_number`)

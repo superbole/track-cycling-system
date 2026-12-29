@@ -22,6 +22,7 @@ import {
   signSessionCookieValue,
 } from "../auth/index.js";
 import { initDatabase, resolveDataPaths, type SqliteDatabase } from "../db/index.js";
+import { listAuditEntries } from "../audit/index.js";
 import { listEntriesForMeeting } from "./store.js";
 
 const PUBLIC_URL = "https://tcs.example.local";
@@ -653,6 +654,200 @@ describe("entry write guards (#103, #147)", () => {
         },
       });
       expect(pcAllowed.statusCode).toBe(200);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("allows Race Secretary to resend unchanged categoryId or events after start list close", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = createMeeting(db, {
+        name: "No-op structural",
+        ...meetingDatesFromNow(),
+        venue: "Synthetic Velodrome",
+        trackLengthM: 250,
+        level: "national",
+      });
+      const rsCookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["race_secretary"],
+        "Synthetic Secretary",
+      );
+      const race = await createRace(app, meeting.id, rsCookie, {
+        idempotencyKey: "noop-race",
+        discipline: "points",
+        eventNo: 1,
+      });
+      const entryRes = await createEntry(app, meeting.id, rsCookie, "entry-noop", {
+        raceNumber: "801",
+        events: ["points"],
+      });
+      const entry = EntryOfficialResponseSchema.parse(entryRes.json());
+
+      const close = await app.inject({
+        method: "POST",
+        url: `/api/v1/races/${race.id}/start-list/close`,
+        headers: {
+          cookie: rsCookie,
+          [IDEMPOTENCY_KEY_HEADER]: "noop-close",
+          [IF_MATCH_HEADER]: String(race.version),
+        },
+        payload: { version: race.version },
+      });
+      expect(close.statusCode).toBe(200);
+
+      const noop = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/meetings/${meeting.id}/entries/${entry.id}`,
+        headers: {
+          cookie: rsCookie,
+          [IDEMPOTENCY_KEY_HEADER]: "noop-resend",
+          [IF_MATCH_HEADER]: String(entry.version),
+        },
+        payload: {
+          categoryId: entry.categoryId,
+          events: ["points"],
+          version: entry.version,
+        },
+      });
+      expect(noop.statusCode).toBe(200);
+      const afterNoop = EntryOfficialResponseSchema.parse(noop.json());
+
+      const denied = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/meetings/${meeting.id}/entries/${entry.id}`,
+        headers: {
+          cookie: rsCookie,
+          [IDEMPOTENCY_KEY_HEADER]: "noop-real-change",
+          [IF_MATCH_HEADER]: String(afterNoop.version),
+        },
+        payload: { events: ["scratch"], version: afterNoop.version },
+      });
+      expect(denied.statusCode).toBe(403);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("records clearer audit actions for corrections, category change, and post-close import", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = createMeeting(db, {
+        name: "Audit actions",
+        ...meetingDatesFromNow(),
+        venue: "Synthetic Velodrome",
+        trackLengthM: 250,
+        level: "national",
+      });
+      const rsCookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["race_secretary"],
+        "Synthetic Secretary",
+      );
+      const pcCookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["pc"],
+        "Synthetic PC",
+      );
+      const race = await createRace(app, meeting.id, rsCookie, {
+        idempotencyKey: "audit-race",
+        discipline: "points",
+        eventNo: 1,
+      });
+      const entryRes = await createEntry(app, meeting.id, rsCookie, "entry-audit", {
+        raceNumber: "901",
+        events: ["points"],
+      });
+      let entry = EntryOfficialResponseSchema.parse(entryRes.json());
+
+      const close = await app.inject({
+        method: "POST",
+        url: `/api/v1/races/${race.id}/start-list/close`,
+        headers: {
+          cookie: rsCookie,
+          [IDEMPOTENCY_KEY_HEADER]: "audit-close",
+          [IF_MATCH_HEADER]: String(race.version),
+        },
+        payload: { version: race.version },
+      });
+      expect(close.statusCode).toBe(200);
+
+      const clubFix = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/meetings/${meeting.id}/entries/${entry.id}`,
+        headers: {
+          cookie: rsCookie,
+          [IDEMPOTENCY_KEY_HEADER]: "audit-club",
+          [IF_MATCH_HEADER]: String(entry.version),
+        },
+        payload: { provinceOrClub: "Audit Club", version: entry.version },
+      });
+      expect(clubFix.statusCode).toBe(200);
+      const clubAudits = listAuditEntries(db, { action: "entry.correct", entityId: entry.id });
+      expect(clubAudits.total).toBe(1);
+      expect(clubAudits.entries[0]?.actorRole).toBe("race_secretary");
+
+      const reload = await app.inject({
+        method: "GET",
+        url: `/api/v1/meetings/${meeting.id}/entries/${entry.id}`,
+        headers: { cookie: rsCookie },
+      });
+      entry = EntryOfficialResponseSchema.parse(reload.json());
+
+      const catChange = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/meetings/${meeting.id}/entries/${entry.id}`,
+        headers: {
+          cookie: pcCookie,
+          [IDEMPOTENCY_KEY_HEADER]: "audit-cat",
+          [IF_MATCH_HEADER]: String(entry.version),
+        },
+        payload: {
+          categoryId: "junior-men",
+          version: entry.version,
+        },
+      });
+      expect(catChange.statusCode).toBe(200);
+      expect(
+        listAuditEntries(db, { action: "entry.change_category", entityId: entry.id }).total,
+      ).toBe(1);
+
+      const afterCloseCsv = [
+        "race_number,first_name,last_name,gender,category,province_or_club,csa_id,events",
+        "902,Audit,Import,M,Elite Men,Club,,points",
+      ].join("\n");
+      await app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meeting.id}/entries/import`,
+        headers: { cookie: pcCookie, [IDEMPOTENCY_KEY_HEADER]: "audit-pc-import" },
+        payload: { csv: afterCloseCsv },
+      });
+      const importAudits = listAuditEntries(db, {
+        action: "entries.import",
+        meetingId: meeting.id,
+      });
+      const overrideRow = importAudits.entries.find(
+        (row) =>
+          row.after &&
+          typeof row.after === "object" &&
+          (row.after as { programmeLockedOverride?: boolean }).programmeLockedOverride === true,
+      );
+      expect(overrideRow).toBeDefined();
+      expect(overrideRow?.actorRole).toBe("pc");
     } finally {
       await app.close();
       db.close();

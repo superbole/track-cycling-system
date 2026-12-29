@@ -127,6 +127,8 @@ export function executeVersionedWrite<TResource extends VersionedResource, TResp
   apply: (current: TResource) => TResponse | null;
   /** Build the audit row from before/after; written in the same transaction. */
   buildAudit: (current: TResource, after: TResponse) => WriteAuditEntryInput;
+  /** When false, skip the audit row (successful response and idempotency storage still run). */
+  shouldWriteAudit?: (current: TResource, after: TResponse) => boolean;
   /**
    * Optional: map the loaded resource to the `current` field on 409.
    * Defaults to the raw resource.
@@ -188,7 +190,9 @@ export function executeVersionedWrite<TResource extends VersionedResource, TResp
         });
       }
 
-      writeAuditEntry(options.db, options.buildAudit(current, after));
+      if (options.shouldWriteAudit?.(current, after) ?? true) {
+        writeAuditEntry(options.db, options.buildAudit(current, after));
+      }
       insertIdempotencyRecord(options.db, {
         sessionId: options.sessionId,
         key,

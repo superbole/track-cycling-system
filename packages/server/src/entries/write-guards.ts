@@ -16,7 +16,11 @@ import { EntryWriteError } from "./errors.js";
 export type { EntryWriteSnapshot };
 
 export type EntryWriteAuditPermissions = {
+  /** RBAC permission used for the audit actor row. */
   auditAction: PermissionAction;
+  /** Human-readable audit log action (e.g. entry.correct). */
+  logAction: string;
+  correctedFields?: readonly string[];
 };
 
 /** Detail fields that do not add or remove the rider from a programme race (SPEC.md 5.6). */
@@ -30,6 +34,15 @@ export const ENTRY_CORRECTION_FIELD_KEYS = [
 
 export function loadMeetingWriteRaces(db: SqliteDatabase, meetingId: string) {
   return listRacesForMeeting(db, meetingId).map(toRaceResponse);
+}
+
+function eventsEqual(a: readonly EntryDiscipline[], b: readonly EntryDiscipline[]): boolean {
+  if (a.length !== b.length) {
+    return false;
+  }
+  const left = [...a].sort();
+  const right = [...b].sort();
+  return left.every((value, index) => value === right[index]);
 }
 
 function assertStructuralWriteRole(
@@ -78,7 +91,10 @@ export function assertCreateEntryStructuralAllowed(
   options: { forImport: boolean },
 ): EntryWriteAuditPermissions {
   const races = loadMeetingWriteRaces(db, meetingId);
-  return { auditAction: assertAddScratchPermission(roles, races, snapshot, options) };
+  return {
+    auditAction: assertAddScratchPermission(roles, races, snapshot, options),
+    logAction: "entry.create",
+  };
 }
 
 function nextEntrySnapshot(
@@ -91,12 +107,31 @@ function nextEntrySnapshot(
   };
 }
 
-export function isStructuralEntryPatch(patch: UpdateEntryInput): boolean {
-  return patch.categoryId !== undefined || patch.events !== undefined;
+/**
+ * Structural when category or events actually change. Re-sending identical values is not structural.
+ */
+export function isStructuralEntryPatch(
+  patch: UpdateEntryInput,
+  current?: EntryWriteSnapshot,
+): boolean {
+  if (patch.categoryId !== undefined) {
+    if (!current || patch.categoryId !== current.categoryId) {
+      return true;
+    }
+  }
+  if (patch.events !== undefined) {
+    if (!current || !eventsEqual(patch.events, current.events)) {
+      return true;
+    }
+  }
+  return false;
 }
 
-export function isCorrectionOnlyEntryPatch(patch: UpdateEntryInput): boolean {
-  return !isStructuralEntryPatch(patch);
+export function isCorrectionOnlyEntryPatch(
+  patch: UpdateEntryInput,
+  current?: EntryWriteSnapshot,
+): boolean {
+  return !isStructuralEntryPatch(patch, current);
 }
 
 function assertStructuralPatchAllowed(
@@ -137,24 +172,36 @@ function assertCategoryChangeAllowed(
   return action;
 }
 
-function correctionPatchAuditAction(roles: readonly Role[]): PermissionAction {
+function correctionFieldsInPatch(patch: UpdateEntryInput): string[] {
+  return ENTRY_CORRECTION_FIELD_KEYS.filter((key) => patch[key] !== undefined).map(String);
+}
+
+function correctionPatchAudit(
+  roles: readonly Role[],
+  patch: UpdateEntryInput,
+): EntryWriteAuditPermissions {
+  const correctedFields = correctionFieldsInPatch(patch);
+  let auditAction: PermissionAction;
   if (canPerform(roles, "add_scratch_before_close")) {
-    return "add_scratch_before_close";
+    auditAction = "add_scratch_before_close";
+  } else if (canPerform(roles, "change_category_before_racing")) {
+    auditAction = "change_category_before_racing";
+  } else if (canPerform(roles, "add_scratch_after_close")) {
+    auditAction = "add_scratch_after_close";
+  } else if (canPerform(roles, "change_category_after_racing")) {
+    auditAction = "change_category_after_racing";
+  } else {
+    throw new EntryWriteError(
+      "entry_write_forbidden",
+      403,
+      "You do not have permission to edit this entry",
+    );
   }
-  if (canPerform(roles, "change_category_before_racing")) {
-    return "change_category_before_racing";
-  }
-  if (canPerform(roles, "add_scratch_after_close")) {
-    return "add_scratch_after_close";
-  }
-  if (canPerform(roles, "change_category_after_racing")) {
-    return "change_category_after_racing";
-  }
-  throw new EntryWriteError(
-    "entry_write_forbidden",
-    403,
-    "You do not have permission to edit this entry",
-  );
+  return {
+    auditAction,
+    logAction: "entry.correct",
+    correctedFields,
+  };
 }
 
 export function assertGenderConsistentWithCategory(
@@ -218,28 +265,32 @@ export function assertEntryPatchAllowed(
     assertGenderConsistentWithCategory(db, nextCategoryId, gender);
   }
 
-  let auditAction: PermissionAction;
+  if (isCorrectionOnlyEntryPatch(patch, currentSnap)) {
+    return correctionPatchAudit(roles, patch);
+  }
 
-  if (isCorrectionOnlyEntryPatch(patch)) {
-    auditAction = correctionPatchAuditAction(roles);
-  } else if (categoryChanging) {
-    auditAction = assertCategoryChangeAllowed(
+  if (categoryChanging) {
+    const auditAction = assertCategoryChangeAllowed(
       roles,
       races,
       currentSnap,
       nextCategoryId,
       nextEvents,
     );
-    if (isStructuralEntryPatch(patch)) {
+    // Structural programme change may still apply when events change without categoryId.
+    if (isStructuralEntryPatch(patch, currentSnap)) {
+      // Side-effect check only; category change permission is the audit action above.
       assertStructuralPatchAllowed(roles, races, currentSnap, patch);
     }
-  } else if (isStructuralEntryPatch(patch)) {
-    auditAction = assertStructuralPatchAllowed(roles, races, currentSnap, patch);
-  } else {
-    auditAction = correctionPatchAuditAction(roles);
+    return { auditAction, logAction: "entry.change_category" };
   }
 
-  return { auditAction };
+  if (isStructuralEntryPatch(patch, currentSnap)) {
+    const auditAction = assertStructuralPatchAllowed(roles, races, currentSnap, patch);
+    return { auditAction, logAction: "entry.update" };
+  }
+
+  return correctionPatchAudit(roles, patch);
 }
 
 export function assertRiderPatchAllowed(

@@ -208,6 +208,8 @@ export async function registerStartListRoutes(
         expectedVersion,
         loadCurrent: () => getRaceById(db, raceId) ?? null,
         apply: (current) => applyStartListClose(db, raceId, current.version, close, roles),
+        shouldWriteAudit: (before, after) =>
+          before.version !== after.version || before.startListClosedAt !== after.startListClosedAt,
         buildAudit: (before, after) => ({
           meetingId: before.meetingId,
           raceId,

@@ -6,6 +6,8 @@ import {
   raceAppliesToEntry,
 } from "./entry-write-context.js";
 
+const closedStartListAt = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+
 const elitePointsOpen = {
   status: "start_list" as const,
   discipline: "points" as const,
@@ -32,7 +34,7 @@ describe("entry write race context", () => {
       {
         ...elitePointsOpen,
         discipline: "scratch" as const,
-        startListClosedAt: "2026-12-01T10:00:00.000Z",
+        startListClosedAt: closedStartListAt,
       },
       {
         ...elitePointsOpen,
@@ -54,7 +56,7 @@ describe("entry write race context", () => {
     const races = [
       {
         ...elitePointsOpen,
-        startListClosedAt: "2026-12-01T10:00:00.000Z",
+        startListClosedAt: closedStartListAt,
       },
     ];
     const current = { categoryId: "elite-men", events: ["points"] as const };

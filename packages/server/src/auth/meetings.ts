@@ -84,6 +84,25 @@ export type CreateOfficialOptions = {
 };
 
 /** Load one meeting by id, or undefined when missing. */
+type MeetingPatchFields = Omit<UpdateMeetingInput, "version">;
+
+/**
+ * True when a meeting PATCH changes only `startListUseRailSides` (and optional `version`).
+ * Used by the permission hook and applyMeetingUpdate so published-meeting rails edits stay aligned.
+ */
+export function isMeetingRailsOnlyPatch(patch: MeetingPatchFields): boolean {
+  return (
+    patch.startListUseRailSides !== undefined &&
+    patch.name === undefined &&
+    patch.startDate === undefined &&
+    patch.endDate === undefined &&
+    patch.venue === undefined &&
+    patch.trackLengthM === undefined &&
+    patch.level === undefined &&
+    patch.province === undefined
+  );
+}
+
 export function getMeetingById(db: SqliteDatabase, meetingId: string): MeetingRow | undefined {
   const row = db.prepare(`${MEETING_SELECT} WHERE id = ?`).get(meetingId) as
     | (Omit<MeetingRow, "startListUseRailSides"> & { startListUseRailSides: number | boolean })
@@ -113,15 +132,7 @@ export function applyMeetingUpdate(
     return null;
   }
 
-  const railsOnlyPatch =
-    patch.startListUseRailSides !== undefined &&
-    patch.name === undefined &&
-    patch.startDate === undefined &&
-    patch.endDate === undefined &&
-    patch.venue === undefined &&
-    patch.trackLengthM === undefined &&
-    patch.level === undefined &&
-    patch.province === undefined;
+  const railsOnlyPatch = isMeetingRailsOnlyPatch(patch);
 
   const next = {
     name: patch.name ?? current.name,
