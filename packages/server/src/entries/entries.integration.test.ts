@@ -164,6 +164,42 @@ describe("V0.2 categories, riders and entries", () => {
     }
   });
 
+  it("rejects POST entries with gender X", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = createMeeting(db, {
+        name: "Gender Meeting",
+        startDate: "2026-12-25",
+        endDate: "2026-12-26",
+        venue: "Synthetic Velodrome",
+        trackLengthM: 250,
+        level: "national",
+      });
+      const cookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["race_secretary"],
+        "Synthetic Secretary",
+      );
+      const created = await app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meeting.id}/entries`,
+        headers: { cookie, [IDEMPOTENCY_KEY_HEADER]: "gender-x" },
+        payload: sampleEntry({ gender: "X", csaId: null }),
+      });
+      expect(created.statusCode).toBe(400);
+      expect(ApiErrorResponseSchema.parse(created.json()).error.code).toBe(
+        "entry_gender_not_supported",
+      );
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
   it("hides U23 categories on provincial meetings and rejects U23 entries", async () => {
     const { db, paths, sessionSecret } = await openTestDb();
     const app = await buildTestApp(db, paths, sessionSecret);

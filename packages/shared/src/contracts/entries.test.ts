@@ -72,4 +72,17 @@ describe("CreateEntryInputSchema", () => {
     expect(CsaIdSchema.safeParse("1234567890123").success).toBe(false); // pii-allow: not-an-sa-id
     expect(RaceNumberSchema.safeParse("12345").success).toBe(false);
   });
+
+  it("rejects Open/mixed gender X on create", () => {
+    expect(
+      CreateEntryInputSchema.safeParse({
+        raceNumber: "12",
+        firstName: "Alex",
+        lastName: "Sample",
+        gender: "X",
+        categoryId: "elite-men",
+        events: ["points"],
+      }).success,
+    ).toBe(false);
+  });
 });

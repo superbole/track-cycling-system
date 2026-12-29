@@ -23,7 +23,11 @@ describe("buildEntryUpdatePatch", () => {
     const patch = buildEntryUpdatePatch({
       initial: baseEntry,
       body: {
-        ...baseEntry,
+        raceNumber: baseEntry.raceNumber,
+        firstName: baseEntry.firstName,
+        lastName: baseEntry.lastName,
+        gender: "M",
+        categoryId: baseEntry.categoryId,
         provinceOrClub: "Other Club",
         csaId: null,
         events: ["points"],
@@ -60,8 +64,13 @@ describe("buildEntryUpdatePatch", () => {
     const patch = buildEntryUpdatePatch({
       initial: baseEntry,
       body: {
-        ...baseEntry,
+        raceNumber: baseEntry.raceNumber,
+        firstName: baseEntry.firstName,
+        lastName: baseEntry.lastName,
         gender: "W",
+        categoryId: baseEntry.categoryId,
+        provinceOrClub: baseEntry.provinceOrClub,
+        csaId: baseEntry.csaId ?? null,
         events: ["points"],
       },
       canEditCategory: false,

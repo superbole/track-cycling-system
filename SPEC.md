@@ -221,7 +221,7 @@ U23-within-Elite is a South African national-level-only sub-classification (not 
 | id | TEXT UUID | Internal key |
 | first_name | TEXT | |
 | last_name | TEXT | |
-| gender | TEXT | `M` \| `W` \| `X` |
+| gender | TEXT | `M` \| `W` \| `X` (column keeps `X` for compatibility; **V1 entry forms, CSV import, and POST/PATCH entry APIs accept `M` or `W` only** — Open/mixed rider gender is deferred) |
 | csa_id | TEXT nullable, unique when present | Cross-event key; never shown publicly |
 | — | — | **No national ID field exists.** |
 
@@ -822,7 +822,7 @@ race_number,first_name,last_name,gender,category,province_or_club,csa_id,events
 | race_number | Yes | 1–4 digits (proposed); unique within the meeting |
 | first_name | Yes | Non-empty, trimmed |
 | last_name | Yes | Non-empty, trimmed |
-| gender | Yes | `M`, `W` (also accept `Men`/`Women`, proposed) |
+| gender | Yes | `M`, `W` (also accept `Men`/`Women`, proposed). `X` and Open/mixed aliases are **rejected** with a row error (deferred for V1) |
 | category | Yes | Must match a known category (case-insensitive, with aliases such as "Under 17 Boys" → U17 Boys) |
 | province_or_club | No (proposed) | Free text |
 | csa_id | No | Optional; never shown publicly |

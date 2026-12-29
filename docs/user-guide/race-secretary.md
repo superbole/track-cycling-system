@@ -66,7 +66,7 @@ API: `GET/POST /api/v1/meetings/{id}/races`, `GET/PATCH /api/v1/races/{id}`, `PA
 
 1. Open **Entries** from the home screen after QR login, or go to `/meetings/{meetingId}/entries`.
 2. Tap **Add rider** or **Edit** on an existing row.
-3. Fill in race number, names, gender, category, province/club, optional CSA ID, and events (Points, Scratch, 1500 m). There is no national ID field; a 13-digit lookalike in any text box is rejected. **Open / mixed** gender shows every category in the meeting so the rider can pick their racing category (the stored rider gender stays Open / mixed).
+3. Fill in race number, names, gender (Men or Women), category, province/club, optional CSA ID, and events (Points, Scratch, 1500 m). There is no national ID field; a 13-digit lookalike in any text box is rejected.
 4. **Category, gender, and events:** The app loads programme races and locks category, gender, and events when a relevant start list is closed or racing has started (same category and discipline eligibility as the start list). Race Secretary may still fix names, club, race number, and CSA ID after close. Only the PC may add or remove riders, change events, or change category or gender once locked.
 5. Tap **Save**. The app sends an `Idempotency-Key` and the entry `version` (and `If-Match`). The PATCH includes only fields you changed. When a rider field (name, gender, or CSA ID) changes, the request also sends `riderVersion` from the version you last loaded or reloaded from the server.
 

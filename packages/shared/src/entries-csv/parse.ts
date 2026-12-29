@@ -1,14 +1,11 @@
-import {
-  isU23CategoryId,
-  type CategoryGender,
-  type CategoryResponse,
-} from "../contracts/categories.js";
+import { isU23CategoryId, type CategoryResponse } from "../contracts/categories.js";
 import {
   CsaIdSchema,
   DisciplineSchema,
   RaceNumberSchema,
   type CreateEntryInput,
   type EntryDiscipline,
+  type EntryRiderGender,
 } from "../contracts/entries.js";
 import { ENTRIES_CSV_COLUMNS, ENTRIES_CSV_HEADER, type EntriesCsvColumn } from "./constants.js";
 import { parseCsvRows } from "./rfc4180.js";
@@ -43,7 +40,7 @@ function normalizeCategoryLabel(label: string): string {
 
 function resolveCategoryId(
   label: string,
-  gender: CategoryGender,
+  gender: EntryRiderGender,
   categories: readonly CategoryResponse[],
 ): string | undefined {
   const normalized = normalizeCategoryLabel(label);
@@ -58,7 +55,7 @@ function resolveCategoryId(
   return undefined;
 }
 
-function parseGender(raw: string): { gender?: CategoryGender; error?: string } {
+function parseGender(raw: string): { gender?: EntryRiderGender; error?: string } {
   const trimmed = raw.trim();
   const lower = trimmed.toLowerCase();
   if (trimmed === "M" || lower === "men" || lower === "man") {
@@ -67,8 +64,8 @@ function parseGender(raw: string): { gender?: CategoryGender; error?: string } {
   if (trimmed === "W" || lower === "women" || lower === "woman") {
     return { gender: "W" };
   }
-  if (trimmed === "X") {
-    return { gender: "X" };
+  if (trimmed === "X" || lower === "open" || lower === "mixed") {
+    return { error: "Gender X (Open/mixed) is not accepted for entries; use M or W" };
   }
   return { error: "Gender must be M, W, Men or Women" };
 }

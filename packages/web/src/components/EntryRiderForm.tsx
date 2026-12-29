@@ -1,11 +1,10 @@
 import {
-  entryCategoriesForGender,
   isNationalIdLike,
-  type CategoryGender,
   type CategoryResponse,
   type CreateEntryInput,
   type EntryDiscipline,
   type EntryOfficialResponse,
+  type EntryRiderGender,
   type RaceResponse,
   type Role,
 } from "@tcs/shared";
@@ -23,7 +22,7 @@ export type EntryFormValues = {
   raceNumber: string;
   firstName: string;
   lastName: string;
-  gender: CategoryGender;
+  gender: EntryRiderGender;
   categoryId: string;
   provinceOrClub: string;
   csaId: string;
@@ -58,7 +57,7 @@ function valuesFromEntry(entry?: EntryOfficialResponse): EntryFormValues {
     raceNumber: entry?.raceNumber ?? "",
     firstName: entry?.firstName ?? "",
     lastName: entry?.lastName ?? "",
-    gender: entry?.gender ?? "M",
+    gender: entry?.gender === "W" ? "W" : "M",
     categoryId: entry?.categoryId ?? "elite-men",
     provinceOrClub: entry?.provinceOrClub ?? "",
     csaId: entry && "csaId" in entry ? (entry.csaId ?? "") : "",
@@ -111,7 +110,7 @@ export function EntryRiderForm({
   const [localError, setLocalError] = useState<string | null>(null);
 
   const filteredCategories = useMemo(
-    () => entryCategoriesForGender(categories, values.gender),
+    () => categories.filter((category) => category.gender === values.gender),
     [categories, values.gender],
   );
 
@@ -246,9 +245,9 @@ export function EntryRiderForm({
         id="entry-gender"
         value={values.gender}
         onChange={(event) => {
-          const gender = event.target.value as CategoryGender;
+          const gender = event.target.value as EntryRiderGender;
           if (canEditCategory) {
-            const options = entryCategoriesForGender(categories, gender);
+            const options = categories.filter((category) => category.gender === gender);
             const stillValid = options.some((category) => category.id === values.categoryId);
             const nextCategory = stillValid
               ? values.categoryId
@@ -263,7 +262,6 @@ export function EntryRiderForm({
       >
         <option value="M">Men</option>
         <option value="W">Women</option>
-        <option value="X">Open / mixed</option>
       </select>
 
       <label className="form__label" htmlFor="entry-category">
@@ -283,11 +281,6 @@ export function EntryRiderForm({
           </option>
         ))}
       </select>
-      {values.gender === "X" && filteredCategories.length > 0 ? (
-        <p className="form__hint" data-testid="entry-category-open-mixed-hint">
-          Open/mixed riders choose their racing category from the full list.
-        </p>
-      ) : null}
       {filteredCategories.length === 0 ? (
         <p className="form__hint status__body--error" data-testid="entry-category-empty">
           No categories match this gender for this meeting.

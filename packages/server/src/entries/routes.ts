@@ -121,6 +121,23 @@ function sendWriteError(reply: FastifyReply, error: unknown): FastifyReply | und
   return undefined;
 }
 
+function replyIfEntryGenderX(body: unknown, reply: FastifyReply): FastifyReply | undefined {
+  if (
+    body &&
+    typeof body === "object" &&
+    "gender" in body &&
+    (body as { gender: unknown }).gender === "X"
+  ) {
+    return sendApiError(
+      reply,
+      400,
+      "entry_gender_not_supported",
+      "Open/mixed gender (X) is not accepted for entries in V1; use M or W",
+    );
+  }
+  return undefined;
+}
+
 /**
  * Category, rider and entry routes (SPEC.md 3.1, 3.2, 6.2).
  * Writes use RBAC first, then idempotency / optimistic locking (#31).
@@ -365,6 +382,10 @@ export async function registerEntryRoutes(
       if (!params.ok) {
         return params.response;
       }
+      const genderX = replyIfEntryGenderX(request.body, reply);
+      if (genderX) {
+        return genderX;
+      }
       const parsed = validateRequest(CreateEntryInputSchema, request.body ?? {}, reply);
       if (!parsed.ok) {
         return parsed.response;
@@ -445,6 +466,10 @@ export async function registerEntryRoutes(
       const params = validateRequest(MeetingEntryParamsSchema, request.params, reply, "params");
       if (!params.ok) {
         return params.response;
+      }
+      const genderX = replyIfEntryGenderX(request.body, reply);
+      if (genderX) {
+        return genderX;
       }
       const parsed = validateRequest(UpdateEntryInputSchema, request.body ?? {}, reply);
       if (!parsed.ok) {
@@ -573,6 +598,10 @@ export async function registerEntryRoutes(
       const params = validateRequest(MeetingRiderParamsSchema, request.params, reply, "params");
       if (!params.ok) {
         return params.response;
+      }
+      const genderX = replyIfEntryGenderX(request.body, reply);
+      if (genderX) {
+        return genderX;
       }
       const parsed = validateRequest(UpdateRiderInputSchema, request.body ?? {}, reply);
       if (!parsed.ok) {

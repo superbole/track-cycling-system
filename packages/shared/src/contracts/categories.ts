@@ -168,14 +168,3 @@ export type CategoriesListResponse = z.infer<typeof CategoriesListResponseSchema
 export function isU23CategoryId(categoryId: string): boolean {
   return categoryId === "u23-men" || categoryId === "u23-women";
 }
-
-/** Categories offered on the entry form for a rider gender (SPEC.md 3.2). */
-export function entryCategoriesForGender(
-  categories: readonly CategoryResponse[],
-  gender: CategoryGender,
-): CategoryResponse[] {
-  if (gender === "X") {
-    return [...categories];
-  }
-  return categories.filter((category) => category.gender === gender);
-}

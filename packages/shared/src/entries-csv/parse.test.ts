@@ -61,6 +61,18 @@ describe("parseEntriesCsv", () => {
     expect(result.errors.some((error) => error.column === "csa_id")).toBe(true);
   });
 
+  it("rejects Open/mixed gender X in a row", () => {
+    const header =
+      "race_number,first_name,last_name,gender,category,province_or_club,csa_id,events\n";
+    const row = "4,Alex,Test,X,Elite Men,Club,,points\n";
+    const result = parseEntriesCsv(header + row, {
+      categories: CANONICAL_CATEGORIES,
+      meetingLevel: "national",
+    });
+    expect(result.valid).toBe(false);
+    expect(result.errors.some((error) => error.column === "gender")).toBe(true);
+  });
+
   it("maps Under 17 Boys to U17 Boys", () => {
     const header =
       "race_number,first_name,last_name,gender,category,province_or_club,csa_id,events\n";

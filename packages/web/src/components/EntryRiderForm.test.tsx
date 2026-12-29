@@ -89,7 +89,7 @@ describe("EntryRiderForm", () => {
     expect(screen.getByTestId("entry-category-locked")).toBeInTheDocument();
   });
 
-  it("lists all categories when gender is Open/mixed", () => {
+  it("offers only Men and Women gender options on create", () => {
     render(
       <EntryRiderForm
         mode="create"
@@ -104,11 +104,11 @@ describe("EntryRiderForm", () => {
       />,
     );
 
-    fireEvent.change(screen.getByLabelText(/Gender/i), { target: { value: "X" } });
-    expect(screen.getByTestId("entry-category-open-mixed-hint")).toBeInTheDocument();
-    expect(screen.getByLabelText(/Category/i).querySelectorAll("option").length).toBe(
-      CANONICAL_CATEGORIES.length,
+    const genderOptions = Array.from(
+      screen.getByLabelText(/Gender/i).querySelectorAll("option"),
+      (option) => option.getAttribute("value"),
     );
+    expect(genderOptions).toEqual(["M", "W"]);
   });
 
   it("keeps category when gender changes while category is locked after racing", () => {
