@@ -941,9 +941,7 @@ describe("race programme audit log (#173)", () => {
       });
       expect(startList.statusCode).toBe(200);
       const statusAudits = listAuditEntries(db, { action: "race.status", entityId: race.id });
-      expect(statusAudits.entries.some((entry) => entry.after?.status === "start_list")).toBe(
-        true,
-      );
+      expect(statusAudits.entries.some((entry) => entry.after?.status === "start_list")).toBe(true);
 
       const cancelled = await cancelRaceHttp(
         app,
@@ -970,9 +968,9 @@ describe("race programme audit log (#173)", () => {
         payload: { version: 0 },
       });
       expect(publish.statusCode).toBe(200);
-      expect(
-        listAuditEntries(db, { action: "meeting.publish", entityId: meeting.id }).total,
-      ).toBe(1);
+      expect(listAuditEntries(db, { action: "meeting.publish", entityId: meeting.id }).total).toBe(
+        1,
+      );
     } finally {
       await app.close();
       db.close();

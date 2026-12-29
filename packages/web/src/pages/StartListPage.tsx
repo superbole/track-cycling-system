@@ -6,14 +6,7 @@ import {
   type StartListEntryOfficial,
   type StartListResponse,
 } from "@tcs/shared";
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type KeyboardEvent,
-} from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import {
   closeStartList,
   fetchAuthMe,
@@ -358,25 +351,21 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
       }
       const placement = placementForDrop(draft, movingId, target, useRailSides);
       setDraft(
-        moveActiveEntry(
-          draft,
-          movingId,
-          target.section,
-          target.entryId,
-          useRailSides,
-          placement,
-        ),
+        moveActiveEntry(draft, movingId, target.section, target.entryId, useRailSides, placement),
       );
     },
     [canEditRows, draft, draggingEntryId, useRailSides],
   );
 
-  const updateDropPreview = useCallback((clientX: number, clientY: number) => {
-    if (!draggingEntryId) {
-      return;
-    }
-    setDropPreview(resolvePointerDropTarget(clientX, clientY));
-  }, [draggingEntryId]);
+  const updateDropPreview = useCallback(
+    (clientX: number, clientY: number) => {
+      if (!draggingEntryId) {
+        return;
+      }
+      setDropPreview(resolvePointerDropTarget(clientX, clientY));
+    },
+    [draggingEntryId],
+  );
 
   const renderActiveList = (section: ListSection, entryIds: string[], title?: string) => {
     if (page.kind !== "ok" || !draft) {
@@ -456,12 +445,7 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
                 dropTargetProps={{
                   "data-drop-section": section,
                 }}
-                dropIndicator={dropIndicatorForRow(
-                  dropPreview,
-                  draggingEntryId,
-                  section,
-                  entryId,
-                )}
+                dropIndicator={dropIndicatorForRow(dropPreview, draggingEntryId, section, entryId)}
                 {...(reorderHandle ? { reorderHandle } : {})}
               />
             );

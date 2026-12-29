@@ -66,9 +66,7 @@ export function dropzoneInsertActive(
   draggingId: string | null,
   section: ListSection,
 ): boolean {
-  return Boolean(
-    preview && draggingId && preview.section === section && preview.entryId === null,
-  );
+  return Boolean(preview && draggingId && preview.section === section && preview.entryId === null);
 }
 
 export function placementForDrop(

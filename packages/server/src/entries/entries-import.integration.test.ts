@@ -264,8 +264,7 @@ describe("entries CSV import", () => {
       expect(dupPreview.valid).toBe(false);
       expect(
         dupPreview.errors.some(
-          (error) =>
-            error.column === "csa_id" && error.message === "Duplicate CSA ID in this file",
+          (error) => error.column === "csa_id" && error.message === "Duplicate CSA ID in this file",
         ),
       ).toBe(true);
       expect(

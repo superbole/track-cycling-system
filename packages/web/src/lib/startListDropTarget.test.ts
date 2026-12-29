@@ -51,20 +51,10 @@ describe("startListDropTarget drop indicator", () => {
       after: true,
     };
     expect(
-      dropIndicatorForRow(
-        preview,
-        "00000000-0000-4000-8000-000000000003",
-        "blue",
-        preview.entryId,
-      ),
+      dropIndicatorForRow(preview, "00000000-0000-4000-8000-000000000003", "blue", preview.entryId),
     ).toBe("after");
     expect(
-      dropIndicatorForRow(
-        preview,
-        "00000000-0000-4000-8000-000000000003",
-        "rail",
-        preview.entryId,
-      ),
+      dropIndicatorForRow(preview, "00000000-0000-4000-8000-000000000003", "rail", preview.entryId),
     ).toBeNull();
   });
 

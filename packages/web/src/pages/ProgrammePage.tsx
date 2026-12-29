@@ -839,7 +839,11 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
             />
           </label>
           {shortenError ? (
-            <p className="status__body status__body--error" role="alert" data-testid="shorten-error">
+            <p
+              className="status__body status__body--error"
+              role="alert"
+              data-testid="shorten-error"
+            >
               {shortenError}
             </p>
           ) : null}
