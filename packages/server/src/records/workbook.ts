@@ -7,6 +7,7 @@ import {
   type SheetRows,
 } from "@tcs/shared";
 import readXlsxFile from "read-excel-file/node";
+import { assertRecordsSheetRowBudget, assertRecordsXlsxBudget } from "./xlsx-budget.js";
 
 function rowsFromMatrix(matrix: unknown[][]): SheetRows {
   return matrix.map((row) =>
@@ -77,11 +78,14 @@ export async function parseRecordsFile(args: {
     };
   }
 
+  assertRecordsXlsxBudget(args.buffer, args.fileName);
+
   const parts: RecordsParseResult[] = [];
   for (const target of V1_RECORDS_IMPORT_TARGETS) {
     let matrix: unknown[][];
     try {
       matrix = (await readXlsxFile(args.buffer, { sheet: target.sheetName })) as unknown[][];
+      assertRecordsSheetRowBudget(matrix.length, target.sheetName);
     } catch {
       parts.push({
         valid: false,

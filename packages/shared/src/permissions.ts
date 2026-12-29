@@ -33,6 +33,7 @@ export const ROLES = [...OFFICIAL_ROLES, SYSTEM_ADMIN_ROLE] as const;
  */
 export const PERMISSION_ACTIONS = [
   "view_races",
+  "view_record_holder_names",
   "enter_manual_1500m_times",
   "enter_sprint_places",
   "enter_points_final_lap_order",
@@ -100,6 +101,16 @@ export const PERMISSION_MATRIX: Record<PermissionAction, MatrixRow> = {
     pc: Y,
     race_director: Y,
     live_screen: Y,
+    system_admin: Y,
+  },
+  /** Holder names are official-use only (SPEC.md 3.2 Record); live screen sees public fields. */
+  view_record_holder_names: {
+    race_secretary: Y,
+    judge: Y,
+    judge_referee: Y,
+    pc: Y,
+    race_director: N,
+    live_screen: N,
     system_admin: Y,
   },
   enter_manual_1500m_times: {

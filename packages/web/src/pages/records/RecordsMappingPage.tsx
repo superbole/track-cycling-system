@@ -102,6 +102,7 @@ export function RecordsMappingPage({ meetingId }: RecordsMappingPageProps) {
       await saveRecordsMapping(
         meetingId,
         {
+          version: mapping.version,
           mappings: mapping.mappings.map((row) => ({
             categoryId: row.categoryId,
             recordCategory: draft[row.categoryId] ?? null,
