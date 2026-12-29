@@ -19,6 +19,7 @@ import {
   startIdempotencyPurgeScheduler,
   type IdempotencyPurgeScheduler,
 } from "./safe-write/index.js";
+import { assertSampleEntriesCsvAvailable } from "./entries/sample-path.js";
 
 function startConfig(): AppConfig {
   try {
@@ -32,6 +33,12 @@ function startConfig(): AppConfig {
 }
 
 const config = startConfig();
+try {
+  assertSampleEntriesCsvAvailable();
+} catch (error) {
+  console.error(error instanceof Error ? error.message : error);
+  process.exit(1);
+}
 warnInsecureCookiesOnPublicHost(config);
 const bootPaths = resolveDataPaths(process.env);
 const serverLock: HeldServerLock = acquireServerLock(bootPaths);

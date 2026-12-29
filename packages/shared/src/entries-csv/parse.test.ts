@@ -73,6 +73,18 @@ describe("parseEntriesCsv", () => {
     expect(result.errors.some((error) => error.column === "gender")).toBe(true);
   });
 
+  it("accepts UTF-8 BOM, CRLF rows and semicolon-separated events", () => {
+    const header =
+      "race_number,first_name,last_name,gender,category,province_or_club,csa_id,events\n";
+    const row = "5,Sam,Sample,M,Elite Men,Club,,points;scratch\r\n";
+    const result = parseEntriesCsv(`\ufeff${header}${row}`, {
+      categories: CANONICAL_CATEGORIES,
+      meetingLevel: "national",
+    });
+    expect(result.valid).toBe(true);
+    expect(result.rows[0]?.events).toEqual(["points", "scratch"]);
+  });
+
   it("maps Under 17 Boys to U17 Boys", () => {
     const header =
       "race_number,first_name,last_name,gender,category,province_or_club,csa_id,events\n";

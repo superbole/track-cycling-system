@@ -10,7 +10,8 @@ import {
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { KeyObject } from "node:crypto";
 import type { SqliteDatabase } from "../db/open.js";
-import { parseWithSchema, sendApiError, validateRequest } from "../http/index.js";
+import { HttpClientError, mapHttpClientError, parseWithSchema, sendApiError, validateRequest } from "../http/index.js";
+import { MeetingUpdateError, PublishMeetingError } from "./meetings.js";
 import { loginSystemAdmin } from "./admin-login.js";
 import { setSessionCookie } from "./cookie.js";
 import { switchDemoRole } from "./demo.js";
@@ -47,47 +48,13 @@ type MappedAdminWriteError = {
 };
 
 function mapAdminWriteError(error: unknown): MappedAdminWriteError | undefined {
-  if (!(error instanceof Error)) {
-    return undefined;
+  if (error instanceof MeetingUpdateError) {
+    return { status: error.status, code: error.code, message: error.message };
   }
-  switch (error.message) {
-    case "endDate must be on or after startDate":
-      return {
-        status: 400,
-        code: "bad_request",
-        message: "End date must be on or after start date",
-      };
-    case "province is required for provincial meetings":
-      return {
-        status: 400,
-        code: "bad_request",
-        message: "Province is required for provincial meetings",
-      };
-    case "Meeting not found":
-      return { status: 404, code: "not_found", message: "Meeting not found" };
-    case "At least one role is required":
-      return {
-        status: 400,
-        code: "bad_request",
-        message: "At least one role is required",
-      };
-    case "Official not found":
-      return { status: 404, code: "not_found", message: "Official not found" };
-    case "Official has no roles":
-      return {
-        status: 400,
-        code: "bad_request",
-        message: "Official has no assigned roles",
-      };
-    case "expiresAt must be after issuedAt":
-      return {
-        status: 400,
-        code: "bad_request",
-        message: "Token expiry must be after issue time",
-      };
-    default:
-      return undefined;
+  if (error instanceof PublishMeetingError) {
+    return { status: error.status, code: error.code, message: error.message };
   }
+  return mapHttpClientError(error);
 }
 
 function handleAdminWriteFailure(

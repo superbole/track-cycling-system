@@ -2,7 +2,9 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import type { Role } from "@tcs/shared";
 import {
+  ApiErrorResponseSchema,
   EntriesImportCommitResponseSchema,
   EntriesImportDryRunResponseSchema,
   EntriesListResponseSchema,
@@ -22,6 +24,7 @@ import {
   signSessionCookieValue,
 } from "../auth/index.js";
 import { initDatabase, resolveDataPaths, type SqliteDatabase } from "../db/index.js";
+import { meetingDatesFromNow } from "../test/meeting-dates.js";
 
 const PUBLIC_URL = "https://tcs.example.local";
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
@@ -78,17 +81,19 @@ async function buildTestApp(
   });
 }
 
-async function raceSecretaryCookie(
+async function officialCookie(
   db: SqliteDatabase,
   paths: ReturnType<typeof resolveDataPaths>,
   sessionSecret: string,
   meetingId: string,
+  roles: Role[],
+  personName = "Synthetic Official",
 ): Promise<string> {
   const keys = loadQrSigningKey(paths);
   const official = createOfficialWithRoles(db, {
     meetingId,
-    personName: "Synthetic Secretary",
-    roles: ["race_secretary"],
+    personName,
+    roles,
   });
   const token = await issueQrToken(db, keys.privateKey, {
     officialId: official.id,
@@ -102,6 +107,15 @@ async function raceSecretaryCookie(
   return cookieHeader(session.id, sessionSecret);
 }
 
+async function raceSecretaryCookie(
+  db: SqliteDatabase,
+  paths: ReturnType<typeof resolveDataPaths>,
+  sessionSecret: string,
+  meetingId: string,
+): Promise<string> {
+  return officialCookie(db, paths, sessionSecret, meetingId, ["race_secretary"], "Synthetic Secretary");
+}
+
 describe("entries CSV import", () => {
   it("serves sample.csv and imports docs/sample-entries.csv with dry run then commit", async () => {
     const { db, paths, sessionSecret } = await openTestDb();
@@ -109,8 +123,7 @@ describe("entries CSV import", () => {
     try {
       const meeting = createMeeting(db, {
         name: "CSV Import Meeting",
-        startDate: "2026-12-25",
-        endDate: "2026-12-26",
+        ...meetingDatesFromNow(),
         venue: "Synthetic Velodrome",
         trackLengthM: 250,
         level: "national",
@@ -161,6 +174,8 @@ describe("entries CSV import", () => {
 
       const audits = listAuditEntries(db, { action: "entries.import", meetingId: meeting.id });
       expect(audits.total).toBe(1);
+      expect(audits.entries[0]?.actorRole).toBe("race_secretary");
+      expect(audits.entries[0]?.actorTokenId).toBeTruthy();
     } finally {
       await app.close();
       db.close();
@@ -173,8 +188,7 @@ describe("entries CSV import", () => {
     try {
       const meeting = createMeeting(db, {
         name: "Idempotent Import Meeting",
-        startDate: "2026-12-25",
-        endDate: "2026-12-26",
+        ...meetingDatesFromNow(),
         venue: "Synthetic Velodrome",
         trackLengthM: 250,
         level: "national",
@@ -226,8 +240,7 @@ describe("entries CSV import", () => {
     try {
       const meeting = createMeeting(db, {
         name: "CSV Errors Meeting",
-        startDate: "2026-12-25",
-        endDate: "2026-12-26",
+        ...meetingDatesFromNow(),
         venue: "Synthetic Velodrome",
         trackLengthM: 250,
         level: "national",
@@ -253,6 +266,200 @@ describe("entries CSV import", () => {
         headers: { cookie },
       });
       expect(EntriesListResponseSchema.parse(listed.json()).entries).toHaveLength(0);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("rejects dry_run=yes with 400 bad_request", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = createMeeting(db, {
+        name: "Dry run query",
+        ...meetingDatesFromNow(),
+        venue: "Synthetic Velodrome",
+        trackLengthM: 250,
+        level: "national",
+      });
+      const cookie = await raceSecretaryCookie(db, paths, sessionSecret, meeting.id);
+      const res = await app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meeting.id}/entries/import?dry_run=yes`,
+        headers: { cookie },
+        payload: { csv: sampleCsv() },
+      });
+      expect(res.statusCode).toBe(400);
+      expect(ApiErrorResponseSchema.parse(res.json()).error.code).toBe("bad_request");
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("rejects commit without Idempotency-Key", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = createMeeting(db, {
+        name: "No idempotency",
+        ...meetingDatesFromNow(),
+        venue: "Synthetic Velodrome",
+        trackLengthM: 250,
+        level: "national",
+      });
+      const cookie = await raceSecretaryCookie(db, paths, sessionSecret, meeting.id);
+      const res = await app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meeting.id}/entries/import`,
+        headers: { cookie },
+        payload: { csv: sampleCsv() },
+      });
+      expect(res.statusCode).toBe(400);
+      expect(ApiErrorResponseSchema.parse(res.json()).error.code).toBe("idempotency_key_required");
+      const listed = await app.inject({
+        method: "GET",
+        url: `/api/v1/meetings/${meeting.id}/entries`,
+        headers: { cookie },
+      });
+      expect(EntriesListResponseSchema.parse(listed.json()).entries).toHaveLength(0);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("returns 403 when the caller lacks import_entries_or_records (#156)", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = createMeeting(db, {
+        name: "Judge import denied",
+        ...meetingDatesFromNow(),
+        venue: "Synthetic Velodrome",
+        trackLengthM: 250,
+        level: "national",
+      });
+      const cookie = await officialCookie(db, paths, sessionSecret, meeting.id, ["judge"]);
+      const res = await app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meeting.id}/entries/import`,
+        headers: { cookie, [IDEMPOTENCY_KEY_HEADER]: "judge-import" },
+        payload: { csv: sampleCsv() },
+      });
+      expect(res.statusCode).toBe(403);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("returns 403 when the official is scoped to a different meeting (#156)", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meetingA = createMeeting(db, {
+        name: "Meeting A",
+        ...meetingDatesFromNow(),
+        venue: "Synthetic Velodrome",
+        trackLengthM: 250,
+        level: "national",
+      });
+      const meetingB = createMeeting(db, {
+        name: "Meeting B",
+        ...meetingDatesFromNow(),
+        venue: "Synthetic Velodrome",
+        trackLengthM: 250,
+        level: "national",
+      });
+      const cookieA = await raceSecretaryCookie(db, paths, sessionSecret, meetingA.id);
+      const res = await app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meetingB.id}/entries/import`,
+        headers: { cookie: cookieA, [IDEMPOTENCY_KEY_HEADER]: "wrong-meeting" },
+        payload: { csv: sampleCsv() },
+      });
+      expect(res.statusCode).toBe(403);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("rejects commit with invalid CSV via csv_invalid and writes no entries (#156)", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = createMeeting(db, {
+        name: "Invalid csv commit",
+        ...meetingDatesFromNow(),
+        venue: "Synthetic Velodrome",
+        trackLengthM: 250,
+        level: "national",
+      });
+      const cookie = await raceSecretaryCookie(db, paths, sessionSecret, meeting.id);
+      const header =
+        "race_number,first_name,last_name,gender,category,province_or_club,csa_id,events\n";
+      const badRow = "9,Alex,Test,M,Not A Category,Club,,points\n";
+      const res = await app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meeting.id}/entries/import`,
+        headers: { cookie, [IDEMPOTENCY_KEY_HEADER]: "bad-csv-commit" },
+        payload: { csv: header + badRow },
+      });
+      expect(res.statusCode).toBe(400);
+      expect(ApiErrorResponseSchema.parse(res.json()).error.code).toBe("csv_invalid");
+      const listed = await app.inject({
+        method: "GET",
+        url: `/api/v1/meetings/${meeting.id}/entries`,
+        headers: { cookie },
+      });
+      expect(EntriesListResponseSchema.parse(listed.json()).entries).toHaveLength(0);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("rejects commit when a race number is already used (#156)", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = createMeeting(db, {
+        name: "Duplicate race import",
+        ...meetingDatesFromNow(),
+        venue: "Synthetic Velodrome",
+        trackLengthM: 250,
+        level: "national",
+      });
+      const cookie = await raceSecretaryCookie(db, paths, sessionSecret, meeting.id);
+      const first = await app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meeting.id}/entries/import`,
+        headers: { cookie, [IDEMPOTENCY_KEY_HEADER]: "import-dup-first" },
+        payload: { csv: sampleCsv() },
+      });
+      expect(first.statusCode).toBe(200);
+
+      const dupRow = [
+        "race_number,first_name,last_name,gender,category,province_or_club,csa_id,events",
+        "1,Duplicate,Rider,M,Elite Men,Club,,points",
+      ].join("\n");
+      const second = await app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meeting.id}/entries/import`,
+        headers: { cookie, [IDEMPOTENCY_KEY_HEADER]: "import-dup-second" },
+        payload: { csv: dupRow },
+      });
+      expect(second.statusCode).toBe(400);
+      expect(ApiErrorResponseSchema.parse(second.json()).error.code).toBe("csv_invalid");
+      const listed = await app.inject({
+        method: "GET",
+        url: `/api/v1/meetings/${meeting.id}/entries`,
+        headers: { cookie },
+      });
+      expect(EntriesListResponseSchema.parse(listed.json()).entries).toHaveLength(13);
     } finally {
       await app.close();
       db.close();

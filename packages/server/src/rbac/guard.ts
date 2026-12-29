@@ -6,6 +6,8 @@ import {
 } from "@tcs/shared";
 import type { FastifyReply, FastifyRequest, preHandlerHookHandler } from "fastify";
 import type { SqliteDatabase } from "../db/open.js";
+import { sendApiError } from "../http/errors.js";
+import { getRaceById } from "../races/store.js";
 import { resolveRolesForAuth } from "./load-roles.js";
 import type { RequestAuth, ResolvedRoles } from "./types.js";
 
@@ -33,6 +35,11 @@ export type RbacGuards = {
    * meeting (SPEC.md 5.1). System Admin is unscoped. Call after auth.
    */
   requireMeetingScope: preHandlerHookHandler;
+  /**
+   * Officials may only access races in their session meeting (`params.raceId`).
+   * System Admin is unscoped. Returns 404 when the race does not exist.
+   */
+  requireRaceMeetingScope: preHandlerHookHandler;
   /** Pure check against already-resolved roles (for handlers / tests). */
   assertPermission: (roles: ResolvedRoles["roles"], action: PermissionAction) => PermissionDecision;
 };
@@ -117,6 +124,28 @@ export function createRbacGuards(
     }
   };
 
+  const requireRaceMeetingScope: preHandlerHookHandler = async (request, reply) => {
+    const auth = readAuth(request);
+    if (!auth) {
+      return sendUnauthorized(reply);
+    }
+    if (auth.kind === "system_admin") {
+      return;
+    }
+    const params = request.params as { raceId?: string } | undefined;
+    const raceId = params?.raceId;
+    if (!raceId) {
+      return sendForbidden(reply);
+    }
+    const race = getRaceById(getDb(), raceId);
+    if (!race) {
+      return sendApiError(reply, 404, "not_found", "Race not found");
+    }
+    if (auth.meetingId !== race.meetingId) {
+      return sendForbidden(reply);
+    }
+  };
+
   const requireAnyPermission = (actions: readonly PermissionAction[]): preHandlerHookHandler => {
     return async (request, reply) => {
       const resolved = resolveAndAttach(request);
@@ -134,6 +163,7 @@ export function createRbacGuards(
     requireAnyPermission,
     attachRoles,
     requireMeetingScope,
+    requireRaceMeetingScope,
     assertPermission: (roles, action) => decidePermission(roles, action),
   };
 }

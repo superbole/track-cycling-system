@@ -200,6 +200,107 @@ describe("V0.2 categories, riders and entries", () => {
     }
   });
 
+  it("rejects PATCH entries with gender X via shared schema (#245)", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = createMeeting(db, {
+        name: "Gender PATCH Meeting",
+        startDate: "2026-12-25",
+        endDate: "2026-12-26",
+        venue: "Synthetic Velodrome",
+        trackLengthM: 250,
+        level: "national",
+      });
+      const cookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["race_secretary"],
+        "Synthetic Secretary",
+      );
+      const created = await app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meeting.id}/entries`,
+        headers: { cookie, [IDEMPOTENCY_KEY_HEADER]: "entry-m" },
+        payload: sampleEntry({ gender: "M", csaId: null }),
+      });
+      expect(created.statusCode).toBe(201);
+      const entry = EntryOfficialResponseSchema.parse(created.json());
+      const patched = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/meetings/${meeting.id}/entries/${entry.id}`,
+        headers: {
+          cookie,
+          [IDEMPOTENCY_KEY_HEADER]: "gender-x-patch",
+          [IF_MATCH_HEADER]: String(entry.version),
+        },
+        payload: { gender: "X", version: entry.version },
+      });
+      expect(patched.statusCode).toBe(400);
+      expect(ApiErrorResponseSchema.parse(patched.json()).error.code).toBe(
+        "entry_gender_not_supported",
+      );
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("rejects invalid Idempotency-Key on entry POST and PATCH (#136)", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = createMeeting(db, {
+        name: "Bad key meeting",
+        startDate: "2026-12-25",
+        endDate: "2026-12-26",
+        venue: "Synthetic Velodrome",
+        trackLengthM: 250,
+        level: "national",
+      });
+      const cookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["race_secretary"],
+        "Synthetic Secretary",
+      );
+      const badCreate = await app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meeting.id}/entries`,
+        headers: { cookie, [IDEMPOTENCY_KEY_HEADER]: "has space" },
+        payload: sampleEntry({ csaId: null }),
+      });
+      expect(badCreate.statusCode).toBe(400);
+      expect(ApiErrorResponseSchema.parse(badCreate.json()).error.code).toBe("bad_request");
+
+      const created = await app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meeting.id}/entries`,
+        headers: { cookie, [IDEMPOTENCY_KEY_HEADER]: "entry-valid" },
+        payload: sampleEntry({ raceNumber: "77", csaId: null }),
+      });
+      const entry = EntryOfficialResponseSchema.parse(created.json());
+      const badPatch = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/meetings/${meeting.id}/entries/${entry.id}`,
+        headers: {
+          cookie,
+          [IDEMPOTENCY_KEY_HEADER]: "has space",
+          [IF_MATCH_HEADER]: String(entry.version),
+        },
+        payload: { firstName: "Patched", version: entry.version },
+      });
+      expect(badPatch.statusCode).toBe(400);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
   it("hides U23 categories on provincial meetings and rejects U23 entries", async () => {
     const { db, paths, sessionSecret } = await openTestDb();
     const app = await buildTestApp(db, paths, sessionSecret);

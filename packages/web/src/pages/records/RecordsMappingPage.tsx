@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { fetchAuthMe, fetchMeeting, isApiError } from "../../api";
 import { fetchRecordsMapping, isRecordsApiError, saveRecordsMapping } from "../../api/recordsApi";
 import { effectiveOfficialRoles } from "../../lib/entryPermissions";
+import { TableScroll } from "../../components/TableScroll";
 import { newIdempotencyKey } from "../../lib/idempotency";
 import { canImportRecords } from "../../lib/recordsPermissions";
 
@@ -155,7 +156,7 @@ export function RecordsMappingPage({ meetingId }: RecordsMappingPageProps) {
           ) : mappingEditable ? null : (
             <p className="status__body">You can view mapping here; your role cannot edit it.</p>
           )}
-          <div className="table-scroll">
+          <TableScroll>
             <table className="data-table">
               <thead>
                 <tr>
@@ -192,7 +193,7 @@ export function RecordsMappingPage({ meetingId }: RecordsMappingPageProps) {
                 ))}
               </tbody>
             </table>
-          </div>
+          </TableScroll>
           {message ? <p className="status__body">{message}</p> : null}
           {mappingEditable ? (
             <p className="form-actions">

@@ -98,4 +98,7 @@ curl -fsSI "http://127.0.0.1:${HOST_PORT}${asset_path}" | head -n 1 | grep -q '2
 }
 echo "Served asset ${asset_path}"
 
+echo "==> Verifying sample entries CSV is present in the image"
+docker exec "$CONTAINER_NAME" test -r /app/docs/sample-entries.csv
+
 echo "Docker smoke test passed."

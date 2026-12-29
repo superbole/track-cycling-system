@@ -34,7 +34,8 @@ import {
   revokeQrTokenWithAfterPersist,
 } from "../auth/tokens.js";
 import type { SqliteDatabase } from "../db/open.js";
-import { sendApiError, validateRequest } from "../http/index.js";
+import { MeetingUpdateError, PublishMeetingError } from "../auth/meetings.js";
+import { HttpClientError, mapHttpClientError, sendApiError, validateRequest } from "../http/index.js";
 import { applyCredentialNoStore } from "../security-headers.js";
 import { createRbacGuards } from "../rbac/index.js";
 import { hashWriteRequest } from "../safe-write/hash.js";
@@ -99,49 +100,13 @@ function parseIdempotencyKey(
 function mapOfficialWriteError(
   error: unknown,
 ): { status: number; code: string; message: string } | undefined {
-  if (!(error instanceof Error)) {
-    return undefined;
+  if (error instanceof MeetingUpdateError) {
+    return { status: error.status, code: error.code, message: error.message };
   }
-  switch (error.message) {
-    case "Meeting not found":
-      return { status: 404, code: "not_found", message: "Meeting not found" };
-    case "Official not found":
-      return { status: 404, code: "not_found", message: "Official not found" };
-    case "At least one role is required":
-      return {
-        status: 400,
-        code: "bad_request",
-        message: "At least one role is required",
-      };
-    case "Official has no roles":
-      return {
-        status: 400,
-        code: "bad_request",
-        message: "Official has no assigned roles",
-      };
-    case "Token not found":
-      return { status: 404, code: "not_found", message: "Token not found" };
-    case "Token already revoked":
-      return {
-        status: 409,
-        code: "token_already_revoked",
-        message: "This token is already revoked",
-      };
-    case "expiresAt must be after issuedAt":
-      return {
-        status: 400,
-        code: "bad_request",
-        message: "Token expiry must be after issue time",
-      };
-    case "Live screen official cannot be modified":
-      return {
-        status: 409,
-        code: "live_screen_immutable",
-        message: "The combined live-screen official cannot be edited",
-      };
-    default:
-      return undefined;
+  if (error instanceof PublishMeetingError) {
+    return { status: error.status, code: error.code, message: error.message };
   }
+  return mapHttpClientError(error);
 }
 
 function sendOfficialWriteError(reply: FastifyReply, error: unknown): FastifyReply {
@@ -157,7 +122,7 @@ async function issuedTokenHttpResponse(
   record: QrTokenRecord | Awaited<ReturnType<typeof materializeActiveQrToken>>,
 ): Promise<IssuedTokenHttpResponse> {
   if (!record) {
-    throw new Error("Token not found");
+    throw new HttpClientError("not_found", 404, "Token not found");
   }
   const qrSvg = await renderQrSvg(record.loginUrl);
   return IssuedTokenResponseSchema.parse({

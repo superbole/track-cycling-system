@@ -1,6 +1,7 @@
 import {
   type AuthMeResponse,
   type CategoryResponse,
+  EntryOfficialResponseSchema,
   type EntryOfficialResponse,
   type RaceResponse,
 } from "@tcs/shared";
@@ -108,10 +109,12 @@ export function EntriesPage({ meetingId }: EntriesPageProps) {
           fetchEntries(scopedId),
           fetchRaces(scopedId),
         ]);
-        const entries = list.entries.map((entry) => ({
-          ...entry,
-          csaId: "csaId" in entry ? entry.csaId : null,
-        })) as EntryOfficialResponse[];
+        const entries = list.entries.map((entry) =>
+          EntryOfficialResponseSchema.parse({
+            ...entry,
+            csaId: "csaId" in entry ? entry.csaId : null,
+          }),
+        );
         setPage({
           kind: "ok",
           auth,
@@ -135,17 +138,7 @@ export function EntriesPage({ meetingId }: EntriesPageProps) {
   );
 
   useEffect(() => {
-    let cancelled = false;
-    const run = async () => {
-      await loadEntries();
-      if (cancelled) {
-        return;
-      }
-    };
-    void run();
-    return () => {
-      cancelled = true;
-    };
+    void loadEntries();
   }, [loadEntries]);
 
   const permissions = useMemo(() => {

@@ -156,7 +156,11 @@ export async function registerRaceRoutes(
   app.get(
     "/api/v1/races/:raceId",
     {
-      preHandler: [attachAuth, guards.requirePermission("view_races")],
+      preHandler: [
+        attachAuth,
+        guards.requirePermission("view_races"),
+        guards.requireRaceMeetingScope,
+      ],
     },
     async (request, reply) => {
       const params = validateRequest(RaceIdParamsSchema, request.params, reply, "params");
@@ -167,9 +171,6 @@ export async function registerRaceRoutes(
       if (!row) {
         return sendApiError(reply, 404, "not_found", "Race not found");
       }
-      if (request.auth?.kind === "official" && request.auth.meetingId !== row.meetingId) {
-        return sendApiError(reply, 403, "forbidden", "Race is outside your meeting scope");
-      }
       return reply.send(RaceResponseSchema.parse(toRaceResponse(row)));
     },
   );
@@ -177,7 +178,11 @@ export async function registerRaceRoutes(
   app.patch(
     "/api/v1/races/:raceId",
     {
-      preHandler: [attachAuth, guards.requirePermission("build_programme_before_publication")],
+      preHandler: [
+        attachAuth,
+        guards.requirePermission("build_programme_before_publication"),
+        guards.requireRaceMeetingScope,
+      ],
     },
     async (request, reply) => {
       const auth = request.auth!;
@@ -192,35 +197,20 @@ export async function registerRaceRoutes(
       }
 
       const rawKey = readIdempotencyKey(request);
+      if (rawKey === undefined) {
+        return sendApiError(reply, 400, "bad_request", "Idempotency-Key header is required");
+      }
+
       const db = options.getDb();
       const raceId = params.data.raceId;
       const existing = getRaceById(db, raceId);
       if (!existing) {
         return sendApiError(reply, 404, "not_found", "Race not found");
       }
-      if (auth.kind === "official" && auth.meetingId !== existing.meetingId) {
-        return sendApiError(reply, 403, "forbidden", "Race is outside your meeting scope");
-      }
 
       const { version: bodyVersion, ...fields } = parsed.data;
       if (Object.keys(fields).length === 0) {
         return sendApiError(reply, 400, "bad_request", "At least one race field is required");
-      }
-
-      const meeting = getMeetingById(db, existing.meetingId);
-      const changingDistance =
-        fields.distanceValue !== undefined ||
-        fields.distanceUnit !== undefined ||
-        fields.riddenDistanceM !== undefined ||
-        fields.sprintIntervalLaps !== undefined;
-
-      if (meeting?.publishedAt && changingDistance) {
-        return sendApiError(
-          reply,
-          409,
-          "distances_locked",
-          "Race distances cannot be changed after publication",
-        );
       }
 
       const expectedVersion = resolveExpectedVersion(request, bodyVersion);
@@ -259,7 +249,11 @@ export async function registerRaceRoutes(
   app.post(
     "/api/v1/races/:raceId/shorten",
     {
-      preHandler: [attachAuth, guards.requirePermission("change_distances_after_publication")],
+      preHandler: [
+        attachAuth,
+        guards.requirePermission("change_distances_after_publication"),
+        guards.requireRaceMeetingScope,
+      ],
     },
     async (request, reply) => {
       const auth = request.auth!;
@@ -284,10 +278,6 @@ export async function registerRaceRoutes(
       if (!existing) {
         return sendApiError(reply, 404, "not_found", "Race not found");
       }
-      if (auth.kind === "official" && auth.meetingId !== existing.meetingId) {
-        return sendApiError(reply, 403, "forbidden", "Race is outside your meeting scope");
-      }
-
       const { version: bodyVersion, reason, ...distanceFields } = parsed.data;
       const expectedVersion = resolveExpectedVersion(request, bodyVersion);
       const path = `/api/v1/races/${raceId}/shorten`;
@@ -342,7 +332,7 @@ export async function registerRaceRoutes(
   app.patch(
     "/api/v1/races/:raceId/status",
     {
-      preHandler: [attachAuth, guards.attachRoles],
+      preHandler: [attachAuth, guards.attachRoles, guards.requireRaceMeetingScope],
     },
     async (request, reply) => {
       const auth = request.auth!;
@@ -363,14 +353,15 @@ export async function registerRaceRoutes(
       }
 
       const rawKey = readIdempotencyKey(request);
+      if (rawKey === undefined) {
+        return sendApiError(reply, 400, "bad_request", "Idempotency-Key header is required");
+      }
+
       const db = options.getDb();
       const raceId = params.data.raceId;
       const existing = getRaceById(db, raceId);
       if (!existing) {
         return sendApiError(reply, 404, "not_found", "Race not found");
-      }
-      if (auth.kind === "official" && auth.meetingId !== existing.meetingId) {
-        return sendApiError(reply, 403, "forbidden", "Race is outside your meeting scope");
       }
 
       const meeting = getMeetingById(db, existing.meetingId);

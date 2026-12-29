@@ -997,6 +997,91 @@ describe("PC shorten published race (#215)", () => {
       db.close();
     }
   });
+
+  it("returns 422 when shortening a Points Race below its sprint interval (#230)", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = sampleMeeting(db);
+      const secretaryCookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["race_secretary"],
+        "Synthetic Secretary",
+      );
+      const pcCookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["pc"],
+        "Synthetic PC",
+      );
+      const race = await createRaceHttp(app, meeting.id, secretaryCookie, "shorten-sprint-1", {
+        eventNo: 41,
+        sprintIntervalLaps: 10,
+        distanceValue: 10,
+        distanceUnit: "km",
+      });
+      publishMeetingInDb(db, meeting.id);
+
+      const belowInterval = await shortenRaceHttp(app, race, pcCookie, "shorten-sprint-bad", {
+        distanceValue: 2,
+        distanceUnit: "km",
+        reason: "Would break sprint spacing",
+      });
+      expect(belowInterval.statusCode).toBe(422);
+      expect(ApiErrorResponseSchema.parse(belowInterval.json()).error.code).toBe(
+        "shorten_below_sprint_interval",
+      );
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+});
+
+describe("race PATCH idempotency (#171)", () => {
+  it("requires Idempotency-Key on race PATCH and status PATCH", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = sampleMeeting(db);
+      const cookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["race_secretary"],
+        "Synthetic Secretary",
+      );
+      const race = await createRaceHttp(app, meeting.id, cookie, "idem-race-1", { eventNo: 50 });
+
+      const patchMissing = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/races/${race.id}`,
+        headers: { cookie, [IF_MATCH_HEADER]: String(race.version) },
+        payload: { round: "Semi", version: race.version },
+      });
+      expect(patchMissing.statusCode).toBe(400);
+      expect(ApiErrorResponseSchema.parse(patchMissing.json()).error.message).toMatch(
+        /Idempotency-Key/,
+      );
+
+      const statusMissing = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/races/${race.id}/status`,
+        headers: { cookie, [IF_MATCH_HEADER]: String(race.version) },
+        payload: { status: "start_list", version: race.version },
+      });
+      expect(statusMissing.statusCode).toBe(400);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
 });
 
 function getRaceVersion(db: SqliteDatabase, raceId: string): number {

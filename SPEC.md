@@ -140,6 +140,7 @@ V1 facts that shape everything else (decided):
 | `TCS_TRUST_PROXY` | Address of the reverse proxy whose forwarded client IP is trusted (section 5.4) | none; forwarded headers ignored |
 | `TCS_SESSION_SECRET` | Signs session cookies | generated and stored in `/data` if unset |
 | `TCS_COOKIE_SECURE` | Session cookie `Secure` attribute (section 5.2) | `true` in cloud mode and when `TCS_PUBLIC_URL` is `https://`; `false` only for local plain HTTP (isolated venue LAN / `localhost`) |
+| `TCS_SAMPLE_ENTRIES_CSV` | Readable path for `GET /api/v1/entries/sample.csv` (section 6.5) | `docs/sample-entries.csv` in the image when unset; startup fails if missing |
 
 Secrets never go in the image, the repo or logs.
 
@@ -441,7 +442,7 @@ One person can hold several roles (several rows). These rows are the authority f
 1. Race number plus name is the working day identity for unlicensed riders; CSA ID can be attached later (21 Dec).
 2. Race number is unique within a meeting.
 3. **U23-within-Elite sub-classification** (a South African national-level-only sub-classification, not an international UCI track category; enabled by the generic optional `parent_category_id` link on `Category`) is generated from the one finishing order of the combined race, **never retyped**. U23 riders also keep their place among the Elites.
-4. **Distances are locked once the programme is published** (`Meeting.published_at` set), including `sprint_interval_laps` on Points Races (defaults from track length per section 4.1; editable per race only before publication). Exception: the PC may shorten a published race before it starts (`scheduled` or `start_list` only), with a required reason and an audit row (section 5.6).
+4. **Distances are locked once the programme is published** (`Meeting.published_at` set), including `sprint_interval_laps` on Points Races (defaults from track length per section 4.1; editable per race only before publication). Exception: the PC may shorten a published race before it starts (`scheduled` or `start_list` only), with a required reason and an audit row (section 5.6). Shorten keeps `sprint_interval_laps` unchanged; the ridden lap count must stay **≥** the sprint interval or the API returns **422** `shorten_below_sprint_interval`.
 5. **Races are never deleted.** A race that will not run is marked `cancelled` with a `cancel_reason` (e.g. insufficient entries), and the record is kept.
 6. Corrections void or supersede earlier entries (e.g. `LapEvent.voided`); nothing that affects a result is hard-deleted.
 7. Results store both `overall_place` (race as ridden) and `category_place`, plus `sub_classification_place` for U23 riders.
@@ -675,7 +676,7 @@ Pending TD notes:
   - Something not saved yet has version `0`. If two phones both create sprint 3, the second gets 409.
   - Lap events only add rows, so they need an idempotency key but no version.
   - Every write that can affect the result also raises `Race.results_version`. Sign-off must send the `results_version` the official was looking at; if it has changed, sign-off gets 409 and shows the new results.
-- **Retries (design review):** every write carries an `Idempotency-Key`. The server checks it **before** the version, so a retry of a save that succeeded returns the original answer and not a 409. Permissions are still checked first.
+- **Retries (design review):** every write carries an `Idempotency-Key`. The server checks it **before** the version, so a retry of a save that succeeded returns the original answer and not a 409. Permissions are still checked first. **Required:** race create, race shorten, race `PATCH` (programme fields), race status `PATCH`, meeting publish, and entry import commit reject a missing header with **400** `bad_request`. Meeting `PATCH` and entry create/PATCH treat a missing key as optional (no idempotency row; retries may repeat work).
 - The change, its audit row and its idempotency row are saved in **one transaction**.
 - Every write is recorded in the audit log.
 - Times in API payloads are ISO-8601 UTC; the UI shows local time (SAST).
@@ -702,23 +703,23 @@ Pending TD notes:
 
 | Method | Path | Permission | Purpose |
 |---|---|---|---|
-| GET/POST/PATCH | `/api/v1/meetings`, `/api/v1/meetings/{id}` | §5.6 | Create (System Admin) and edit meetings |
-| POST | `/api/v1/meetings/{id}/publish` | §5.6 | Publish programme; locks distances |
-| GET | `/api/v1/entries/sample.csv` | §5.6 | Download sample entries CSV (decided) |
-| POST | `/api/v1/meetings/{id}/entries/import?dry_run=true` | §5.6 | Validate CSV, return row errors |
-| POST | `/api/v1/meetings/{id}/entries/import` | §5.6 + entry write rules per row | Commit import |
+| GET/POST/PATCH | `/api/v1/meetings`, `/api/v1/meetings/{id}` | System Admin create; `view_races` + `edit_meeting_before_publication` or `manage_start_list` on PATCH | Create (System Admin) and edit meetings |
+| POST | `/api/v1/meetings/{id}/publish` | `build_programme_before_publication` | Publish programme; locks distances |
+| GET | `/api/v1/entries/sample.csv` | `import_entries_or_records` | Download sample entries CSV (decided). Path override: `TCS_SAMPLE_ENTRIES_CSV`. |
+| POST | `/api/v1/meetings/{id}/entries/import?dry_run=true` | `import_entries_or_records` | Validate CSV (`dry_run` query `true` or `1` only), return row errors |
+| POST | `/api/v1/meetings/{id}/entries/import` | `import_entries_or_records` + entry write rules per row | Commit import (max 5 MiB CSV, row cap in shared schema) |
 | GET | `/api/v1/categories` | `view_races` | List canonical category definitions |
 | GET | `/api/v1/meetings/{id}/categories` | `view_races` | List categories for the meeting's level |
 | GET | `/api/v1/meetings/{id}/entries` | `view_races` | List entries for the meeting |
 | GET | `/api/v1/meetings/{id}/entries/{entryId}` | `view_races` | Get one entry |
 | POST | `/api/v1/meetings/{id}/entries` | `add_scratch_before_close` or `add_scratch_after_close` (see entry write rules above) | Create a day entry |
-| PATCH | `/api/v1/meetings/{id}/entries/{entryId}` | same + category change permissions | Update entry fields |
+| PATCH | `/api/v1/meetings/{id}/entries/{entryId}` | same + category change permissions | Update entry fields. Optional `riderVersion` on the body when embedded rider fields change (optimistic lock on Rider). Responses include `riderVersion`. |
 | GET | `/api/v1/meetings/{id}/riders` | `view_races` | List riders entered in the meeting |
 | GET | `/api/v1/meetings/{id}/riders/{riderId}` | `view_races` | Get one rider (must be entered in this meeting) |
 | PATCH | `/api/v1/meetings/{id}/riders/{riderId}` | `add_scratch_before_close` or `add_scratch_after_close` | Update rider identity fields |
-| POST | `/api/v1/meetings/{id}/records/import` | §5.6 | Import national (or provincial) records |
-| GET/PUT | `/api/v1/meetings/{id}/records/mapping` | §5.6 | Map event categories to record categories |
-| POST | `/api/v1/meetings/{id}/records/lock` | §5.6 | PC locks records |
+| POST | `/api/v1/meetings/{id}/records/import` | `import_entries_or_records` | Import national (or provincial) records |
+| GET/PUT | `/api/v1/meetings/{id}/records/mapping` | `import_entries_or_records` | Map event categories to record categories |
+| POST | `/api/v1/meetings/{id}/records/lock` | `review_and_lock_records` | PC locks records |
 | GET/POST/PATCH | `/api/v1/meetings/{id}/officials` | `manage_officials_and_qr` | Officials list and role assignments (anonymous live-screen row created with the meeting) |
 | GET | `/api/v1/meetings/{id}/officials/printable-qr-sheet` | `manage_officials_and_qr` | Printable QR sheet for officials with active tokens; each read that exposes live login links is audited |
 | POST | `/api/v1/meetings/{id}/tokens/generate` | `manage_officials_and_qr` | Generate QR tokens |

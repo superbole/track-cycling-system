@@ -20,7 +20,8 @@ export type RaceWriteErrorCode =
   | "shorten_reason_required"
   | "shorten_not_allowed"
   | "shorten_race_started"
-  | "shorten_not_shorter";
+  | "shorten_not_shorter"
+  | "shorten_below_sprint_interval";
 
 export class RaceWriteError extends Error {
   readonly code: RaceWriteErrorCode;

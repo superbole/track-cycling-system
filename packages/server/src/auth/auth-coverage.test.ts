@@ -94,7 +94,7 @@ describe("auth coverage edges", () => {
           trackLengthM: 250,
           level: "national",
         }),
-      ).toThrow(/endDate/);
+      ).toThrow(/End date must be on or after start date/);
 
       expect(() =>
         createMeeting(db, {
@@ -105,7 +105,7 @@ describe("auth coverage edges", () => {
           trackLengthM: 250,
           level: "provincial",
         }),
-      ).toThrow(/province/);
+      ).toThrow(/Province is required for provincial meetings/);
 
       expect(() =>
         createOfficialWithRoles(db, {
@@ -393,7 +393,7 @@ describe("auth coverage edges", () => {
       expect(changed.changed).toBe(true);
 
       expect(() => patchOfficial(db, live.id, { roles: ["judge"] }, { actor })).toThrow(
-        /Live screen official cannot be modified/,
+        /live-screen official cannot be edited/,
       );
 
       expect(() => patchOfficial(db, official.id, { roles: [] }, { actor })).toThrow(/role/);

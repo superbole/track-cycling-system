@@ -18,11 +18,13 @@ import {
 
 const ENTRY_DISCIPLINES: EntryDiscipline[] = ["points", "scratch", "1500m"];
 
+export type EntryFormGender = EntryRiderGender | "";
+
 export type EntryFormValues = {
   raceNumber: string;
   firstName: string;
   lastName: string;
-  gender: EntryRiderGender;
+  gender: EntryFormGender;
   categoryId: string;
   provinceOrClub: string;
   csaId: string;
@@ -53,11 +55,14 @@ export type EntryRiderFormProps = {
 };
 
 function valuesFromEntry(entry?: EntryOfficialResponse): EntryFormValues {
+  const storedGender = entry?.gender;
+  const gender: EntryFormGender =
+    storedGender === "W" ? "W" : storedGender === "M" ? "M" : "";
   return {
     raceNumber: entry?.raceNumber ?? "",
     firstName: entry?.firstName ?? "",
     lastName: entry?.lastName ?? "",
-    gender: entry?.gender === "W" ? "W" : "M",
+    gender,
     categoryId: entry?.categoryId ?? "elite-men",
     provinceOrClub: entry?.provinceOrClub ?? "",
     csaId: entry && "csaId" in entry ? (entry.csaId ?? "") : "",
@@ -81,12 +86,12 @@ function rejectNationalIdFields(values: EntryFormValues): string | null {
   return null;
 }
 
-function toCreateBody(values: EntryFormValues): CreateEntryInput {
+function toCreateBody(values: EntryFormValues, gender: EntryRiderGender): CreateEntryInput {
   return {
     raceNumber: values.raceNumber.trim(),
     firstName: values.firstName.trim(),
     lastName: values.lastName.trim(),
-    gender: values.gender,
+    gender,
     categoryId: values.categoryId,
     provinceOrClub: values.provinceOrClub.trim() || undefined,
     csaId: values.csaId.trim() ? values.csaId.trim() : null,
@@ -159,11 +164,22 @@ export function EntryRiderForm({
       setLocalError("Select at least one event");
       return;
     }
-    const body = toCreateBody(values);
-    if (mode === "create") {
-      onSubmit({ mode: "create", body });
+  const selectedGender: EntryRiderGender | null =
+    values.gender === "" ? null : values.gender;
+  if (!selectedGender) {
+    if (mode === "create" || canEditCategory || initial?.gender === "X") {
+      setLocalError("Choose Men or Women for this rider before saving.");
       return;
     }
+  }
+  if (mode === "create") {
+    onSubmit({ mode: "create", body: toCreateBody(values, selectedGender!) });
+    return;
+  }
+  const comparisonGender: EntryRiderGender =
+    selectedGender ??
+    (initial!.gender === "W" || initial!.gender === "M" ? initial!.gender : "M");
+  const body = toCreateBody(values, comparisonGender);
     if (!initial) {
       setLocalError("Missing entry to edit");
       return;
@@ -243,9 +259,13 @@ export function EntryRiderForm({
       </label>
       <select
         id="entry-gender"
+        required={mode === "create" || canEditCategory || initial?.gender === "X"}
         value={values.gender}
         onChange={(event) => {
-          const gender = event.target.value as EntryRiderGender;
+          const gender = event.target.value as EntryFormGender;
+          if (gender !== "M" && gender !== "W" && gender !== "") {
+            return;
+          }
           if (canEditCategory) {
             const options = categories.filter((category) => category.gender === gender);
             const stillValid = options.some((category) => category.id === values.categoryId);
@@ -260,9 +280,15 @@ export function EntryRiderForm({
         disabled={pending || !canEditCategory}
         className={!canEditCategory ? "form__input form__input--locked" : "form__input"}
       >
+        {values.gender === "" ? <option value="">Select gender</option> : null}
         <option value="M">Men</option>
         <option value="W">Women</option>
       </select>
+      {initial?.gender === "X" && values.gender === "" ? (
+        <p className="form__hint" data-testid="entry-gender-x-hint">
+          Stored gender is legacy Open/mixed (X). Choose Men or Women before saving.
+        </p>
+      ) : null}
 
       <label className="form__label" htmlFor="entry-category">
         Category

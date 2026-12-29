@@ -1,5 +1,23 @@
 import { z } from "zod";
 
+/** Match Fastify body limit on POST .../entries/import (5 MiB). */
+export const ENTRIES_IMPORT_CSV_MAX_CHARS = 5 * 1024 * 1024;
+
+/** Upper bound on data rows accepted per import (dry run and commit). */
+export const ENTRIES_IMPORT_MAX_ROWS = 5_000;
+
+export const EntriesImportQuerySchema = z.object({
+  dry_run: z
+    .union([z.literal("true"), z.literal("1"), z.literal("false"), z.literal("0")])
+  .optional(),
+});
+
+export type EntriesImportQuery = z.infer<typeof EntriesImportQuerySchema>;
+
+export function isEntriesImportDryRun(query: EntriesImportQuery): boolean {
+  return query.dry_run === "true" || query.dry_run === "1";
+}
+
 export const EntriesCsvRowErrorSchema = z.object({
   row: z.number().int().positive(),
   column: z.string().min(1),
@@ -10,7 +28,7 @@ export type EntriesCsvRowError = z.infer<typeof EntriesCsvRowErrorSchema>;
 
 /** POST /api/v1/meetings/{id}/entries/import request body. */
 export const EntriesImportBodySchema = z.object({
-  csv: z.string().min(1).max(5_000_000),
+  csv: z.string().min(1).max(ENTRIES_IMPORT_CSV_MAX_CHARS),
 });
 
 export type EntriesImportBody = z.infer<typeof EntriesImportBodySchema>;

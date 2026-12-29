@@ -36,17 +36,31 @@ export function parseWithSchema<T>(
  * Validate a request body, query, or path params against a shared Zod schema.
  * On failure, sends a structured 400 `bad_request` ApiErrorResponse.
  */
+function apiErrorCodeFromZodIssues(
+  issues: Array<{ message: string; params?: Record<string, unknown> }>,
+): string {
+  for (const issue of issues) {
+    const code = issue.params?.tcsApiCode;
+    if (typeof code === "string" && code.length > 0) {
+      return code;
+    }
+  }
+  return "bad_request";
+}
+
 export function validateRequest<T>(
   schema: RequestSchema<T>,
   value: unknown,
   reply: FastifyReply,
   fallbackPath: "body" | "query" | "params" = "body",
 ): ValidateOk<T> | ValidateFail {
-  const parsed = parseWithSchema(schema, value, fallbackPath);
-  if (!parsed.ok) {
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) {
+    const message = formatZodError(parsed.error, fallbackPath);
+    const code = apiErrorCodeFromZodIssues(parsed.error.issues);
     return {
       ok: false,
-      response: sendApiError(reply, 400, "bad_request", parsed.message),
+      response: sendApiError(reply, 400, code, message),
     };
   }
   return { ok: true, data: parsed.data };

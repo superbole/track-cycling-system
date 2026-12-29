@@ -2,8 +2,11 @@ import { readFileSync } from "node:fs";
 import {
   CategoriesListResponseSchema,
   CreateEntryInputSchema,
+  ENTRIES_IMPORT_CSV_MAX_CHARS,
   EntriesImportBodySchema,
   EntriesImportDryRunResponseSchema,
+  EntriesImportQuerySchema,
+  isEntriesImportDryRun,
   EntriesListResponseSchema,
   EntryOfficialResponseSchema,
   EntryPublicResponseSchema,
@@ -66,11 +69,13 @@ function requireEntriesImportAudit(
     | {
         auditPermission: EntryWriteAuditPermissions["auditAction"];
         programmeLockedOverride: boolean;
+        importedRaceNumbers: string[];
       }
     | undefined,
 ): {
   auditPermission: EntryWriteAuditPermissions["auditAction"];
   programmeLockedOverride: boolean;
+  importedRaceNumbers: string[];
 } {
   if (!audit) {
     throw new EntriesImportAuditUnavailableError();
@@ -109,31 +114,9 @@ function parseIdempotencyKey(
   return rawKey;
 }
 
-function isDryRunQuery(request: FastifyRequest): boolean {
-  const raw = (request.query as { dry_run?: string | boolean } | undefined)?.dry_run;
-  return raw === true || raw === "true" || raw === "1";
-}
-
 function sendWriteError(reply: FastifyReply, error: unknown): FastifyReply | undefined {
   if (error instanceof EntryWriteError) {
     return sendApiError(reply, error.status, error.code, error.message);
-  }
-  return undefined;
-}
-
-function replyIfEntryGenderX(body: unknown, reply: FastifyReply): FastifyReply | undefined {
-  if (
-    body &&
-    typeof body === "object" &&
-    "gender" in body &&
-    (body as { gender: unknown }).gender === "X"
-  ) {
-    return sendApiError(
-      reply,
-      400,
-      "entry_gender_not_supported",
-      "Open/mixed gender (X) is not accepted for entries in V1; use M or W",
-    );
   }
   return undefined;
 }
@@ -189,6 +172,7 @@ export async function registerEntryRoutes(
   app.post(
     "/api/v1/meetings/:meetingId/entries/import",
     {
+      bodyLimit: ENTRIES_IMPORT_CSV_MAX_CHARS + 4096,
       preHandler: [
         attachAuth,
         guards.requirePermission("import_entries_or_records"),
@@ -201,6 +185,10 @@ export async function registerEntryRoutes(
       if (!params.ok) {
         return params.response;
       }
+      const parsedQuery = validateRequest(EntriesImportQuerySchema, request.query ?? {}, reply, "query");
+      if (!parsedQuery.ok) {
+        return parsedQuery.response;
+      }
       const parsedBody = validateRequest(EntriesImportBodySchema, request.body ?? {}, reply);
       if (!parsedBody.ok) {
         return parsedBody.response;
@@ -212,7 +200,7 @@ export async function registerEntryRoutes(
         return sendApiError(reply, 404, "not_found", "Meeting not found");
       }
 
-      const dryRun = isDryRunQuery(request);
+      const dryRun = isEntriesImportDryRun(parsedQuery.data);
 
       if (dryRun) {
         const validation = parseMeetingEntriesCsv(db, meeting, parsedBody.data.csv);
@@ -236,6 +224,7 @@ export async function registerEntryRoutes(
           | {
               auditPermission: EntryWriteAuditPermissions["auditAction"];
               programmeLockedOverride: boolean;
+              importedRaceNumbers: string[];
             }
           | undefined;
         const outcome = executeIdempotentWrite({
@@ -255,6 +244,7 @@ export async function registerEntryRoutes(
             importAudit = {
               auditPermission: outcome.auditPermission,
               programmeLockedOverride: outcome.programmeLockedOverride,
+              importedRaceNumbers: outcome.importedRaceNumbers,
             };
             return outcome.response;
           },
@@ -268,6 +258,7 @@ export async function registerEntryRoutes(
               entityId: meeting.id,
               after: {
                 importedCount: after.importedCount,
+                importedRaceNumbers: audit.importedRaceNumbers,
                 programmeLockedOverride: audit.programmeLockedOverride,
               },
             };
@@ -382,10 +373,6 @@ export async function registerEntryRoutes(
       if (!params.ok) {
         return params.response;
       }
-      const genderX = replyIfEntryGenderX(request.body, reply);
-      if (genderX) {
-        return genderX;
-      }
       const parsed = validateRequest(CreateEntryInputSchema, request.body ?? {}, reply);
       if (!parsed.ok) {
         return parsed.response;
@@ -466,10 +453,6 @@ export async function registerEntryRoutes(
       const params = validateRequest(MeetingEntryParamsSchema, request.params, reply, "params");
       if (!params.ok) {
         return params.response;
-      }
-      const genderX = replyIfEntryGenderX(request.body, reply);
-      if (genderX) {
-        return genderX;
       }
       const parsed = validateRequest(UpdateEntryInputSchema, request.body ?? {}, reply);
       if (!parsed.ok) {
@@ -599,10 +582,6 @@ export async function registerEntryRoutes(
       const params = validateRequest(MeetingRiderParamsSchema, request.params, reply, "params");
       if (!params.ok) {
         return params.response;
-      }
-      const genderX = replyIfEntryGenderX(request.body, reply);
-      if (genderX) {
-        return genderX;
       }
       const parsed = validateRequest(UpdateRiderInputSchema, request.body ?? {}, reply);
       if (!parsed.ok) {

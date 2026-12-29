@@ -2,9 +2,28 @@ import { z } from "zod";
 import { CategoryGenderSchema, CategoryIdSchema } from "./categories.js";
 import { UuidSchema } from "./common.js";
 
+export const ENTRY_GENDER_NOT_SUPPORTED_MESSAGE =
+  "Open/mixed gender (X) is not accepted for entries in V1; use M or W";
+
 /** Rider gender on entry create/update (V1: M or W only; SPEC.md 3.2). */
 export const EntryRiderGenderSchema = z.enum(["M", "W"]);
 export type EntryRiderGender = z.infer<typeof EntryRiderGenderSchema>;
+
+/**
+ * Request body gender: rejects X with API code `entry_gender_not_supported` before the M/W enum.
+ */
+export const EntryRiderGenderRequestSchema = z
+  .string()
+  .superRefine((value, ctx) => {
+    if (value === "X") {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: ENTRY_GENDER_NOT_SUPPORTED_MESSAGE,
+        params: { tcsApiCode: "entry_gender_not_supported" },
+      });
+    }
+  })
+  .pipe(EntryRiderGenderSchema);
 
 export const DISCIPLINES = ["points", "scratch", "1500m"] as const;
 export const DisciplineSchema = z.enum(DISCIPLINES);
@@ -58,7 +77,7 @@ export const CreateEntryInputSchema = z.object({
   raceNumber: RaceNumberSchema,
   firstName: RiderNameSchema,
   lastName: RiderNameSchema,
-  gender: EntryRiderGenderSchema,
+  gender: EntryRiderGenderRequestSchema,
   categoryId: CategoryIdSchema,
   provinceOrClub: ProvinceOrClubSchema.optional(),
   csaId: CsaIdSchema.nullable().optional(),
@@ -76,7 +95,7 @@ export const UpdateEntryInputSchema = z
     events: EventsSchema.optional(),
     firstName: RiderNameSchema.optional(),
     lastName: RiderNameSchema.optional(),
-    gender: EntryRiderGenderSchema.optional(),
+    gender: EntryRiderGenderRequestSchema.optional(),
     csaId: CsaIdSchema.nullable().optional(),
     version: z.number().int().nonnegative().optional(),
     /** Rider row version the client last saw when editing embedded rider fields. */
@@ -102,7 +121,7 @@ export const UpdateRiderInputSchema = z
   .object({
     firstName: RiderNameSchema.optional(),
     lastName: RiderNameSchema.optional(),
-    gender: EntryRiderGenderSchema.optional(),
+    gender: EntryRiderGenderRequestSchema.optional(),
     csaId: CsaIdSchema.nullable().optional(),
     version: z.number().int().nonnegative().optional(),
   })

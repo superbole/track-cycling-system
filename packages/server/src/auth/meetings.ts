@@ -12,6 +12,7 @@ import { writeAuditEntry } from "../audit/write.js";
 import type { SqliteDatabase } from "../db/open.js";
 import { utcNowIso } from "../db/time.js";
 import { loadOfficialRoles } from "../rbac/load-roles.js";
+import { HttpClientError } from "../http/client-error.js";
 import { meetingHasStartedRace } from "../races/store.js";
 
 const MEETING_SELECT = `SELECT id, name, start_date AS startDate, end_date AS endDate, venue,
@@ -253,10 +254,14 @@ export function createMeeting(
 ): MeetingRow {
   const parsed = CreateMeetingInputSchema.parse(input);
   if (parsed.endDate < parsed.startDate) {
-    throw new Error("endDate must be on or after startDate");
+    throw new MeetingUpdateError("invalid_dates", 400, "End date must be on or after start date");
   }
   if (parsed.level === "provincial" && !parsed.province) {
-    throw new Error("province is required for provincial meetings");
+    throw new MeetingUpdateError(
+      "province_required",
+      400,
+      "Province is required for provincial meetings",
+    );
   }
 
   const id = options.id ?? randomUUID();
@@ -336,13 +341,13 @@ export function createOfficialWithRoles(
   const parsed = CreateOfficialInputSchema.parse(input);
   const uniqueRoles = [...new Set(parsed.roles)];
   if (uniqueRoles.length === 0) {
-    throw new Error("At least one role is required");
+    throw new HttpClientError("bad_request", 400, "At least one role is required");
   }
 
   const meeting = db.prepare(`SELECT id FROM Meeting WHERE id = ?`).get(parsed.meetingId) as
     { id: string } | undefined;
   if (!meeting) {
-    throw new Error("Meeting not found");
+    throw new HttpClientError("not_found", 404, "Meeting not found");
   }
 
   const id = options.id ?? randomUUID();
@@ -401,7 +406,7 @@ export function setOfficialRoles(
   const official = db.prepare(`SELECT meeting_id FROM Official WHERE id = ?`).get(officialId) as
     { meeting_id: string } | undefined;
   if (!official) {
-    throw new Error("Official not found");
+    throw new HttpClientError("not_found", 404, "Official not found");
   }
 
   const run = db.transaction(() => {
@@ -445,7 +450,7 @@ export function updateOfficialPersonName(
     .prepare(`SELECT id, meeting_id, person_name FROM Official WHERE id = ?`)
     .get(officialId) as { id: string; meeting_id: string; person_name: string | null } | undefined;
   if (!row) {
-    throw new Error("Official not found");
+    throw new HttpClientError("not_found", 404, "Official not found");
   }
   if (row.person_name === personName) {
     return {
@@ -587,7 +592,7 @@ export function patchOfficial(
     .prepare(`SELECT id, meeting_id, person_name FROM Official WHERE id = ?`)
     .get(officialId) as { id: string; meeting_id: string; person_name: string | null } | undefined;
   if (!current) {
-    throw new Error("Official not found");
+    throw new HttpClientError("not_found", 404, "Official not found");
   }
 
   const beforeRoles = loadOfficialRoles(db, officialId);
@@ -602,7 +607,11 @@ export function patchOfficial(
         return next.length !== before.length || next.some((role, index) => role !== before[index]);
       })();
     if (wouldChangeName || wouldChangeRoles) {
-      throw new Error("Live screen official cannot be modified");
+      throw new HttpClientError(
+        "live_screen_immutable",
+        409,
+        "The combined live-screen official cannot be edited",
+      );
     }
   }
   let personName = beforeName;
@@ -614,7 +623,7 @@ export function patchOfficial(
   if (patch.roles !== undefined) {
     roles = [...new Set(patch.roles)];
     if (roles.length === 0) {
-      throw new Error("At least one role is required");
+      throw new HttpClientError("bad_request", 400, "Official has no assigned roles");
     }
   }
 

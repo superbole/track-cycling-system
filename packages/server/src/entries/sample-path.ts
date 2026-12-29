@@ -24,3 +24,14 @@ export function resolveSampleEntriesCsvPath(): string {
 
   return cwdDoc;
 }
+
+/** Fail fast at startup when the sample CSV is missing (issue #163). */
+export function assertSampleEntriesCsvAvailable(): void {
+  const filePath = resolveSampleEntriesCsvPath();
+  if (!existsSync(filePath)) {
+    const hint = process.env.TCS_SAMPLE_ENTRIES_CSV
+      ? `TCS_SAMPLE_ENTRIES_CSV=${process.env.TCS_SAMPLE_ENTRIES_CSV}`
+      : "default docs/sample-entries.csv";
+    throw new Error(`Sample entries CSV not found (${hint}).`);
+  }
+}

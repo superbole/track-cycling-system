@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { KeyObject } from "node:crypto";
 import { isOfficialRole, type OfficialRole } from "@tcs/shared";
 import type { AuditActor } from "../audit/write.js";
+import { HttpClientError } from "../http/client-error.js";
 import { writeAuditEntry } from "../audit/write.js";
 import type { SqliteDatabase } from "../db/open.js";
 import { utcNowIso } from "../db/time.js";
@@ -128,12 +129,12 @@ async function prepareQrIssue(
     .get(input.officialId) as OfficialLookup | undefined;
 
   if (!official) {
-    throw new Error("Official not found");
+    throw new HttpClientError("not_found", 404, "Official not found");
   }
 
   const roles = loadOfficialRoles(db, official.id);
   if (roles.length === 0) {
-    throw new Error("Official has no roles");
+    throw new HttpClientError("bad_request", 400, "Official has no assigned roles");
   }
 
   const tokenId = input.tokenId ?? randomUUID();
@@ -143,7 +144,7 @@ async function prepareQrIssue(
     input.expiresAt ?? defaultExpiryFromMeetingEnd(official.meeting_end_date),
   );
   if (expiresAt <= issuedAt) {
-    throw new Error("expiresAt must be after issuedAt");
+    throw new HttpClientError("bad_request", 400, "Token expiry must be after issue time");
   }
 
   const compact = await signQrToken(privateKey, {
@@ -290,13 +291,13 @@ export function revokeQrTokenWithAfterPersist(
 ): TokenRow {
   const row = readTokenRow(db, input.tokenId);
   if (!row) {
-    throw new Error("Token not found");
+    throw new HttpClientError("not_found", 404, "Token not found");
   }
 
   return db.transaction(() => {
     const current = readTokenRow(db, input.tokenId);
     if (!current) {
-      throw new Error("Token not found");
+      throw new HttpClientError("not_found", 404, "Token not found");
     }
     if (!current.revoked_at) {
       applyRevoke(db, input, current);
@@ -361,10 +362,10 @@ export async function reissueQrTokenWithAfterPersist(
     if (input.revokeTokenId) {
       const targeted = readTokenRow(db, input.revokeTokenId);
       if (!targeted || targeted.revoked_at) {
-        throw new Error("Token already revoked");
+        throw new HttpClientError("token_already_revoked", 409, "This token is already revoked");
       }
       if (targeted.official_id !== input.officialId) {
-        throw new Error("Token not found");
+        throw new HttpClientError("not_found", 404, "Token not found");
       }
       tokenToRevoke = targeted.id;
     } else {
