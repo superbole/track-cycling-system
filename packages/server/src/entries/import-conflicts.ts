@@ -1,5 +1,6 @@
 import type { CreateEntryInput, EntriesCsvParseResult, EntriesCsvRowError } from "@tcs/shared";
 import type { SqliteDatabase } from "../db/open.js";
+import { storedRiderIdentityDiffers } from "./rider-identity.js";
 import { getRiderByCsaId, riderEnteredInMeeting } from "./store.js";
 
 function pushRowError(
@@ -25,9 +26,11 @@ function meetingConflictsForRow(
     return out;
   }
   if (
-    existing.firstName !== row.firstName ||
-    existing.lastName !== row.lastName ||
-    existing.gender !== row.gender
+    storedRiderIdentityDiffers(existing, {
+      firstName: row.firstName,
+      lastName: row.lastName,
+      gender: row.gender,
+    })
   ) {
     out.push({
       column: "csa_id",
@@ -51,14 +54,16 @@ export function enrichEntriesImportWithMeetingConflicts(
   parsed: EntriesCsvParseResult,
 ): EntriesCsvParseResult {
   const errors = [...parsed.errors];
+  const rowsWithErrors = new Set(errors.map((error) => error.row));
   for (let index = 0; index < parsed.rows.length; index += 1) {
     const row = parsed.rows[index]!;
     const rowNumber = parsed.rowNumbers[index]!;
-    if (errors.some((error) => error.row === rowNumber)) {
+    if (rowsWithErrors.has(rowNumber)) {
       continue;
     }
     for (const conflict of meetingConflictsForRow(db, meetingId, row)) {
       pushRowError(errors, rowNumber, conflict.column, conflict.message);
+      rowsWithErrors.add(rowNumber);
     }
   }
   return {

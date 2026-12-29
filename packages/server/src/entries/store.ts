@@ -14,6 +14,7 @@ import {
 import type { SqliteDatabase } from "../db/open.js";
 import { utcNowIso } from "../db/time.js";
 import { EntryWriteError, isSqliteUniqueConstraint } from "./errors.js";
+import { storedRiderIdentityDiffers } from "./rider-identity.js";
 
 type CategoryRow = {
   id: string;
@@ -256,9 +257,11 @@ function resolveRiderForCreate(db: SqliteDatabase, input: CreateEntryInput, now:
     const existing = getRiderByCsaId(db, csaId);
     if (existing) {
       if (
-        existing.firstName !== input.firstName ||
-        existing.lastName !== input.lastName ||
-        existing.gender !== input.gender
+        storedRiderIdentityDiffers(existing, {
+          firstName: input.firstName,
+          lastName: input.lastName,
+          gender: input.gender,
+        })
       ) {
         throw new EntryWriteError(
           "rider_identity_conflict",
