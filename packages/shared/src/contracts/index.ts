@@ -79,7 +79,6 @@ export {
   EntriesCsvRowErrorSchema,
   ENTRIES_IMPORT_BODY_LIMIT_BYTES,
   ENTRIES_IMPORT_CSV_MAX_BYTES,
-  ENTRIES_IMPORT_CSV_MAX_CHARS,
   ENTRIES_IMPORT_MAX_ROWS,
   EntriesImportBodySchema,
   EntriesImportCommitResponseSchema,

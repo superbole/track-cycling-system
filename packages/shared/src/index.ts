@@ -26,7 +26,6 @@ export {
   DisciplineSchema,
   ENTRIES_IMPORT_BODY_LIMIT_BYTES,
   ENTRIES_IMPORT_CSV_MAX_BYTES,
-  ENTRIES_IMPORT_CSV_MAX_CHARS,
   ENTRIES_IMPORT_MAX_ROWS,
   EntriesCsvRowErrorSchema,
   EntriesImportBodySchema,

@@ -34,6 +34,6 @@ Closes #
 
 ## Screenshots (UI changes)
 
-<!-- Phone and big-screen views where relevant -->
+<!-- Phone and big-screen views where relevant. Upload images in the PR description (or link CI/agent artifacts). Do not commit verification screenshots to the repo. -->
 
 ## Notes for the reviewer
