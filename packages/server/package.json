@@ -23,7 +23,7 @@
     "fastify": "^5.2.0",
     "jose": "^6.3.1",
     "qrcode": "^1.5.4",
-    "read-excel-file": "^5.8.6"
+    "read-excel-file": "^9.3.32"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^9.6.0",
