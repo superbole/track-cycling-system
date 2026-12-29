@@ -145,7 +145,10 @@ describe("entries CSV import", () => {
         payload: { csv: sampleCsv() },
       });
       expect(commit.statusCode).toBe(200);
-      const result = EntriesImportCommitResponseSchema.parse(commit.json());
+      const commitRaw = commit.json() as Record<string, unknown>;
+      expect(EntriesImportCommitResponseSchema.strict().safeParse(commitRaw).success).toBe(true);
+      expect(Object.keys(commitRaw).sort()).toEqual(["dryRun", "importedCount"]);
+      const result = EntriesImportCommitResponseSchema.parse(commitRaw);
       expect(result.importedCount).toBe(13);
 
       const listed = await app.inject({
@@ -187,7 +190,10 @@ describe("entries CSV import", () => {
         payload,
       });
       expect(first.statusCode).toBe(200);
-      const firstBody = EntriesImportCommitResponseSchema.parse(first.json());
+      const firstRaw = first.json() as Record<string, unknown>;
+      expect(EntriesImportCommitResponseSchema.strict().safeParse(firstRaw).success).toBe(true);
+      expect(Object.keys(firstRaw).sort()).toEqual(["dryRun", "importedCount"]);
+      const firstBody = EntriesImportCommitResponseSchema.parse(firstRaw);
       expect(firstBody.importedCount).toBe(13);
 
       const replay = await app.inject({
@@ -197,7 +203,10 @@ describe("entries CSV import", () => {
         payload,
       });
       expect(replay.statusCode).toBe(200);
-      expect(EntriesImportCommitResponseSchema.parse(replay.json())).toEqual(firstBody);
+      const replayRaw = replay.json() as Record<string, unknown>;
+      expect(EntriesImportCommitResponseSchema.strict().safeParse(replayRaw).success).toBe(true);
+      expect(Object.keys(replayRaw).sort()).toEqual(["dryRun", "importedCount"]);
+      expect(EntriesImportCommitResponseSchema.parse(replayRaw)).toEqual(firstBody);
 
       const listed = await app.inject({
         method: "GET",

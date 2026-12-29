@@ -205,17 +205,17 @@ export async function registerEntryRoutes(
           path: importPath,
           body: request.body ?? {},
           apply: () => {
-            const result = commitParsedEntriesImport(
+            const outcome = commitParsedEntriesImport(
               db,
               { id: meeting.id, level: meeting.level },
               parsedBody.data.csv,
               request.rbac?.roles ?? [],
             );
             importAudit = {
-              auditPermission: result.auditPermission,
-              programmeLockedOverride: result.programmeLockedOverride,
+              auditPermission: outcome.auditPermission,
+              programmeLockedOverride: outcome.programmeLockedOverride,
             };
-            return result;
+            return outcome.response;
           },
           buildAudit: (after) => ({
             meetingId: meeting.id,
@@ -225,7 +225,7 @@ export async function registerEntryRoutes(
             entityId: meeting.id,
             after: {
               importedCount: after.importedCount,
-              programmeLockedOverride: after.programmeLockedOverride,
+              programmeLockedOverride: importAudit!.programmeLockedOverride,
             },
           }),
           successStatus: 200,

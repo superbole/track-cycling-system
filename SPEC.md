@@ -343,7 +343,7 @@ Saved as a whole list in one transaction, versioned by `Race.finish_order_versio
 
 **Record**
 
-Records are stored per meeting (`meeting_id`); the per-meeting lock in section 7.2 applies to the whole meeting's record set.
+Each row belongs to one meeting (`meeting_id`). After import, the PC reviews and locks records for that meeting (section 7.2); while `locked` is true, those rows cannot be edited on site.
 
 | Field | Type | Notes |
 |---|---|---|

@@ -27,7 +27,8 @@ export function parseMeetingEntriesCsv(
   });
 }
 
-export type EntriesImportCommitResult = EntriesImportCommitResponse & {
+export type EntriesImportCommitOutcome = {
+  response: EntriesImportCommitResponse;
   auditPermission: PermissionAction;
   programmeLockedOverride: boolean;
 };
@@ -37,7 +38,7 @@ export function commitParsedEntriesImport(
   meeting: { id: string; level: "national" | "provincial" },
   csvText: string,
   roles: readonly Role[],
-): EntriesImportCommitResult {
+): EntriesImportCommitOutcome {
   const parsed = parseMeetingEntriesCsv(db, meeting, csvText);
   if (!parsed.valid) {
     throw new EntryWriteError(
@@ -72,5 +73,9 @@ export function commitParsedEntriesImport(
   });
 
   const { importedCount, auditPermission, programmeLockedOverride } = run();
-  return { dryRun: false, importedCount, auditPermission, programmeLockedOverride };
+  return {
+    response: { dryRun: false, importedCount },
+    auditPermission,
+    programmeLockedOverride,
+  };
 }
