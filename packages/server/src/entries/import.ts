@@ -6,6 +6,7 @@ import {
 } from "@tcs/shared";
 import type { SqliteDatabase } from "../db/open.js";
 import { EntryWriteError } from "./errors.js";
+import { enrichEntriesImportWithMeetingConflicts } from "./import-conflicts.js";
 import { createEntry, listCategories, listEntriesForMeeting } from "./store.js";
 import { assertAddScratchPermission, loadMeetingWriteRaces } from "./write-guards.js";
 
@@ -20,11 +21,12 @@ export function parseMeetingEntriesCsv(
   existingRaceNumbers?: Set<string>,
 ) {
   const categories = listCategories(db, { meetingLevel: meeting.level });
-  return parseEntriesCsv(csvText, {
+  const parsed = parseEntriesCsv(csvText, {
     categories,
     meetingLevel: meeting.level,
     existingRaceNumbers: existingRaceNumbers ?? buildExistingRaceNumberSet(db, meeting.id),
   });
+  return enrichEntriesImportWithMeetingConflicts(db, meeting.id, parsed);
 }
 
 export type EntriesImportCommitOutcome = {

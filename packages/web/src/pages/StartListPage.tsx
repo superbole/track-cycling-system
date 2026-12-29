@@ -52,9 +52,12 @@ import {
   type SwipeAction,
 } from "../lib/startListPermissions";
 import {
+  dropIndicatorForRow,
+  dropzoneInsertActive,
   placementForDrop,
   resolvePointerDropTarget,
   type ListSection,
+  type PointerDropHit,
 } from "../lib/startListDropTarget.js";
 
 export type StartListPageProps = {
@@ -105,6 +108,7 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
   const [formError, setFormError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [draggingEntryId, setDraggingEntryId] = useState<string | null>(null);
+  const [dropPreview, setDropPreview] = useState<PointerDropHit | null>(null);
   const idempotencyBindingRef = useRef<IdempotentWriteBinding | null>(null);
 
   const syncDraftFromList = useCallback((list: StartListResponse, useRailSides: boolean) => {
@@ -333,29 +337,34 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
 
   const completePointerDrop = useCallback(
     (clientX: number, clientY: number) => {
-      if (!draft || !draggingEntryId || !canEditRows) {
+      const movingId = draggingEntryId;
+      if (!draft || !movingId || !canEditRows) {
         setDraggingEntryId(null);
+        setDropPreview(null);
         return;
       }
       const target = resolvePointerDropTarget(clientX, clientY);
-      if (!target || target.entryId === draggingEntryId) {
-        setDraggingEntryId(null);
+      setDraggingEntryId(null);
+      setDropPreview(null);
+      if (!target || target.entryId === movingId) {
         return;
       }
-      const placement = placementForDrop(draft, draggingEntryId, target, useRailSides);
+      const placement = placementForDrop(draft, movingId, target, useRailSides);
       setDraft(
-        moveActiveEntry(
-          draft,
-          draggingEntryId,
-          target.section,
-          target.entryId,
-          useRailSides,
-          placement,
-        ),
+        moveActiveEntry(draft, movingId, target.section, target.entryId, useRailSides, placement),
       );
-      setDraggingEntryId(null);
     },
     [canEditRows, draft, draggingEntryId, useRailSides],
+  );
+
+  const updateDropPreview = useCallback(
+    (clientX: number, clientY: number) => {
+      if (!draggingEntryId) {
+        return;
+      }
+      setDropPreview(resolvePointerDropTarget(clientX, clientY));
+    },
+    [draggingEntryId],
   );
 
   const renderActiveList = (section: ListSection, entryIds: string[], title?: string) => {
@@ -368,7 +377,11 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
         <ul className="start-list-ul" data-drop-section={section}>
           {entryIds.length === 0 ? (
             <li
-              className="start-list-dropzone"
+              className={`start-list-dropzone${
+                dropzoneInsertActive(dropPreview, draggingEntryId, section)
+                  ? " start-list-dropzone--active"
+                  : ""
+              }`}
               data-drop-section={section}
               data-testid={`start-list-dropzone-${section}`}
             >
@@ -384,10 +397,17 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
             const editableRow = canEditRows && !readOnly;
             const reorderHandle = editableRow
               ? {
-                  onGrab: () => setDraggingEntryId(entryId),
+                  onGrab: () => {
+                    setDraggingEntryId(entryId);
+                    setDropPreview(null);
+                  },
+                  onPointerMove: updateDropPreview,
                   onCompleteDrop: (clientX: number, clientY: number) =>
                     completePointerDrop(clientX, clientY),
-                  onCancelDrag: () => setDraggingEntryId(null),
+                  onCancelDrag: () => {
+                    setDraggingEntryId(null);
+                    setDropPreview(null);
+                  },
                   onKeyDown: (event: KeyboardEvent) => {
                     if (event.key === "ArrowUp") {
                       event.preventDefault();
@@ -425,6 +445,7 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
                 dropTargetProps={{
                   "data-drop-section": section,
                 }}
+                dropIndicator={dropIndicatorForRow(dropPreview, draggingEntryId, section, entryId)}
                 {...(reorderHandle ? { reorderHandle } : {})}
               />
             );

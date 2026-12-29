@@ -43,6 +43,32 @@ export function resolvePointerDropTarget(clientX: number, clientY: number): Poin
   return { section, entryId: rowEl.dataset.entryId, after };
 }
 
+export type DropIndicatorPosition = "before" | "after" | null;
+
+/** Where to paint the insertion line for a row while dragging. */
+export function dropIndicatorForRow(
+  preview: PointerDropHit | null,
+  draggingId: string | null,
+  section: ListSection,
+  entryId: string,
+): DropIndicatorPosition {
+  if (!preview || !draggingId || preview.entryId === draggingId) {
+    return null;
+  }
+  if (preview.section !== section || preview.entryId !== entryId) {
+    return null;
+  }
+  return preview.after ? "after" : "before";
+}
+
+export function dropzoneInsertActive(
+  preview: PointerDropHit | null,
+  draggingId: string | null,
+  section: ListSection,
+): boolean {
+  return Boolean(preview && draggingId && preview.section === section && preview.entryId === null);
+}
+
 export function placementForDrop(
   draft: DraftState,
   draggingId: string,

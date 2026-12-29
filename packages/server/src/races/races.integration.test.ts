@@ -902,6 +902,82 @@ describe("publish programme (SPEC.md 5.6)", () => {
   });
 });
 
+describe("race programme audit log (#173)", () => {
+  it("writes audit rows for race create, update, cancel, status change, and meeting publish", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = sampleMeeting(db);
+      const cookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["race_secretary"],
+        "Synthetic Secretary",
+      );
+
+      const race = await createRaceHttp(app, meeting.id, cookie, "audit-create-1", {
+        eventNo: 88,
+      });
+      expect(listAuditEntries(db, { action: "race.create", entityId: race.id }).total).toBe(1);
+
+      const patched = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/races/${race.id}`,
+        headers: {
+          cookie,
+          [IDEMPOTENCY_KEY_HEADER]: "audit-patch-1",
+          [IF_MATCH_HEADER]: String(race.version),
+        },
+        payload: { raceGroup: "Elite Men revised", version: race.version },
+      });
+      expect(patched.statusCode).toBe(200);
+      const updated = RaceResponseSchema.parse(patched.json());
+      expect(listAuditEntries(db, { action: "race.update", entityId: race.id }).total).toBe(1);
+
+      const startList = await updateRaceStatusHttp(app, updated, cookie, "audit-status-1", {
+        status: "start_list",
+      });
+      expect(startList.statusCode).toBe(200);
+      const statusAudits = listAuditEntries(db, { action: "race.status", entityId: race.id });
+      expect(statusAudits.entries.some((entry) => entry.after?.status === "start_list")).toBe(true);
+
+      const cancelled = await cancelRaceHttp(
+        app,
+        RaceResponseSchema.parse(startList.json()),
+        cookie,
+        "audit-cancel-1",
+        "Weather",
+      );
+      expect(cancelled.statusCode).toBe(200);
+      const cancelAudit = listAuditEntries(db, {
+        action: "race.status",
+        entityId: race.id,
+      }).entries.find((entry) => entry.after?.status === "cancelled");
+      expect(cancelAudit?.reason).toBe("Weather");
+
+      const publish = await app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meeting.id}/publish`,
+        headers: {
+          cookie,
+          [IDEMPOTENCY_KEY_HEADER]: "audit-publish-1",
+          [IF_MATCH_HEADER]: "0",
+        },
+        payload: { version: 0 },
+      });
+      expect(publish.statusCode).toBe(200);
+      expect(listAuditEntries(db, { action: "meeting.publish", entityId: meeting.id }).total).toBe(
+        1,
+      );
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+});
+
 describe("PC shorten published race (#215)", () => {
   async function shortenRaceHttp(
     app: Awaited<ReturnType<typeof buildTestApp>>,

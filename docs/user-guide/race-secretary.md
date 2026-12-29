@@ -83,7 +83,7 @@ API: `GET/POST /api/v1/meetings/{id}/races`, `GET/PATCH /api/v1/races/{id}`, `PA
 - Download the sample CSV from **Import CSV** on the home screen or Entries page (`/meetings/{meetingId}/entries/import`), or `GET /api/v1/entries/sample.csv`. The server serves `docs/sample-entries.csv` unless the operator sets **`TCS_SAMPLE_ENTRIES_CSV`** to another readable path on the meeting device. Use synthetic data only in demos.
 - Import accepts up to **5 MiB** of CSV text and a shared row cap (see API schema). Larger files are rejected before commit.
 - Prepare your file with the exact header row from SPEC.md 7.1.
-- Choose the file, run **Dry run**, fix every listed row/column error, then **Import entries** to commit (writes are idempotent and audited).
+- Choose the file, run **Dry run**, fix every listed row/column error, then **Import entries** to commit (writes are idempotent and audited). Dry run also flags, per row: a **duplicate CSA ID** in the file, a **rider already entered** in this meeting (same stored CSA ID), or a **CSA ID tied to a different name or gender** than the row.
 - API: `POST /api/v1/meetings/{id}/entries/import?dry_run=true` then `POST .../import` with `Idempotency-Key` and `{ "csv": "..." }` body. Race Secretary, Race Director and PC override may import.
 
 #### National records (1500 m)

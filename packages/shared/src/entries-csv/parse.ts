@@ -21,6 +21,8 @@ export type EntriesCsvParseResult = {
   valid: boolean;
   rowCount: number;
   errors: EntriesCsvRowError[];
+  /** Sheet row numbers (1-based, header is row 1) aligned with `rows`. */
+  rowNumbers: number[];
   rows: CreateEntryInput[];
 };
 
@@ -124,25 +126,27 @@ export function parseEntriesCsv(
 ): EntriesCsvParseResult {
   const errors: EntriesCsvRowError[] = [];
   const rows: CreateEntryInput[] = [];
+  const rowNumbers: number[] = [];
   const seenRaceNumbers = new Set<string>();
+  const seenCsaIds = new Set<string>();
 
   let rawRows: string[][];
   try {
     rawRows = parseCsvRows(stripBom(text));
   } catch {
     pushError(errors, 1, "header", "CSV is not valid RFC 4180");
-    return { valid: false, rowCount: 0, errors, rows: [] };
+    return { valid: false, rowCount: 0, errors, rowNumbers: [], rows: [] };
   }
 
   if (rawRows.length === 0) {
     pushError(errors, 1, "header", `Missing header row; expected exactly: ${ENTRIES_CSV_HEADER}`);
-    return { valid: false, rowCount: 0, errors, rows: [] };
+    return { valid: false, rowCount: 0, errors, rowNumbers: [], rows: [] };
   }
 
   const headerCells = rawRows[0]!.map((cell) => cell.trim());
   if (headerCells.join(",") !== ENTRIES_CSV_HEADER) {
     pushError(errors, 1, "header", `Header must be exactly: ${ENTRIES_CSV_HEADER}`);
-    return { valid: false, rowCount: 0, errors, rows };
+    return { valid: false, rowCount: 0, errors, rowNumbers: [], rows: [] };
   }
 
   const dataRows = rawRows.slice(1);
@@ -155,7 +159,7 @@ export function parseEntriesCsv(
   }
   if (nonEmptyRows > ENTRIES_IMPORT_MAX_ROWS) {
     pushError(errors, 1, "row", `CSV has too many rows (maximum ${ENTRIES_IMPORT_MAX_ROWS})`);
-    return { valid: false, rowCount: nonEmptyRows, errors, rows: [] };
+    return { valid: false, rowCount: nonEmptyRows, errors, rowNumbers: [], rows: [] };
   }
 
   for (let index = 0; index < dataRows.length; index += 1) {
@@ -252,6 +256,11 @@ export function parseEntriesCsv(
         );
       } else {
         csaId = csaParsed.data;
+        if (seenCsaIds.has(csaId)) {
+          pushError(errors, rowNumber, "csa_id", "Duplicate CSA ID in this file");
+        } else {
+          seenCsaIds.add(csaId);
+        }
       }
     }
 
@@ -283,12 +292,14 @@ export function parseEntriesCsv(
       csaId,
       events: eventsResult.events,
     });
+    rowNumbers.push(rowNumber);
   }
 
   return {
     valid: errors.length === 0,
     rowCount,
     errors,
+    rowNumbers,
     rows,
   };
 }

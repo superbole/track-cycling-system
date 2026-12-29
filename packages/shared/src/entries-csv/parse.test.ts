@@ -36,6 +36,23 @@ describe("parseEntriesCsv", () => {
     expect(result.errors[0]).toMatchObject({ row: 1, column: "header" });
   });
 
+  it("rejects duplicate CSA IDs in the file", () => {
+    const header =
+      "race_number,first_name,last_name,gender,category,province_or_club,csa_id,events\n";
+    const rows =
+      "10,Alex,One,M,Elite Men,Club,CSA-DUP-FILE,points\n11,Sam,Two,M,Elite Men,Club,CSA-DUP-FILE,scratch\n";
+    const result = parseEntriesCsv(header + rows, {
+      categories: CANONICAL_CATEGORIES,
+      meetingLevel: "national",
+    });
+    expect(result.valid).toBe(false);
+    expect(
+      result.errors.some(
+        (error) => error.column === "csa_id" && error.message === "Duplicate CSA ID in this file",
+      ),
+    ).toBe(true);
+  });
+
   it("rejects duplicate race numbers in the file", () => {
     const header =
       "race_number,first_name,last_name,gender,category,province_or_club,csa_id,events\n";

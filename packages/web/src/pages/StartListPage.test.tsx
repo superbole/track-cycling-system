@@ -4,7 +4,7 @@ import {
   StartListResponseSchema,
   type StartListEntryOfficial,
 } from "@tcs/shared";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { StartListPage } from "./StartListPage";
@@ -80,6 +80,18 @@ const race = RaceResponseSchema.parse({
   version: 3,
 });
 
+vi.mock("../lib/startListDropTarget.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../lib/startListDropTarget.js")>();
+  return {
+    ...actual,
+    resolvePointerDropTarget: vi.fn(() => ({
+      section: "plain" as const,
+      entryId: "00000000-0000-4000-8000-000000000002",
+      after: true,
+    })),
+  };
+});
+
 vi.mock("../api", () => ({
   fetchAuthMe: vi.fn(),
   fetchMeeting: vi.fn(),
@@ -146,6 +158,46 @@ describe("StartListPage", () => {
       expect(screen.getByRole("button", { name: "DNS" })).toBeInTheDocument();
     });
     expect(screen.queryByRole("button", { name: "Withdrawn" })).not.toBeInTheDocument();
+  });
+
+  it("shows a drop indicator while dragging a rider row", async () => {
+    const entryA = officialRow("00000000-0000-4000-8000-000000000001", "7");
+    const entryB = officialRow("00000000-0000-4000-8000-000000000002", "8");
+    entryB.startPosition = 2;
+    vi.mocked(api.fetchAuthMe).mockResolvedValue({
+      kind: "official",
+      sessionId: "sess-1",
+      meetingId,
+      officialId: "off-1",
+      tokenId: "tok-1",
+      name: "Official",
+      roles: ["race_secretary"],
+      tokenRoles: ["race_secretary"],
+    } as Awaited<ReturnType<typeof api.fetchAuthMe>>);
+    vi.mocked(api.fetchMeeting).mockResolvedValue(meeting);
+    vi.mocked(api.fetchRace).mockResolvedValue(race);
+    vi.mocked(api.fetchStartList).mockResolvedValue(
+      StartListResponseSchema.parse({
+        raceId,
+        startListClosedAt: null,
+        eligibleEntryCount: 2,
+        entries: [entryA, entryB],
+      }),
+    );
+    render(<StartListPage meetingId={meetingId} raceId={raceId} />);
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /Reorder rider 7/i })).toBeInTheDocument();
+    });
+    const handle = screen.getByRole("button", { name: /Reorder rider 7/i });
+    fireEvent.pointerDown(handle, { pointerId: 1, clientX: 10, clientY: 10 });
+    await waitFor(() => {
+      expect(handle.closest(".start-list-row--dragging")).toBeTruthy();
+    });
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 40, clientY: 120 });
+    await waitFor(() => {
+      expect(screen.getAllByTestId("start-list-drop-indicator").length).toBeGreaterThan(0);
+    });
+    fireEvent.pointerUp(handle, { pointerId: 1, clientX: 40, clientY: 120 });
   });
 
   it("omits startSide when saving with rail sides off", async () => {
