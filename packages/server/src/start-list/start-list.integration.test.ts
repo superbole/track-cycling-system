@@ -1352,6 +1352,151 @@ describe("start lists (issue #14)", () => {
     }
   });
 
+  it("returns 403 forbidden when judge closes or opens the start list", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const dates = meetingDatesFromNow();
+      const meeting = createMeeting(db, {
+        name: "Close forbidden meeting",
+        ...dates,
+        venue: "Synthetic Velodrome",
+        trackLengthM: 250,
+        level: "national",
+      });
+      const rsCookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["race_secretary"],
+        "Synthetic Secretary",
+      );
+      const judgeCookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["judge"],
+        "Synthetic Judge",
+      );
+      const race = await createRace(app, meeting.id, rsCookie);
+      const judgeClose = await app.inject({
+        method: "POST",
+        url: `/api/v1/races/${race.id}/start-list/close`,
+        headers: {
+          cookie: judgeCookie,
+          [IDEMPOTENCY_KEY_HEADER]: "judge-close",
+          [IF_MATCH_HEADER]: String(race.version),
+        },
+        payload: { version: race.version },
+      });
+      expect(judgeClose.statusCode).toBe(403);
+      expect(ApiErrorResponseSchema.parse(judgeClose.json()).error.code).toBe("forbidden");
+
+      const judgeOpen = await app.inject({
+        method: "POST",
+        url: `/api/v1/races/${race.id}/start-list/open`,
+        headers: {
+          cookie: judgeCookie,
+          [IDEMPOTENCY_KEY_HEADER]: "judge-open",
+          [IF_MATCH_HEADER]: String(race.version),
+        },
+        payload: { version: race.version },
+      });
+      expect(judgeOpen.statusCode).toBe(403);
+      expect(ApiErrorResponseSchema.parse(judgeOpen.json()).error.code).toBe("forbidden");
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("returns 200 without bumping version when close or open is repeated", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const dates = meetingDatesFromNow();
+      const meeting = createMeeting(db, {
+        name: "Idempotent close meeting",
+        ...dates,
+        venue: "Synthetic Velodrome",
+        trackLengthM: 250,
+        level: "national",
+      });
+      const rsCookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["race_secretary"],
+        "Synthetic Secretary",
+      );
+      const race = await createRace(app, meeting.id, rsCookie);
+      const firstClose = await app.inject({
+        method: "POST",
+        url: `/api/v1/races/${race.id}/start-list/close`,
+        headers: {
+          cookie: rsCookie,
+          [IDEMPOTENCY_KEY_HEADER]: "close-once",
+          [IF_MATCH_HEADER]: String(race.version),
+        },
+        payload: { version: race.version },
+      });
+      expect(firstClose.statusCode).toBe(200);
+      const closedRace = RaceResponseSchema.parse(firstClose.json());
+      const closedAt = closedRace.startListClosedAt;
+      expect(closedAt).toBeTruthy();
+
+      const secondClose = await app.inject({
+        method: "POST",
+        url: `/api/v1/races/${race.id}/start-list/close`,
+        headers: {
+          cookie: rsCookie,
+          [IDEMPOTENCY_KEY_HEADER]: "close-twice",
+          [IF_MATCH_HEADER]: String(closedRace.version),
+        },
+        payload: { version: closedRace.version },
+      });
+      expect(secondClose.statusCode).toBe(200);
+      const afterRepeatClose = RaceResponseSchema.parse(secondClose.json());
+      expect(afterRepeatClose.version).toBe(closedRace.version);
+      expect(afterRepeatClose.startListClosedAt).toBe(closedAt);
+
+      const firstOpen = await app.inject({
+        method: "POST",
+        url: `/api/v1/races/${race.id}/start-list/open`,
+        headers: {
+          cookie: rsCookie,
+          [IDEMPOTENCY_KEY_HEADER]: "open-once",
+          [IF_MATCH_HEADER]: String(afterRepeatClose.version),
+        },
+        payload: { version: afterRepeatClose.version },
+      });
+      expect(firstOpen.statusCode).toBe(200);
+      const openRace = RaceResponseSchema.parse(firstOpen.json());
+      expect(openRace.startListClosedAt).toBeNull();
+
+      const secondOpen = await app.inject({
+        method: "POST",
+        url: `/api/v1/races/${race.id}/start-list/open`,
+        headers: {
+          cookie: rsCookie,
+          [IDEMPOTENCY_KEY_HEADER]: "open-twice",
+          [IF_MATCH_HEADER]: String(openRace.version),
+        },
+        payload: { version: openRace.version },
+      });
+      expect(secondOpen.statusCode).toBe(200);
+      const afterRepeatOpen = RaceResponseSchema.parse(secondOpen.json());
+      expect(afterRepeatOpen.version).toBe(openRace.version);
+      expect(afterRepeatOpen.startListClosedAt).toBeNull();
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
   it("returns 403 when an unpermitted role PUTs with a stale race version", async () => {
     const { db, paths, sessionSecret } = await openTestDb();
     const app = await buildTestApp(db, paths, sessionSecret);

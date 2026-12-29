@@ -13,6 +13,7 @@ import {
   PublishMeetingError,
   applyMeetingUpdate,
   getMeetingById,
+  isMeetingRailsOnlyPatch,
   publishMeeting,
   type MeetingRow,
   type ResolveAuth,
@@ -37,10 +38,7 @@ export type RegisterMeetingRoutesOptions = {
 function meetingPatchAuditPermission(
   fields: Omit<UpdateMeetingInput, "version">,
 ): PermissionAction {
-  const keys = Object.keys(fields).filter(
-    (key) => key !== "version" && fields[key as keyof typeof fields] !== undefined,
-  );
-  if (keys.length === 1 && keys[0] === "startListUseRailSides") {
+  if (isMeetingRailsOnlyPatch(fields)) {
     return "manage_start_list";
   }
   return "edit_meeting_before_publication";
@@ -90,13 +88,13 @@ export async function registerMeetingRoutes(
     if (!request.rbac) {
       return sendApiError(reply, 401, "unauthorized", "Authentication required");
     }
+    // Unparseable bodies use the stricter publication edit permission.
     let action: PermissionAction = "edit_meeting_before_publication";
     const parsed = UpdateMeetingInputSchema.safeParse(request.body ?? {});
     if (parsed.success) {
-      const keys = Object.keys(parsed.data).filter(
-        (key) => key !== "version" && parsed.data[key as keyof typeof parsed.data] !== undefined,
-      );
-      if (keys.length === 1 && keys[0] === "startListUseRailSides") {
+      const fields = { ...parsed.data };
+      delete fields.version;
+      if (isMeetingRailsOnlyPatch(fields)) {
         action = "manage_start_list";
       }
     }

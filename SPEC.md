@@ -343,9 +343,12 @@ Saved as a whole list in one transaction, versioned by `Race.finish_order_versio
 
 **Record**
 
+Records are stored per meeting (`meeting_id`); the per-meeting lock in section 7.2 applies to the whole meeting's record set.
+
 | Field | Type | Notes |
 |---|---|---|
 | id | TEXT UUID | |
+| meeting_id | TEXT FK | Meeting this record row belongs to |
 | scope | TEXT enum | `national` \| `provincial` |
 | province | TEXT nullable | For provincial records |
 | gender | TEXT | |
@@ -727,6 +730,8 @@ Entry and rider GET responses include **CSA ID only for official roles** (not Li
 | GET/PUT | `/api/v1/races/{id}/start-list` | Build, seed, reorder, set start positions |
 | POST | `/api/v1/races/{id}/start-list/close` / `open` | Close or reopen the start list |
 | PATCH | `/api/v1/races/{id}/riders/{entryId}/status` | Set status code |
+
+**Start list writes when closed:** A Race Secretary (or any role without PC override) who PUTs the start list or changes rider status fields while `start_list_closed_at` is set gets 409 `start_list_closed`. The PC may still edit a closed start list. Repeat close or open requests that leave the list in the same state return 200 with the current race without bumping `version` or changing `start_list_closed_at`.
 
 **Scoring**
 

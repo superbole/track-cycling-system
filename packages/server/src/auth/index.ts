@@ -18,6 +18,7 @@ export {
   createOfficialWithRoles,
   ensureLiveScreenOfficial,
   getMeetingById,
+  isMeetingRailsOnlyPatch,
   patchOfficial,
   type PatchOfficialInput,
   MeetingUpdateError,

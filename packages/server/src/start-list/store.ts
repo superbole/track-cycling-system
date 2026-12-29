@@ -228,7 +228,7 @@ export function applyStartListPut(
     throw new RaceWriteError("not_found", 404, "Race not found");
   }
   if (!canPerform(roles, "manage_start_list")) {
-    throw new RaceWriteError("status_not_allowed", 403, "Not permitted to manage the start list");
+    throw new RaceWriteError("forbidden", 403, "Not permitted to manage the start list");
   }
   assertNotRaceLocked(race.status);
   assertStartListBeforeRacing(race.status, roles);
@@ -331,12 +331,17 @@ export function applyStartListClose(
     throw new RaceWriteError("not_found", 404, "Race not found");
   }
   if (!canPerform(roles, "manage_start_list")) {
-    throw new RaceWriteError("status_not_allowed", 403, "Not permitted to manage the start list");
+    throw new RaceWriteError("forbidden", 403, "Not permitted to manage the start list");
   }
   assertNotRaceLocked(race.status);
   assertStartListBeforeRacing(race.status, roles);
   if (race.version !== expectedRaceVersion) {
     return null;
+  }
+  const alreadyClosed = race.startListClosedAt != null;
+  const alreadyOpen = race.startListClosedAt == null;
+  if ((close && alreadyClosed) || (!close && alreadyOpen)) {
+    return toRaceResponse(race);
   }
   const now = utcNowIso();
   const closedAt = close ? now : null;
@@ -406,6 +411,58 @@ function assertStatusContext(
   }
 }
 
+function assertRiderStatusWriteAllowed(
+  raceStatus: RaceStatus,
+  row: StartListRow,
+  input: UpdateStartListRiderStatusInput,
+  roles: readonly Role[],
+): void {
+  const targetStatus = input.status;
+  const existingStatus = row.status;
+
+  if (targetStatus !== null) {
+    assertStatusContext(raceStatus, targetStatus, roles);
+  } else if (!canTouchRiderStatusFields(roles)) {
+    throw new RaceWriteError(
+      "status_not_allowed",
+      403,
+      "Not permitted to change rider status fields",
+    );
+  }
+
+  const replacing =
+    targetStatus !== null && existingStatus !== null && targetStatus !== existingStatus;
+  const clearing = targetStatus === null && existingStatus !== null;
+
+  if (replacing || clearing) {
+    assertStatusContext(raceStatus, existingStatus, roles);
+  }
+  if (clearing) {
+    const clearAction = permissionForRiderStatus(existingStatus);
+    if (clearAction && !canPerform(roles, clearAction)) {
+      throw new RaceWriteError(
+        "status_not_allowed",
+        403,
+        "Not permitted to clear this rider status",
+      );
+    }
+  }
+
+  const effectiveStatus = targetStatus ?? existingStatus;
+  if (effectiveStatus === null) {
+    const touchesNoteOrRel =
+      (input.statusNote !== undefined && input.statusNote !== row.statusNote) ||
+      (input.relToPlace !== undefined && input.relToPlace !== row.relToPlace);
+    if (touchesNoteOrRel && !canPerform(roles, "manage_start_list") && !roles.includes("pc")) {
+      throw new RaceWriteError(
+        "status_not_allowed",
+        403,
+        "Not permitted to edit this start-list row",
+      );
+    }
+  }
+}
+
 export function applyStartListRiderStatus(
   db: SqliteDatabase,
   raceId: string,
@@ -422,16 +479,6 @@ export function applyStartListRiderStatus(
   assertNotRaceLocked(race.status);
   const targetStatus = input.status;
 
-  if (targetStatus !== null) {
-    assertStatusContext(race.status, targetStatus, roles);
-  } else if (!canTouchRiderStatusFields(roles)) {
-    throw new RaceWriteError(
-      "status_not_allowed",
-      403,
-      "Not permitted to change rider status fields",
-    );
-  }
-
   const row = db
     .prepare(`${START_LIST_SELECT} WHERE race_id = ? AND entry_id = ?`)
     .get(raceId, entryId) as StartListRow | undefined;
@@ -439,38 +486,7 @@ export function applyStartListRiderStatus(
     throw new RaceWriteError("start_list_row_missing", 404, "Rider is not on the start list");
   }
 
-  if (targetStatus !== null && row.status !== null && targetStatus !== row.status) {
-    assertStatusContext(race.status, row.status, roles);
-  }
-
-  if (targetStatus === null && row.status !== null) {
-    assertStatusContext(race.status, row.status, roles);
-    const clearAction = permissionForRiderStatus(row.status);
-    if (clearAction && !canPerform(roles, clearAction)) {
-      throw new RaceWriteError(
-        "status_not_allowed",
-        403,
-        "Not permitted to clear this rider status",
-      );
-    }
-  }
-
-  const statusAfter = targetStatus;
-  const permissionStatus = statusAfter ?? row.status;
-  if (permissionStatus !== null) {
-    assertStatusContext(race.status, permissionStatus, roles);
-  } else {
-    const touchesNoteOrRel =
-      (input.statusNote !== undefined && input.statusNote !== row.statusNote) ||
-      (input.relToPlace !== undefined && input.relToPlace !== row.relToPlace);
-    if (touchesNoteOrRel && !canPerform(roles, "manage_start_list") && !roles.includes("pc")) {
-      throw new RaceWriteError(
-        "status_not_allowed",
-        403,
-        "Not permitted to edit this start-list row",
-      );
-    }
-  }
+  assertRiderStatusWriteAllowed(race.status, row, input, roles);
 
   if (row.version !== expectedRowVersion) {
     return null;

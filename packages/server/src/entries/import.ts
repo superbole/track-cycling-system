@@ -1,4 +1,9 @@
-import { parseEntriesCsv, type EntriesImportCommitResponse, type Role } from "@tcs/shared";
+import {
+  parseEntriesCsv,
+  type EntriesImportCommitResponse,
+  type PermissionAction,
+  type Role,
+} from "@tcs/shared";
 import type { SqliteDatabase } from "../db/open.js";
 import { EntryWriteError } from "./errors.js";
 import { createEntry, listCategories, listEntriesForMeeting } from "./store.js";
@@ -22,12 +27,17 @@ export function parseMeetingEntriesCsv(
   });
 }
 
+export type EntriesImportCommitResult = EntriesImportCommitResponse & {
+  auditPermission: PermissionAction;
+  programmeLockedOverride: boolean;
+};
+
 export function commitParsedEntriesImport(
   db: SqliteDatabase,
   meeting: { id: string; level: "national" | "provincial" },
   csvText: string,
   roles: readonly Role[],
-): EntriesImportCommitResponse {
+): EntriesImportCommitResult {
   const parsed = parseMeetingEntriesCsv(db, meeting, csvText);
   if (!parsed.valid) {
     throw new EntryWriteError(
@@ -40,19 +50,27 @@ export function commitParsedEntriesImport(
   const run = db.transaction(() => {
     const races = loadMeetingWriteRaces(db, meeting.id);
     let importedCount = 0;
+    let auditPermission: PermissionAction = "import_entries_or_records";
+    let programmeLockedOverride = false;
     for (const row of parsed.rows) {
-      assertAddScratchPermission(
+      const rowPermission = assertAddScratchPermission(
         roles,
         races,
         { categoryId: row.categoryId, events: row.events },
         { forImport: true },
       );
+      if (rowPermission === "add_scratch_after_close") {
+        programmeLockedOverride = true;
+        auditPermission = "add_scratch_after_close";
+      } else if (auditPermission !== "add_scratch_after_close") {
+        auditPermission = rowPermission;
+      }
       createEntry(db, meeting, row);
       importedCount += 1;
     }
-    return importedCount;
+    return { importedCount, auditPermission, programmeLockedOverride };
   });
 
-  const importedCount = run();
-  return { dryRun: false, importedCount };
+  const { importedCount, auditPermission, programmeLockedOverride } = run();
+  return { dryRun: false, importedCount, auditPermission, programmeLockedOverride };
 }

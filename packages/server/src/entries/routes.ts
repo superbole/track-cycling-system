@@ -39,9 +39,9 @@ import {
   getEntryJoin,
   getRiderById,
   listCategories,
+  getEntryJoinForRider,
   listEntriesForMeeting,
   listRidersForMeeting,
-  type EntryJoinRow,
   riderEnteredInMeeting,
   toEntryResponse,
   toRiderResponse,
@@ -191,6 +191,12 @@ export async function registerEntryRoutes(
       const importPath = `/api/v1/meetings/${meeting.id}/entries/import`;
 
       try {
+        let importAudit:
+          | {
+              auditPermission: EntryWriteAuditPermissions["auditAction"];
+              programmeLockedOverride: boolean;
+            }
+          | undefined;
         const outcome = executeIdempotentWrite({
           db,
           sessionId: auth.sessionId,
@@ -198,20 +204,29 @@ export async function registerEntryRoutes(
           method: "POST",
           path: importPath,
           body: request.body ?? {},
-          apply: () =>
-            commitParsedEntriesImport(
+          apply: () => {
+            const result = commitParsedEntriesImport(
               db,
               { id: meeting.id, level: meeting.level },
               parsedBody.data.csv,
               request.rbac?.roles ?? [],
-            ),
+            );
+            importAudit = {
+              auditPermission: result.auditPermission,
+              programmeLockedOverride: result.programmeLockedOverride,
+            };
+            return result;
+          },
           buildAudit: (after) => ({
             meetingId: meeting.id,
-            actor: auditActorFromOfficialRequest(request, "import_entries_or_records"),
+            actor: auditActorFromOfficialRequest(request, importAudit!.auditPermission),
             action: "entries.import",
             entity: "meeting",
             entityId: meeting.id,
-            after: { importedCount: after.importedCount },
+            after: {
+              importedCount: after.importedCount,
+              programmeLockedOverride: after.programmeLockedOverride,
+            },
           }),
           successStatus: 200,
         });
@@ -367,7 +382,7 @@ export async function registerEntryRoutes(
           buildAudit: (after) => ({
             meetingId: meeting.id,
             actor: auditActorFromOfficialRequest(request, writeAudit!.auditAction),
-            action: "entry.create",
+            action: writeAudit!.logAction,
             entity: "entry",
             entityId: after.id,
             after,
@@ -443,11 +458,13 @@ export async function registerEntryRoutes(
           buildAudit: (before, after) => ({
             meetingId: meeting.id,
             actor: auditActorFromOfficialRequest(request, writeAudit!.auditAction),
-            action: "entry.update",
+            action: writeAudit!.logAction,
             entity: "entry",
             entityId: params.data.entryId,
             before: toEntryResponse(before, true),
-            after,
+            after: writeAudit!.correctedFields
+              ? { ...after, correctedFields: [...writeAudit!.correctedFields] }
+              : after,
           }),
           toConflictCurrent: (current) => toEntryResponse(current, showCsaId),
         });
@@ -553,11 +570,9 @@ export async function registerEntryRoutes(
       const showCsaId = includeCsaId(request);
       const roles = request.rbac!.roles;
 
-      const entryRowBefore = listEntriesForMeeting(db, meeting.id).find(
-        (row): row is EntryJoinRow => row.riderId === params.data.riderId,
-      );
+      const entryForGuards = getEntryJoinForRider(db, meeting.id, params.data.riderId);
 
-      if (!entryRowBefore) {
+      if (!entryForGuards) {
         return sendApiError(reply, 404, "not_found", "Rider not found");
       }
 
@@ -573,24 +588,20 @@ export async function registerEntryRoutes(
           expectedVersion,
           loadCurrent: () => getRiderById(db, params.data.riderId) ?? null,
           apply: (current) => {
-            const entryRow = listEntriesForMeeting(db, meeting.id).find(
-              (row): row is EntryJoinRow => row.riderId === params.data.riderId,
-            );
-            if (!entryRow) {
-              return null;
-            }
-            writeAudit = assertEntryPatchAllowed(db, roles, meeting.id, entryRow, fields);
+            writeAudit = assertEntryPatchAllowed(db, roles, meeting.id, entryForGuards, fields);
             const updated = applyRiderUpdate(db, current.id, current.version, fields);
             return updated ? toRiderResponse(updated, showCsaId) : null;
           },
           buildAudit: (before, after) => ({
             meetingId: meeting.id,
             actor: auditActorFromOfficialRequest(request, writeAudit!.auditAction),
-            action: "rider.update",
+            action: writeAudit!.logAction,
             entity: "rider",
             entityId: params.data.riderId,
             before: toRiderResponse(before, true),
-            after,
+            after: writeAudit!.correctedFields
+              ? { ...after, correctedFields: [...writeAudit!.correctedFields] }
+              : after,
           }),
           toConflictCurrent: (current) => toRiderResponse(current, showCsaId),
         });
