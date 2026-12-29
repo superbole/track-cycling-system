@@ -212,6 +212,7 @@ describe("migrations", () => {
         "009_v02_start_list.sql",
         "010_meeting_start_list_sides.sql",
         "011_meeting_records_mapping_version.sql",
+        "012_backfill_live_screen_official.sql",
       ]);
       expect(migrateResult.backedUp).toBe(false);
 

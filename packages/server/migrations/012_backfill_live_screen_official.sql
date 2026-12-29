@@ -1,0 +1,2 @@
+-- #210: Anonymous live-screen officials are created when a meeting is created.
+-- Existing meetings are backfilled on database init (see backfillLiveScreenOfficials).

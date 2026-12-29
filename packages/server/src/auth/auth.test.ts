@@ -115,7 +115,7 @@ describe("meeting and official helpers", () => {
       });
       expect(official.roles).toEqual(["race_secretary", "judge"]);
       expect(listAuditEntries(db, { action: "meeting.create" }).total).toBe(1);
-      expect(listAuditEntries(db, { action: "official.create" }).total).toBe(1);
+      expect(listAuditEntries(db, { action: "official.create" }).total).toBe(2);
     } finally {
       db.close();
     }

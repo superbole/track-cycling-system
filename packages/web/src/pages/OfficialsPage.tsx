@@ -51,6 +51,21 @@ type EditorState =
 
 type PrintState = { kind: "closed" } | { kind: "open"; sheet: PrintableQrSheetResponse };
 
+type ConfirmState =
+  | { kind: "closed" }
+  | { kind: "revoke"; official: OfficialListItem; tokenId: string }
+  | { kind: "reissue"; official: OfficialListItem };
+
+function officialDisplayName(official: OfficialListItem): string {
+  return official.isLiveScreen
+    ? "Combined live screen (anonymous)"
+    : (official.personName ?? "Unnamed official");
+}
+
+function isOwnActiveSession(auth: AuthMeResponse, official: OfficialListItem): boolean {
+  return auth.kind === "official" && auth.officialId === official.id;
+}
+
 function canManageOfficials(auth: AuthMeResponse): boolean {
   if (auth.kind === "system_admin") {
     return true;
@@ -69,6 +84,7 @@ export function OfficialsPage({ meetingId }: OfficialsPageProps) {
   const [page, setPage] = useState<PageState>({ kind: "loading" });
   const [editor, setEditor] = useState<EditorState>({ kind: "closed" });
   const [print, setPrint] = useState<PrintState>({ kind: "closed" });
+  const [confirm, setConfirm] = useState<ConfirmState>({ kind: "closed" });
   const [pending, setPending] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [personName, setPersonName] = useState("");
@@ -98,6 +114,16 @@ export function OfficialsPage({ meetingId }: OfficialsPageProps) {
     });
     setDemoRole(auth.kind === "system_admin" ? (auth.demoRole ?? null) : null);
   }, [meetingId]);
+
+  useEffect(() => {
+    if (confirm.kind === "closed") {
+      return;
+    }
+    const panel = document.querySelector('[data-testid="officials-confirm"]');
+    if (panel && typeof panel.scrollIntoView === "function") {
+      panel.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }, [confirm]);
 
   useEffect(() => {
     let cancelled = false;
@@ -182,7 +208,7 @@ export function OfficialsPage({ meetingId }: OfficialsPageProps) {
     }
   };
 
-  const onGenerateToken = async (official: OfficialListItem) => {
+  const runReissue = async (official: OfficialListItem) => {
     setPending(true);
     setFormError(null);
     try {
@@ -192,6 +218,7 @@ export function OfficialsPage({ meetingId }: OfficialsPageProps) {
       } else {
         await generateOfficialToken(meetingId, official.id, key);
       }
+      setConfirm({ kind: "closed" });
       await reload();
     } catch (error) {
       setFormError(isApiError(error) ? error.message : "Could not generate QR code");
@@ -200,16 +227,27 @@ export function OfficialsPage({ meetingId }: OfficialsPageProps) {
     }
   };
 
-  const onRevokeToken = async (tokenId: string, reissue: boolean) => {
+  const runRevoke = async (tokenId: string) => {
     setPending(true);
     setFormError(null);
     try {
-      await revokeOfficialToken(tokenId, { reissue }, newIdempotencyKey());
+      await revokeOfficialToken(tokenId, { reissue: false }, newIdempotencyKey());
+      setConfirm({ kind: "closed" });
       await reload();
     } catch (error) {
       setFormError(isApiError(error) ? error.message : "Token action failed");
     } finally {
       setPending(false);
+    }
+  };
+
+  const onConfirmAction = async () => {
+    if (confirm.kind === "revoke") {
+      await runRevoke(confirm.tokenId);
+      return;
+    }
+    if (confirm.kind === "reissue") {
+      await runReissue(confirm.official);
     }
   };
 
@@ -298,11 +336,13 @@ export function OfficialsPage({ meetingId }: OfficialsPageProps) {
           </div>
         </div>
 
-        {page.officials.length === 0 ? (
+        {page.officials.filter((official) => !official.isLiveScreen).length === 0 ? (
           <p className="status__body" data-testid="officials-empty">
-            No officials yet. Add the Race Secretary and other roles, then generate QR codes.
+            No named officials yet. Add the Race Secretary and other roles, then generate QR codes.
+            The combined live screen row is created with the meeting.
           </p>
-        ) : (
+        ) : null}
+        {page.officials.length > 0 ? (
           <ul className="officials-list" data-testid="officials-list">
             {page.officials.map((official) => (
               <li key={official.id} className="officials-list__item">
@@ -347,7 +387,14 @@ export function OfficialsPage({ meetingId }: OfficialsPageProps) {
                     className="button"
                     type="button"
                     disabled={pending}
-                    onClick={() => void onGenerateToken(official)}
+                    data-testid={`official-reissue-${official.id}`}
+                    onClick={() => {
+                      if (official.token && !official.token.revokedAt) {
+                        setConfirm({ kind: "reissue", official });
+                        return;
+                      }
+                      void runReissue(official);
+                    }}
                   >
                     {official.token && !official.token.revokedAt ? "Re-issue QR" : "Generate QR"}
                   </button>
@@ -359,7 +406,14 @@ export function OfficialsPage({ meetingId }: OfficialsPageProps) {
                       className="button button--danger"
                       type="button"
                       disabled={pending}
-                      onClick={() => void onRevokeToken(official.token!.tokenId, false)}
+                      data-testid={`official-revoke-${official.id}`}
+                      onClick={() =>
+                        setConfirm({
+                          kind: "revoke",
+                          official,
+                          tokenId: official.token!.tokenId,
+                        })
+                      }
                     >
                       Revoke
                     </button>
@@ -368,8 +422,46 @@ export function OfficialsPage({ meetingId }: OfficialsPageProps) {
               </li>
             ))}
           </ul>
-        )}
+        ) : null}
       </section>
+
+      {confirm.kind !== "closed" ? (
+        <section className="status confirm-panel" data-testid="officials-confirm">
+          <h2 className="status__heading">
+            {confirm.kind === "revoke" ? "Revoke QR token?" : "Re-issue QR token?"}
+          </h2>
+          <p className="status__body">
+            {confirm.kind === "revoke"
+              ? `Revoke the login for ${officialDisplayName(confirm.official)}? They will be logged out on every device using this QR code.`
+              : `Re-issue the QR for ${officialDisplayName(confirm.official)}? The current login stops working immediately and a new code is created.`}
+          </p>
+          {isOwnActiveSession(page.auth, confirm.official) ? (
+            <p className="confirm-panel__warning" data-testid="officials-confirm-own-session">
+              This is your current login. You will be logged out on this device when you confirm.
+            </p>
+          ) : null}
+          <div className="form__actions">
+            <button
+              className="button"
+              type="button"
+              disabled={pending}
+              data-testid="officials-confirm-accept"
+              onClick={() => void onConfirmAction()}
+            >
+              {pending ? "Working…" : "Confirm"}
+            </button>
+            <button
+              className="button button--secondary"
+              type="button"
+              disabled={pending}
+              data-testid="officials-confirm-cancel"
+              onClick={() => setConfirm({ kind: "closed" })}
+            >
+              Cancel
+            </button>
+          </div>
+        </section>
+      ) : null}
 
       {editor.kind !== "closed" ? (
         <section className="status" data-testid="officials-editor">

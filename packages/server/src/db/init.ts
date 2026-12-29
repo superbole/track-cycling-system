@@ -9,6 +9,7 @@ import {
 import { assertWalAndForeignKeys, openDatabase, type SqliteDatabase } from "./open.js";
 import type { DataPaths } from "./paths.js";
 import { resolveDataPaths } from "./paths.js";
+import { backfillLiveScreenOfficials } from "../auth/meetings.js";
 import { ensureQrSigningKey } from "../auth/keys.js";
 import { ensureSessionSecret } from "./secrets.js";
 
@@ -40,6 +41,7 @@ export async function initDatabase(options: InitDatabaseOptions = {}): Promise<I
   assertWalAndForeignKeys(db);
 
   const migrateResult = await migrateWithPreBackup(db, paths, migrationsDir);
+  backfillLiveScreenOfficials(db);
   assertWalAndForeignKeys(db);
 
   return {

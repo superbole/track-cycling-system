@@ -304,6 +304,8 @@ export function createMeeting(
   });
   run();
 
+  ensureLiveScreenOfficial(db, id, options.actor ?? { role: "system_admin" });
+
   return {
     id,
     name: parsed.name,
@@ -557,6 +559,14 @@ export type PatchOfficialResult = {
 /**
  * Update name and/or roles. No audit when unchanged (no-op).
  */
+export function backfillLiveScreenOfficials(db: SqliteDatabase): void {
+  const meetings = db.prepare(`SELECT id FROM Meeting`).all() as Array<{ id: string }>;
+  const actor: AuditActor = { role: "system_admin" };
+  for (const meeting of meetings) {
+    ensureLiveScreenOfficial(db, meeting.id, actor);
+  }
+}
+
 export function patchOfficial(
   db: SqliteDatabase,
   officialId: string,
@@ -572,6 +582,19 @@ export function patchOfficial(
 
   const beforeRoles = loadOfficialRoles(db, officialId);
   const beforeName = current.person_name;
+  if (isLiveScreenOfficial(db, officialId)) {
+    const wouldChangeName = patch.personName !== undefined && patch.personName !== beforeName;
+    const wouldChangeRoles =
+      patch.roles !== undefined &&
+      (() => {
+        const next = [...new Set(patch.roles)].sort();
+        const before = [...beforeRoles].sort();
+        return next.length !== before.length || next.some((role, index) => role !== before[index]);
+      })();
+    if (wouldChangeName || wouldChangeRoles) {
+      throw new Error("Live screen official cannot be modified");
+    }
+  }
   let personName = beforeName;
   let roles = beforeRoles;
 

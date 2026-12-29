@@ -89,6 +89,28 @@ describe("EntryRiderForm", () => {
     expect(screen.getByTestId("entry-category-locked")).toBeInTheDocument();
   });
 
+  it("lists all categories when gender is Open/mixed", () => {
+    render(
+      <EntryRiderForm
+        mode="create"
+        categories={[...CANONICAL_CATEGORIES]}
+        races={[]}
+        roles={["race_secretary"]}
+        showCsaIdField={false}
+        pending={false}
+        formError={null}
+        onSubmit={() => undefined}
+        onCancel={() => undefined}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText(/Gender/i), { target: { value: "X" } });
+    expect(screen.getByTestId("entry-category-open-mixed-hint")).toBeInTheDocument();
+    expect(screen.getByLabelText(/Category/i).querySelectorAll("option").length).toBe(
+      CANONICAL_CATEGORIES.length,
+    );
+  });
+
   it("keeps category when gender changes while category is locked after racing", () => {
     render(
       <EntryRiderForm

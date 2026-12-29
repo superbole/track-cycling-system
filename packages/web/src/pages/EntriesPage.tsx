@@ -382,7 +382,9 @@ export function EntriesPage({ meetingId }: EntriesPageProps) {
                       <th scope="col">Category</th>
                       <th scope="col">Club</th>
                       <th scope="col">Events</th>
-                      <th scope="col" />
+                      <th scope="col" className="entries-table__actions">
+                        Actions
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
@@ -395,7 +397,7 @@ export function EntriesPage({ meetingId }: EntriesPageProps) {
                         <td>{categoryLabel(page.categories, entry.categoryId)}</td>
                         <td>{entry.provinceOrClub || "—"}</td>
                         <td>{entry.events.join(", ")}</td>
-                        <td>
+                        <td className="entries-table__actions">
                           {permissions.canWrite ? (
                             <button
                               className="button button--secondary button--small"

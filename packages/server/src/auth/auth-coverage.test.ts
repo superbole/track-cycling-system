@@ -392,6 +392,10 @@ describe("auth coverage edges", () => {
       const changed = patchOfficial(db, official.id, { roles: ["judge_referee"] }, { actor });
       expect(changed.changed).toBe(true);
 
+      expect(() => patchOfficial(db, live.id, { roles: ["judge"] }, { actor })).toThrow(
+        /Live screen official cannot be modified/,
+      );
+
       expect(() => patchOfficial(db, official.id, { roles: [] }, { actor })).toThrow(/role/);
       expect(() =>
         patchOfficial(db, "00000000-0000-4000-8000-000000000099", { roles: ["judge"] }, { actor }),

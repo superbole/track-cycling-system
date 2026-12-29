@@ -67,6 +67,7 @@ export {
   CategoryGenderSchema,
   CategoryIdSchema,
   CategoryResponseSchema,
+  entryCategoriesForGender,
   isU23CategoryId,
   type CanonicalCategory,
   type CategoriesListResponse,

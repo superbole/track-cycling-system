@@ -116,13 +116,13 @@ API: `GET/PUT /api/v1/races/{id}/start-list`, `POST .../start-list/close` and `.
 ### Officials and QR
 
 - [x] Open **Officials & QR** at `/meetings/{meetingId}/officials` after QR sign-in (Race Secretary, Race Director, PC, or System Admin per SPEC.md 5.6).
-- [x] **Add official** with one or more roles (live screen is a separate anonymous row created for the meeting).
+- [x] **Add official** with one or more roles. The combined live-screen row is created automatically when the meeting is created.
 - [x] **Edit** name and roles; unchanged saves are a no-op and do not block later edits after the meeting closes.
-- [x] **Generate QR** or **Re-issue QR** (revokes the previous active token and issues a new one). **Revoke** invalidates a leaked token without re-issuing.
+- [x] **Generate QR** or **Re-issue QR** (revokes the previous active token and issues a new one). **Revoke** invalidates a leaked token without re-issuing. Both actions ask you to confirm and name the official; confirming your own login warns that you will be logged out on this device.
 - [x] **Printable QR sheet** shows every official with an active token, including the anonymous combined live screen card.
 - [ ] Check active session counts on each token; more than one device may mean a copied QR code.
 
-QR login (API): scan opens `https://<host>/login#t=<token>` (fragment only). Writes use `Idempotency-Key`. Endpoints: `GET/POST/PATCH /api/v1/meetings/{id}/officials`, `POST .../tokens/generate`, `POST /api/v1/tokens/{id}/revoke` (optional `reissue`).
+QR login (API): scan opens `https://<host>/login#t=<token>` (fragment only). Writes use `Idempotency-Key`. Endpoints: `GET/POST/PATCH /api/v1/meetings/{id}/officials`, `GET .../officials/printable-qr-sheet`, `POST .../tokens/generate`, `POST /api/v1/tokens/{id}/revoke` (optional `reissue`).
 
 ## Tips
 

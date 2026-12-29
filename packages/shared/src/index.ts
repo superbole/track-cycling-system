@@ -107,6 +107,7 @@ export {
   VersionConflictResponseSchema,
   apiErrorResponse,
   formatZodError,
+  entryCategoriesForGender,
   isU23CategoryId,
   versionConflictResponse,
   type AdminLoginRequest,

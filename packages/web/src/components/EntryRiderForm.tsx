@@ -1,4 +1,5 @@
 import {
+  entryCategoriesForGender,
   isNationalIdLike,
   type CategoryGender,
   type CategoryResponse,
@@ -110,7 +111,7 @@ export function EntryRiderForm({
   const [localError, setLocalError] = useState<string | null>(null);
 
   const filteredCategories = useMemo(
-    () => categories.filter((category) => category.gender === values.gender),
+    () => entryCategoriesForGender(categories, values.gender),
     [categories, values.gender],
   );
 
@@ -243,19 +244,22 @@ export function EntryRiderForm({
       </label>
       <select
         id="entry-gender"
-        className="form__input"
         value={values.gender}
         onChange={(event) => {
           const gender = event.target.value as CategoryGender;
           if (canEditCategory) {
-            const nextCategory =
-              categories.find((category) => category.gender === gender)?.id ?? values.categoryId;
+            const options = entryCategoriesForGender(categories, gender);
+            const stillValid = options.some((category) => category.id === values.categoryId);
+            const nextCategory = stillValid
+              ? values.categoryId
+              : (options[0]?.id ?? values.categoryId);
             setValues({ ...values, gender, categoryId: nextCategory });
             return;
           }
           setValues({ ...values, gender });
         }}
         disabled={pending || !canEditCategory}
+        className={!canEditCategory ? "form__input form__input--locked" : "form__input"}
       >
         <option value="M">Men</option>
         <option value="W">Women</option>
@@ -267,7 +271,7 @@ export function EntryRiderForm({
       </label>
       <select
         id="entry-category"
-        className="form__input"
+        className={!canEditCategory ? "form__input form__input--locked" : "form__input"}
         required
         disabled={pending || !canEditCategory}
         value={values.categoryId}
@@ -279,6 +283,16 @@ export function EntryRiderForm({
           </option>
         ))}
       </select>
+      {values.gender === "X" && filteredCategories.length > 0 ? (
+        <p className="form__hint" data-testid="entry-category-open-mixed-hint">
+          Open/mixed riders choose their racing category from the full list.
+        </p>
+      ) : null}
+      {filteredCategories.length === 0 ? (
+        <p className="form__hint status__body--error" data-testid="entry-category-empty">
+          No categories match this gender for this meeting.
+        </p>
+      ) : null}
       {!canEditCategory ? (
         <p className="form__hint" data-testid="entry-category-locked">
           {categoryLocked
@@ -316,7 +330,10 @@ export function EntryRiderForm({
         </>
       ) : null}
 
-      <fieldset className="form__fieldset" disabled={pending || !canEditProgramme}>
+      <fieldset
+        className={!canEditProgramme ? "form__fieldset form__fieldset--locked" : "form__fieldset"}
+        disabled={pending || !canEditProgramme}
+      >
         <legend className="form__label">Events</legend>
         {!canEditProgramme ? (
           <p className="form__hint" data-testid="entry-events-locked">

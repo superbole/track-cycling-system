@@ -133,6 +133,12 @@ function mapOfficialWriteError(
         code: "bad_request",
         message: "Token expiry must be after issue time",
       };
+    case "Live screen official cannot be modified":
+      return {
+        status: 403,
+        code: "live_screen_immutable",
+        message: "The combined live-screen official cannot be edited",
+      };
     default:
       return undefined;
   }
@@ -218,11 +224,7 @@ export async function registerOfficialRoutes(
       if (!meeting) {
         return sendApiError(reply, 404, "not_found", "Meeting not found");
       }
-      const actor = auditActorFromOfficialRequest(request, "manage_officials_and_qr");
-      const officials = listMeetingOfficials(db, params.data.meetingId, {
-        ensureLiveScreen: true,
-        actor,
-      });
+      const officials = listMeetingOfficials(db, params.data.meetingId);
       return OfficialsListResponseSchema.parse({ officials });
     },
   );
@@ -254,11 +256,7 @@ export async function registerOfficialRoutes(
       if (!meeting) {
         return sendApiError(reply, 404, "not_found", "Meeting not found");
       }
-      const actor = auditActorFromOfficialRequest(request, "manage_officials_and_qr");
-      const officials = listMeetingOfficials(db, params.data.meetingId, {
-        ensureLiveScreen: true,
-        actor,
-      });
+      const officials = listMeetingOfficials(db, params.data.meetingId);
       const items = await Promise.all(
         officials.map(async (official) => {
           let token = null;

@@ -716,9 +716,10 @@ Pending TD notes:
 | POST | `/api/v1/meetings/{id}/records/import` | §5.6 | Import national (or provincial) records |
 | GET/PUT | `/api/v1/meetings/{id}/records/mapping` | §5.6 | Map event categories to record categories |
 | POST | `/api/v1/meetings/{id}/records/lock` | §5.6 | PC locks records |
-| GET/POST/PATCH | `/api/v1/meetings/{id}/officials` | §5.6 | Officials list and role assignments |
-| POST | `/api/v1/meetings/{id}/tokens/generate` | §5.6 | Generate QR tokens (printable sheet) |
-| POST | `/api/v1/tokens/{id}/revoke` | §5.6 | Revoke and optionally re-issue |
+| GET/POST/PATCH | `/api/v1/meetings/{id}/officials` | `manage_officials_and_qr` | Officials list and role assignments (anonymous live-screen row created with the meeting) |
+| GET | `/api/v1/meetings/{id}/officials/printable-qr-sheet` | `manage_officials_and_qr` | Printable QR sheet for officials with active tokens; each read that exposes live login links is audited |
+| POST | `/api/v1/meetings/{id}/tokens/generate` | `manage_officials_and_qr` | Generate QR tokens |
+| POST | `/api/v1/tokens/{id}/revoke` | `invalidate_qr_token` | Revoke and optionally re-issue |
 
 Entry and rider GET responses include **CSA ID only for official roles** (not Live Screen). Live SSE and live-screen payloads **never** include CSA ID (sections 6.3 and 6.5 D).
 

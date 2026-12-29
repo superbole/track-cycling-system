@@ -24,6 +24,7 @@ import {
   patchOfficial,
   signSessionCookieValue,
 } from "../auth/index.js";
+import { isLiveScreenOfficial } from "../auth/meetings.js";
 import { initDatabase, resolveDataPaths, type SqliteDatabase } from "../db/index.js";
 
 const PUBLIC_URL = "https://tcs.example.local";
@@ -472,6 +473,105 @@ describe("officials and QR routes (SPEC.md 5.6)", () => {
         .prepare(`SELECT COUNT(*) AS c FROM QrToken WHERE official_id = ? AND revoked_at IS NULL`)
         .get(judge.id) as { c: number };
       expect(activeCount.c).toBe(1);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("creates the live-screen official when the meeting is created", async () => {
+    const { db } = await openTestDb();
+    try {
+      const meeting = createMeeting(db, {
+        name: "Live Screen At Create",
+        ...meetingDatesFromNow(),
+        venue: "Synthetic Velodrome",
+        trackLengthM: 250,
+        level: "national",
+      });
+      const row = db
+        .prepare(
+          `SELECT o.id AS id FROM Official o
+           JOIN OfficialAssignment a ON a.official_id = o.id AND a.role = 'live_screen'
+           WHERE o.meeting_id = ? AND o.person_name IS NULL`,
+        )
+        .get(meeting.id) as { id: string } | undefined;
+      expect(row?.id).toBeDefined();
+      expect(isLiveScreenOfficial(db, row!.id)).toBe(true);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("does not write when listing officials over HTTP", async () => {
+    const { db, sessionSecret, paths } = await openTestDb();
+    const keys = loadQrSigningKey(paths);
+    const meeting = await seedMeeting(db);
+    const { cookie: rsCookie } = await officialSessionCookie(db, paths, sessionSecret, meeting.id, [
+      "race_secretary",
+    ]);
+
+    const app = await buildApp({
+      db,
+      resolveAuth: createResolveAuth({ getDb: () => db, sessionSecret }),
+      sessionSecret,
+      qrPublicKey: keys.publicKey,
+      qrPrivateKey: keys.privateKey,
+      cookieSecure: false,
+      publicUrl: PUBLIC_URL,
+    });
+
+    try {
+      const auditBefore = listAuditEntries(db, { meetingId: meeting.id }).total;
+      const list = await app.inject({
+        method: "GET",
+        url: `/api/v1/meetings/${meeting.id}/officials`,
+        headers: { cookie: rsCookie },
+      });
+      expect(list.statusCode).toBe(200);
+      OfficialsListResponseSchema.parse(list.json());
+      const auditAfter = listAuditEntries(db, { meetingId: meeting.id }).total;
+      expect(auditAfter).toBe(auditBefore);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("rejects PATCH on the live-screen official over HTTP", async () => {
+    const { db, sessionSecret, paths } = await openTestDb();
+    const keys = loadQrSigningKey(paths);
+    const meeting = await seedMeeting(db);
+    const liveRow = db
+      .prepare(
+        `SELECT o.id AS id FROM Official o
+         JOIN OfficialAssignment a ON a.official_id = o.id AND a.role = 'live_screen'
+         WHERE o.meeting_id = ? AND o.person_name IS NULL`,
+      )
+      .get(meeting.id) as { id: string } | undefined;
+    expect(liveRow?.id).toBeDefined();
+
+    const { cookie: rsCookie } = await officialSessionCookie(db, paths, sessionSecret, meeting.id, [
+      "race_secretary",
+    ]);
+    const app = await buildApp({
+      db,
+      resolveAuth: createResolveAuth({ getDb: () => db, sessionSecret }),
+      sessionSecret,
+      qrPublicKey: keys.publicKey,
+      qrPrivateKey: keys.privateKey,
+      cookieSecure: false,
+      publicUrl: PUBLIC_URL,
+    });
+    try {
+      const res = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/meetings/${meeting.id}/officials/${liveRow!.id}`,
+        headers: { cookie: rsCookie, [IDEMPOTENCY_KEY_HEADER]: "live-screen-patch" },
+        payload: { roles: ["live_screen", "judge"] },
+      });
+      expect(res.statusCode).toBe(403);
+      expect(res.json().error?.code).toBe("live_screen_immutable");
     } finally {
       await app.close();
       db.close();
