@@ -998,6 +998,7 @@ Acceptance:
 8. Keep the CodeQL Action at 4.39.7 or later; turn on secret scanning with push protection.
 9. `CODEOWNERS` so changes under `.github/workflows` need @superbole's review.
 10. Check for unexpected workflow runs, gaps in run numbers, or odd pull requests such as "docs: dependency audit notes".
+11. Trivy Actions may run only at a commit SHA on the approved allowlist (`.github/trivy-action-allowlist.txt`); CI fails otherwise.
 
 ### 9.3 Pipelines
 
