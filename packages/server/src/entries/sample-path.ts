@@ -7,7 +7,10 @@ import { fileURLToPath } from "node:url";
  */
 export function resolveSampleEntriesCsvPath(): string {
   const fromEnv = process.env.TCS_SAMPLE_ENTRIES_CSV;
-  if (fromEnv && existsSync(fromEnv)) {
+  if (fromEnv) {
+    if (!existsSync(fromEnv)) {
+      throw new Error(`TCS_SAMPLE_ENTRIES_CSV is set but the file does not exist: ${fromEnv}`);
+    }
     return fromEnv;
   }
 

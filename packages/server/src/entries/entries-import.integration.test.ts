@@ -5,6 +5,8 @@ import { fileURLToPath } from "node:url";
 import type { Role } from "@tcs/shared";
 import {
   ApiErrorResponseSchema,
+  ENTRIES_IMPORT_BODY_LIMIT_BYTES,
+  ENTRIES_IMPORT_MAX_ROWS,
   EntriesImportCommitResponseSchema,
   EntriesImportDryRunResponseSchema,
   EntriesListResponseSchema,
@@ -467,6 +469,98 @@ describe("entries CSV import", () => {
         headers: { cookie },
       });
       expect(EntriesListResponseSchema.parse(listed.json()).entries).toHaveLength(13);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("returns ApiErrorResponse on body over Fastify limit (#160)", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = createMeeting(db, {
+        name: "Oversize body",
+        ...meetingDatesFromNow(),
+        venue: "Synthetic Velodrome",
+        trackLengthM: 250,
+        level: "national",
+      });
+      const cookie = await raceSecretaryCookie(db, paths, sessionSecret, meeting.id);
+      const res = await app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meeting.id}/entries/import?dry_run=true`,
+        headers: { cookie },
+        payload: { csv: "x".repeat(ENTRIES_IMPORT_BODY_LIMIT_BYTES) },
+      });
+      expect(res.statusCode).toBe(413);
+      expect(ApiErrorResponseSchema.parse(res.json()).error.code).toBe("payload_too_large");
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("rejects dry run when row count exceeds ENTRIES_IMPORT_MAX_ROWS (#160)", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = createMeeting(db, {
+        name: "Too many rows dry run",
+        ...meetingDatesFromNow(),
+        venue: "Synthetic Velodrome",
+        trackLengthM: 250,
+        level: "national",
+      });
+      const cookie = await raceSecretaryCookie(db, paths, sessionSecret, meeting.id);
+      const header =
+        "race_number,first_name,last_name,gender,category,province_or_club,csa_id,events\n";
+      const rows = Array.from(
+        { length: ENTRIES_IMPORT_MAX_ROWS + 1 },
+        (_, index) => `${index + 1},A,B,M,Elite Men,Club,,points`,
+      ).join("\n");
+      const res = await app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meeting.id}/entries/import?dry_run=true`,
+        headers: { cookie },
+        payload: { csv: `${header}${rows}` },
+      });
+      expect(res.statusCode).toBe(200);
+      const preview = EntriesImportDryRunResponseSchema.parse(res.json());
+      expect(preview.valid).toBe(false);
+      expect(preview.errors.some((error) => error.column === "row")).toBe(true);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("rejects commit when row count exceeds ENTRIES_IMPORT_MAX_ROWS (#160)", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = createMeeting(db, {
+        name: "Too many rows commit",
+        ...meetingDatesFromNow(),
+        venue: "Synthetic Velodrome",
+        trackLengthM: 250,
+        level: "national",
+      });
+      const cookie = await raceSecretaryCookie(db, paths, sessionSecret, meeting.id);
+      const header =
+        "race_number,first_name,last_name,gender,category,province_or_club,csa_id,events\n";
+      const rows = Array.from(
+        { length: ENTRIES_IMPORT_MAX_ROWS + 1 },
+        (_, index) => `${index + 1},A,B,M,Elite Men,Club,,points`,
+      ).join("\n");
+      const res = await app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meeting.id}/entries/import`,
+        headers: { cookie, [IDEMPOTENCY_KEY_HEADER]: "too-many-rows" },
+        payload: { csv: `${header}${rows}` },
+      });
+      expect(res.statusCode).toBe(400);
+      expect(ApiErrorResponseSchema.parse(res.json()).error.code).toBe("csv_invalid");
     } finally {
       await app.close();
       db.close();

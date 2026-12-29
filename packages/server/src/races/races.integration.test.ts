@@ -1044,7 +1044,7 @@ describe("PC shorten published race (#215)", () => {
 });
 
 describe("race PATCH idempotency (#171)", () => {
-  it("requires Idempotency-Key on race PATCH and status PATCH", async () => {
+  it("returns 400 idempotency_key_required on race PATCH when Idempotency-Key is missing", async () => {
     const { db, paths, sessionSecret } = await openTestDb();
     const app = await buildTestApp(db, paths, sessionSecret);
     try {
@@ -1066,9 +1066,29 @@ describe("race PATCH idempotency (#171)", () => {
         payload: { round: "Semi", version: race.version },
       });
       expect(patchMissing.statusCode).toBe(400);
-      expect(ApiErrorResponseSchema.parse(patchMissing.json()).error.message).toMatch(
-        /Idempotency-Key/,
+      expect(ApiErrorResponseSchema.parse(patchMissing.json()).error.code).toBe(
+        "idempotency_key_required",
       );
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("returns 400 idempotency_key_required on race status PATCH when Idempotency-Key is missing", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = sampleMeeting(db);
+      const cookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["race_secretary"],
+        "Synthetic Secretary",
+      );
+      const race = await createRaceHttp(app, meeting.id, cookie, "idem-race-2", { eventNo: 51 });
 
       const statusMissing = await app.inject({
         method: "PATCH",
@@ -1077,6 +1097,9 @@ describe("race PATCH idempotency (#171)", () => {
         payload: { status: "start_list", version: race.version },
       });
       expect(statusMissing.statusCode).toBe(400);
+      expect(ApiErrorResponseSchema.parse(statusMissing.json()).error.code).toBe(
+        "idempotency_key_required",
+      );
     } finally {
       await app.close();
       db.close();

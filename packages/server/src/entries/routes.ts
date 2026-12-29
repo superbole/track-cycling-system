@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import {
   CategoriesListResponseSchema,
   CreateEntryInputSchema,
-  ENTRIES_IMPORT_CSV_MAX_CHARS,
+  ENTRIES_IMPORT_BODY_LIMIT_BYTES,
   EntriesImportBodySchema,
   EntriesImportDryRunResponseSchema,
   EntriesImportQuerySchema,
@@ -172,7 +172,7 @@ export async function registerEntryRoutes(
   app.post(
     "/api/v1/meetings/:meetingId/entries/import",
     {
-      bodyLimit: ENTRIES_IMPORT_CSV_MAX_CHARS + 4096,
+      bodyLimit: ENTRIES_IMPORT_BODY_LIMIT_BYTES,
       preHandler: [
         attachAuth,
         guards.requirePermission("import_entries_or_records"),

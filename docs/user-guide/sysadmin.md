@@ -39,7 +39,7 @@ Source of truth: SPEC.md 2.3 and `.env.example`. Secrets never go in the image, 
 
 Copy `.env.example` to `.env` for compose. Never commit `.env`.
 
-The server refuses to start when the resolved sample CSV path is missing. The Docker smoke check verifies `docs/sample-entries.csv` is present in the production image.
+The server refuses to start when the resolved sample CSV path is missing. If `TCS_SAMPLE_ENTRIES_CSV` is set but the file does not exist, startup fails immediately (no fallback to the default path). The Docker smoke check verifies `docs/sample-entries.csv` is present in the production image.
 
 ### Session cookies (`TCS_COOKIE_SECURE`)
 

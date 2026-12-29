@@ -186,6 +186,17 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   });
 
   app.setErrorHandler((error, _request, reply) => {
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "code" in error &&
+      error.code === "FST_ERR_CTP_BODY_TOO_LARGE"
+    ) {
+      return reply
+        .status(413)
+        .send(apiErrorResponse("payload_too_large", "Request body is too large"));
+    }
+
     const statusCode =
       typeof error === "object" &&
       error !== null &&
@@ -202,7 +213,11 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       .status(statusCode)
       .send(
         apiErrorResponse(
-          statusCode === 404 ? "not_found" : "bad_request",
+          statusCode === 404
+            ? "not_found"
+            : statusCode === 413
+              ? "payload_too_large"
+              : "bad_request",
           error instanceof Error ? error.message : "Request failed",
         ),
       );

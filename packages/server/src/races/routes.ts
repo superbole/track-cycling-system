@@ -32,24 +32,13 @@ import {
   listRacesForMeeting,
   toRaceResponse,
 } from "./store.js";
+import { statusPermissionFor } from "./status-permission.js";
 
 export type RegisterRaceRoutesOptions = {
   getDb: () => SqliteDatabase;
   resolveAuth: ResolveAuth;
   demoMode?: boolean;
 };
-
-function statusPermissionFor(
-  target: string,
-): "move_race_scheduled_start_list" | "move_race_to_racing_or_provisional" | "cancel_race" {
-  if (target === "cancelled") {
-    return "cancel_race";
-  }
-  if (target === "racing" || target === "provisional") {
-    return "move_race_to_racing_or_provisional";
-  }
-  return "move_race_scheduled_start_list";
-}
 
 export async function registerRaceRoutes(
   app: FastifyInstance,
@@ -198,7 +187,12 @@ export async function registerRaceRoutes(
 
       const rawKey = readIdempotencyKey(request);
       if (rawKey === undefined) {
-        return sendApiError(reply, 400, "bad_request", "Idempotency-Key header is required");
+        return sendApiError(
+          reply,
+          400,
+          "idempotency_key_required",
+          "Idempotency-Key header is required",
+        );
       }
 
       const db = options.getDb();
@@ -354,7 +348,12 @@ export async function registerRaceRoutes(
 
       const rawKey = readIdempotencyKey(request);
       if (rawKey === undefined) {
-        return sendApiError(reply, 400, "bad_request", "Idempotency-Key header is required");
+        return sendApiError(
+          reply,
+          400,
+          "idempotency_key_required",
+          "Idempotency-Key header is required",
+        );
       }
 
       const db = options.getDb();

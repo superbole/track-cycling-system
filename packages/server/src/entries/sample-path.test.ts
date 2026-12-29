@@ -28,4 +28,10 @@ describe("resolveSampleEntriesCsvPath", () => {
     process.env.TCS_SAMPLE_ENTRIES_CSV = defaultSample;
     expect(resolveSampleEntriesCsvPath()).toBe(defaultSample);
   });
+
+  it("fails when TCS_SAMPLE_ENTRIES_CSV is set but the file is missing (SPEC 2.3)", () => {
+    process.env.TCS_SAMPLE_ENTRIES_CSV = "/tmp/nonexistent-sample-entries.csv";
+    expect(() => resolveSampleEntriesCsvPath()).toThrow(/does not exist/);
+    expect(() => assertSampleEntriesCsvAvailable()).toThrow(/does not exist/);
+  });
 });
