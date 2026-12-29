@@ -138,7 +138,17 @@ export function EntriesPage({ meetingId }: EntriesPageProps) {
   );
 
   useEffect(() => {
-    void loadEntries();
+    let cancelled = false;
+    const run = async () => {
+      await loadEntries();
+      if (cancelled) {
+        return;
+      }
+    };
+    void run();
+    return () => {
+      cancelled = true;
+    };
   }, [loadEntries]);
 
   const permissions = useMemo(() => {
