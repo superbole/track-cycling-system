@@ -721,6 +721,8 @@ Pending TD notes:
 | POST | `/api/v1/meetings/{id}/tokens/generate` | `manage_officials_and_qr` | Generate QR tokens |
 | POST | `/api/v1/tokens/{id}/revoke` | `invalidate_qr_token` | Revoke and optionally re-issue |
 
+**Officials writes:** `PATCH .../officials/{id}` on the anonymous live-screen official (name or roles) returns **409** with code `live_screen_immutable`. `GET .../officials/printable-qr-sheet` writes an `official.qr_sheet_view` audit row only when at least one active login link is returned on the sheet.
+
 Entry and rider GET responses include **CSA ID only for official roles** (not Live Screen). Live SSE and live-screen payloads **never** include CSA ID (sections 6.3 and 6.5 D).
 
 **Races and start lists**

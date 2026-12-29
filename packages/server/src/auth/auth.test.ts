@@ -120,6 +120,40 @@ describe("meeting and official helpers", () => {
       db.close();
     }
   });
+
+  it("does not audit meeting or live-screen creation when audit is disabled", async () => {
+    const { db } = await openTestDb();
+    try {
+      const start = new Date();
+      start.setUTCDate(start.getUTCDate() + 60);
+      const end = new Date(start);
+      end.setUTCDate(end.getUTCDate() + 1);
+      createMeeting(
+        db,
+        {
+          name: "No Audit Meeting",
+          startDate: start.toISOString().slice(0, 10),
+          endDate: end.toISOString().slice(0, 10),
+          venue: "Synthetic Velodrome",
+          trackLengthM: 250,
+          level: "national",
+        },
+        { audit: false },
+      );
+      expect(listAuditEntries(db, { action: "meeting.create" }).total).toBe(0);
+      expect(listAuditEntries(db, { action: "official.create" }).total).toBe(0);
+      const live = db
+        .prepare(
+          `SELECT 1 AS ok FROM Official o
+           JOIN OfficialAssignment a ON a.official_id = o.id AND a.role = 'live_screen'
+           WHERE o.person_name IS NULL`,
+        )
+        .get() as { ok: number } | undefined;
+      expect(live?.ok).toBe(1);
+    } finally {
+      db.close();
+    }
+  });
 });
 
 describe("QR URL fragment encoding", () => {

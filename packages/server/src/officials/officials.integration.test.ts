@@ -386,6 +386,54 @@ describe("officials and QR routes (SPEC.md 5.6)", () => {
     }
   });
 
+  it("writes official.qr_sheet_view when the printable sheet exposes active login links", async () => {
+    const { db, sessionSecret, paths } = await openTestDb();
+    const keys = loadQrSigningKey(paths);
+    const meeting = await seedMeeting(db);
+    const judge = createOfficialWithRoles(db, {
+      meetingId: meeting.id,
+      personName: "Audited Sheet Judge",
+      roles: ["judge"],
+    });
+    await issueQrToken(db, keys.privateKey, {
+      officialId: judge.id,
+      publicUrl: PUBLIC_URL,
+      actor: { role: "system_admin" },
+    });
+    const { cookie: rsCookie } = await officialSessionCookie(db, paths, sessionSecret, meeting.id, [
+      "race_secretary",
+    ]);
+    const app = await buildApp({
+      db,
+      resolveAuth: createResolveAuth({ getDb: () => db, sessionSecret }),
+      sessionSecret,
+      qrPublicKey: keys.publicKey,
+      qrPrivateKey: keys.privateKey,
+      cookieSecure: false,
+      publicUrl: PUBLIC_URL,
+    });
+    try {
+      const before = listAuditEntries(db, {
+        meetingId: meeting.id,
+        action: "official.qr_sheet_view",
+      }).total;
+      const sheet = await app.inject({
+        method: "GET",
+        url: `/api/v1/meetings/${meeting.id}/officials/printable-qr-sheet`,
+        headers: { cookie: rsCookie },
+      });
+      expect(sheet.statusCode).toBe(200);
+      const after = listAuditEntries(db, {
+        meetingId: meeting.id,
+        action: "official.qr_sheet_view",
+      }).total;
+      expect(after).toBe(before + 1);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
   it("omits expired tokens from the printable sheet", async () => {
     const { db, sessionSecret, paths } = await openTestDb();
     const keys = loadQrSigningKey(paths);
@@ -417,6 +465,10 @@ describe("officials and QR routes (SPEC.md 5.6)", () => {
       publicUrl: PUBLIC_URL,
     });
     try {
+      const auditBefore = listAuditEntries(db, {
+        meetingId: meeting.id,
+        action: "official.qr_sheet_view",
+      }).total;
       const sheet = await app.inject({
         method: "GET",
         url: `/api/v1/meetings/${meeting.id}/officials/printable-qr-sheet`,
@@ -426,6 +478,16 @@ describe("officials and QR routes (SPEC.md 5.6)", () => {
       const parsed = PrintableQrSheetResponseSchema.parse(sheet.json());
       const judgeRow = parsed.items.find((item) => item.officialId === judge.id);
       expect(judgeRow?.token).toBeNull();
+      const tokensOnSheet = parsed.items.filter((item) => item.token !== null).length;
+      const auditAfter = listAuditEntries(db, {
+        meetingId: meeting.id,
+        action: "official.qr_sheet_view",
+      }).total;
+      if (tokensOnSheet === 0) {
+        expect(auditAfter).toBe(auditBefore);
+      } else {
+        expect(auditAfter).toBe(auditBefore + 1);
+      }
     } finally {
       await app.close();
       db.close();
@@ -570,7 +632,7 @@ describe("officials and QR routes (SPEC.md 5.6)", () => {
         headers: { cookie: rsCookie, [IDEMPOTENCY_KEY_HEADER]: "live-screen-patch" },
         payload: { roles: ["live_screen", "judge"] },
       });
-      expect(res.statusCode).toBe(403);
+      expect(res.statusCode).toBe(409);
       expect(res.json().error?.code).toBe("live_screen_immutable");
     } finally {
       await app.close();

@@ -135,7 +135,7 @@ function mapOfficialWriteError(
       };
     case "Live screen official cannot be modified":
       return {
-        status: 403,
+        status: 409,
         code: "live_screen_immutable",
         message: "The combined live-screen official cannot be edited",
       };

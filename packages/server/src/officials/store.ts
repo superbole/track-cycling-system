@@ -80,7 +80,10 @@ export function listMeetingOfficials(
   options: { ensureLiveScreen?: boolean; actor?: AuditActor } = {},
 ): OfficialListItem[] {
   if (options.ensureLiveScreen) {
-    ensureLiveScreenOfficial(db, meetingId, options.actor ?? { role: "system_admin" });
+    ensureLiveScreenOfficial(db, meetingId, {
+      actor: options.actor ?? { role: "system_admin" },
+      audit: true,
+    });
   }
 
   const rows = db

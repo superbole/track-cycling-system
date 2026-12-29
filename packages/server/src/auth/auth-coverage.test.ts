@@ -359,8 +359,8 @@ describe("auth coverage edges", () => {
         level: "national",
       });
 
-      const live = ensureLiveScreenOfficial(db, meeting.id, actor);
-      const liveAgain = ensureLiveScreenOfficial(db, meeting.id, actor);
+      const live = ensureLiveScreenOfficial(db, meeting.id, { actor });
+      const liveAgain = ensureLiveScreenOfficial(db, meeting.id, { actor });
       expect(liveAgain.id).toBe(live.id);
       expect(isLiveScreenOfficial(db, live.id)).toBe(true);
 

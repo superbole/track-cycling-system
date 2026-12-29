@@ -301,10 +301,13 @@ export function createMeeting(
         },
       });
     }
+
+    ensureLiveScreenOfficial(db, id, {
+      actor: options.actor ?? { role: "system_admin" },
+      audit: options.audit !== false,
+    });
   });
   run();
-
-  ensureLiveScreenOfficial(db, id, options.actor ?? { role: "system_admin" });
 
   return {
     id,
@@ -503,12 +506,19 @@ export function setOfficialRolesIfChanged(
   return setOfficialRoles(db, officialId, uniqueRoles, options);
 }
 
+export type EnsureLiveScreenOfficialOptions = {
+  actor?: AuditActor;
+  audit?: boolean;
+};
+
 /** Ensure one anonymous live-screen official exists for the meeting (SPEC.md 5.1). */
 export function ensureLiveScreenOfficial(
   db: SqliteDatabase,
   meetingId: string,
-  actor: AuditActor = { role: "system_admin" },
+  options: EnsureLiveScreenOfficialOptions = {},
 ): OfficialRow {
+  const actor = options.actor ?? { role: "system_admin" };
+  const audit = options.audit !== false;
   const existing = db
     .prepare(
       `SELECT o.id, o.meeting_id, o.person_name
@@ -537,7 +547,7 @@ export function ensureLiveScreenOfficial(
       personName: null,
       roles: ["live_screen"],
     },
-    { actor, audit: true },
+    { actor, audit },
   );
 }
 
@@ -556,17 +566,17 @@ export type PatchOfficialResult = {
   changed: boolean;
 };
 
-/**
- * Update name and/or roles. No audit when unchanged (no-op).
- */
 export function backfillLiveScreenOfficials(db: SqliteDatabase): void {
   const meetings = db.prepare(`SELECT id FROM Meeting`).all() as Array<{ id: string }>;
   const actor: AuditActor = { role: "system_admin" };
   for (const meeting of meetings) {
-    ensureLiveScreenOfficial(db, meeting.id, actor);
+    ensureLiveScreenOfficial(db, meeting.id, { actor, audit: true });
   }
 }
 
+/**
+ * Update name and/or roles. No audit when unchanged (no-op).
+ */
 export function patchOfficial(
   db: SqliteDatabase,
   officialId: string,
