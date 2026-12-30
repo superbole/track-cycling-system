@@ -4,7 +4,7 @@ import {
   RECORDS_SHEET_MEN,
   RECORDS_SHEET_WOMEN,
 } from "@tcs/shared";
-import writeXlsxFile from "write-excel-file/node";
+import writeExcelFile from "write-excel-file/node";
 
 function toSheetRows(rows: string[][]) {
   return rows.map((row) => row.map((value) => ({ value })));
@@ -23,9 +23,9 @@ export async function buildSyntheticRecordsXlsxBuffer(): Promise<Buffer> {
     ["Category", "Time", "Competitor", "Province", "Location", "Date"],
     ["Open Masters", "1:45.00", "Master W. Sample", "WC", "Venue", "2021-01-01"],
   ];
-  const buffer = await writeXlsxFile([toSheetRows(menRows), toSheetRows(womenRows)], {
-    sheets: [RECORDS_SHEET_MEN, RECORDS_SHEET_WOMEN],
-    buffer: true,
-  });
-  return Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer as Uint8Array);
+  const buffer = await writeExcelFile([
+    { data: toSheetRows(menRows), sheet: RECORDS_SHEET_MEN },
+    { data: toSheetRows(womenRows), sheet: RECORDS_SHEET_WOMEN },
+  ]).toBuffer();
+  return Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer);
 }
