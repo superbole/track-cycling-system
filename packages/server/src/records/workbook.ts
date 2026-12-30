@@ -6,7 +6,7 @@ import {
   type RecordsParseResult,
   type SheetRows,
 } from "@tcs/shared";
-import readXlsxFile from "read-excel-file/node";
+import { readSheet } from "read-excel-file/node";
 import { RecordWriteError } from "./errors.js";
 import { assertRecordsSheetRowBudget, assertRecordsXlsxBudget } from "./xlsx-budget.js";
 
@@ -85,7 +85,7 @@ export async function parseRecordsFile(args: {
   for (const target of V1_RECORDS_IMPORT_TARGETS) {
     let matrix: unknown[][];
     try {
-      matrix = (await readXlsxFile(args.buffer, { sheet: target.sheetName })) as unknown[][];
+      matrix = (await readSheet(args.buffer, target.sheetName)) as unknown[][];
     } catch (error) {
       if (error instanceof RecordWriteError) {
         throw error;
