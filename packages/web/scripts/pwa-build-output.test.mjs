@@ -41,10 +41,7 @@ describe("PWA production build output", () => {
         !String(i.src).includes("maskable"),
     );
     const maskable = icons.find(
-      (i) =>
-        i.type === "image/png" &&
-        i.sizes === "512x512" &&
-        i.purpose === "maskable",
+      (i) => i.type === "image/png" && i.sizes === "512x512" && i.purpose === "maskable",
     );
 
     expect(png192).toBeDefined();

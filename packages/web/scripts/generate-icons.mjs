@@ -27,7 +27,9 @@ async function pngOnBackground(size, contentScale) {
   })
     .composite([{ input: artwork, left: offset, top: offset }])
     .png()
-    .toFile(path.join(iconsDir, contentScale < 1 ? `icon-maskable-${size}.png` : `icon-${size}.png`));
+    .toFile(
+      path.join(iconsDir, contentScale < 1 ? `icon-maskable-${size}.png` : `icon-${size}.png`),
+    );
 }
 
 await pngOnBackground(192, 1);
