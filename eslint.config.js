@@ -44,4 +44,12 @@ export default tseslint.config(
       },
     },
   },
+  {
+    files: ["packages/web/scripts/**/*.{js,mjs}"],
+    languageOptions: {
+      globals: {
+        ...globals.node,
+      },
+    },
+  },
 );
