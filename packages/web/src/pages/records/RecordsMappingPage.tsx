@@ -181,6 +181,7 @@ export function RecordsMappingPage({ meetingId }: RecordsMappingPageProps) {
                         <select
                           className="form-field__input"
                           value={current ?? ""}
+                          aria-label={`Record category for ${row.categoryName}`}
                           aria-describedby={
                             unavailable ? `unavailable-${row.categoryId}` : undefined
                           }
@@ -209,8 +210,7 @@ export function RecordsMappingPage({ meetingId }: RecordsMappingPageProps) {
                             className="status__body status__body--error"
                           >
                             “{current}” was not imported for this gender. Pick another band or
-                            Excluded; leaving it keeps the current value with no record checks
-                            matched.
+                            Excluded. If you leave it, no records are checked for this category.
                           </p>
                         ) : null}
                       </td>
