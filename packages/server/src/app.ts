@@ -21,6 +21,7 @@ import {
 import type { SqliteDatabase } from "./db/open.js";
 import type { DataPaths } from "./db/paths.js";
 import { registerEntryRoutes } from "./entries/index.js";
+import { LiveHub, registerLiveRoutes } from "./live/index.js";
 import { registerRecordRoutes } from "./records/index.js";
 import { registerMeetingRoutes } from "./meetings/index.js";
 import { registerRaceRoutes } from "./races/index.js";
@@ -66,6 +67,10 @@ export type BuildAppOptions = {
   dataPaths?: DataPaths;
   /** Called after a wipe reply is sent (the server restarts to load new keys). */
   onWiped?: () => void;
+  /** Live-update hub; a fresh one (new event-id prefix) is made per app start when omitted. */
+  liveHub?: LiveHub;
+  /** Test hook: SSE heartbeat period in ms (default 15 000). */
+  liveHeartbeatIntervalMs?: number;
   /** Backup health for GET /api/v1/admin/backup/status. */
   getBackupStatus?: () => BackupStatusResponse;
 };
@@ -111,6 +116,17 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const qrPublicKey = options.qrPublicKey;
     const qrPrivateKey = options.qrPrivateKey;
     const demoMode = options.demoMode === true;
+
+    // First, so its onResponse hook sees every write route registered below.
+    await registerLiveRoutes(app, {
+      getDb: () => db,
+      resolveAuth,
+      hub: options.liveHub ?? new LiveHub(),
+      demoMode,
+      ...(options.liveHeartbeatIntervalMs !== undefined
+        ? { heartbeatIntervalMs: options.liveHeartbeatIntervalMs }
+        : {}),
+    });
 
     logMissingAuthConfiguration({ db, sessionSecret, qrPublicKey });
 

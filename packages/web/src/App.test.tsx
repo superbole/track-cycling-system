@@ -52,11 +52,20 @@ describe("App", () => {
       tokenRoles: ["judge"],
     };
 
-    function stubFetch(meResponses: Array<() => Promise<unknown>>) {
+    function stubFetch(
+      meResponses: Array<() => Promise<unknown>>,
+      healthResponses: Array<() => Promise<unknown>> = [],
+    ) {
       let call = 0;
+      let healthCall = 0;
       vi.stubGlobal(
         "fetch",
         vi.fn(async (url: string) => {
+          if (url.includes("/health") && healthResponses.length > 0) {
+            const nextHealth = healthResponses[Math.min(healthCall, healthResponses.length - 1)];
+            healthCall += 1;
+            return nextHealth!();
+          }
           if (url.includes("/auth/me")) {
             const next = meResponses[Math.min(call, meResponses.length - 1)];
             call += 1;
@@ -117,7 +126,7 @@ describe("App", () => {
           status: 500,
           json: async () => ({ error: { code: "internal", message: "Server error" } }),
         });
-        stubFetch([meOk, me500]);
+        stubFetch([meOk, me500, meOk]);
         render(<App />);
         await waitFor(() => {
           expect(screen.getByText(/Test Official/)).toBeInTheDocument();
@@ -127,6 +136,67 @@ describe("App", () => {
           expect(screen.getByTestId("session-unconfirmed")).toBeInTheDocument();
         });
         expect(screen.getByText(/Test Official/)).toBeInTheDocument();
+
+        await tick();
+        await waitFor(() => {
+          expect(screen.queryByTestId("session-unconfirmed")).not.toBeInTheDocument();
+        });
+        expect(screen.getByText(/Test Official/)).toBeInTheDocument();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("keeps the session and shows a banner when /health fails on a recheck", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        const healthOk = async () => ({ ok: true, json: async () => health });
+        const healthFail = async () => {
+          throw new Error("Failed to fetch");
+        };
+        stubFetch([meOk], [healthOk, healthFail, healthOk]);
+        render(<App />);
+        await waitFor(() => {
+          expect(screen.getByText(/Test Official/)).toBeInTheDocument();
+        });
+        expect(screen.queryByTestId("session-unconfirmed")).not.toBeInTheDocument();
+
+        await tick();
+        await waitFor(() => {
+          expect(screen.getByTestId("session-unconfirmed")).toBeInTheDocument();
+        });
+        expect(screen.getByText(/Test Official/)).toBeInTheDocument();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("lets the newest recheck win when a slow one overlaps the next tick", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        let releaseSlow: () => void = () => {};
+        const meSlowOk = () =>
+          new Promise<unknown>((resolve) => {
+            releaseSlow = () => resolve({ ok: true, status: 200, json: async () => official });
+          });
+        // Call 1: ok. Call 2 (slow, would confirm the session). Call 3 (newer): 401.
+        stubFetch([meOk, meSlowOk, me401]);
+        render(<App />);
+        await waitFor(() => {
+          expect(screen.getByText(/Test Official/)).toBeInTheDocument();
+        });
+
+        await tick(); // slow recheck starts and stays in flight
+        await tick(); // newer recheck starts and gets a 401
+        await waitFor(() => {
+          expect(screen.queryByText(/Test Official/)).not.toBeInTheDocument();
+        });
+
+        await act(async () => {
+          releaseSlow(); // stale response lands last
+        });
+        expect(screen.queryByText(/Test Official/)).not.toBeInTheDocument();
+        expect(screen.queryByTestId("session-unconfirmed")).not.toBeInTheDocument();
       } finally {
         vi.useRealTimers();
       }

@@ -9,6 +9,7 @@ export type TableScrollProps = {
 export function TableScroll({ children, className }: TableScrollProps) {
   const ref = useRef<HTMLDivElement>(null);
   const [showCue, setShowCue] = useState(false);
+  const [overflows, setOverflows] = useState(false);
 
   useEffect(() => {
     const el = ref.current;
@@ -18,6 +19,7 @@ export function TableScroll({ children, className }: TableScrollProps) {
     const update = () => {
       const overflow = el.scrollWidth - el.clientWidth > 4;
       const atEnd = el.scrollLeft + el.clientWidth >= el.scrollWidth - 4;
+      setOverflows(overflow);
       setShowCue(overflow && !atEnd);
     };
     update();
@@ -37,6 +39,8 @@ export function TableScroll({ children, className }: TableScrollProps) {
         .filter(Boolean)
         .join(" ")}
       data-testid="table-scroll"
+      // Keyboard users can only scroll an overflowing region if it can take focus.
+      tabIndex={overflows ? 0 : undefined}
     >
       {children}
     </div>

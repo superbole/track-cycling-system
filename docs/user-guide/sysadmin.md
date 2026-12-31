@@ -159,6 +159,10 @@ There is no single restore command for this yet, so do it by hand:
 
 **Warning:** "Open on this device" signs this browser in as that official. Use a private window if you want to stay signed in as System Admin. The same two buttons appear on each card of the Officials printable QR sheet, with this warning shown once above the cards (neither the buttons nor the warning print).
 
+### When something fails
+
+Errors on forms (admin sign-in, the officials editor, QR actions and the printable sheet button, entries and records import, record lock and mapping) appear **inline next to the button or form that caused them**, not at the top of the page. A failed QR action shows under that official's card.
+
 ### Local HTTPS (multi-device at a venue)
 
 Phone cameras need a secure context to scan QR codes in-app (SPEC.md 2.5).
