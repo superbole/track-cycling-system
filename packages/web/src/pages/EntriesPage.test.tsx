@@ -322,6 +322,32 @@ describe("EntriesPage", () => {
     expect(localStorage.length).toBe(0);
   });
 
+  it("keeps the draft after a 409 without asking the stale-draft question again", async () => {
+    vi.mocked(api.fetchAuthMe).mockResolvedValue(officialMe);
+    mockEntriesPageLoads();
+    const serverCopy = { ...sampleEntry, version: 2, provinceOrClub: "Server Club" };
+    vi.mocked(api.updateEntry).mockRejectedValueOnce({
+      status: 409,
+      code: "version_conflict",
+      message: "Changed elsewhere",
+      current: serverCopy,
+    });
+
+    render(<EntriesPage meetingId={meetingId} />);
+    await waitFor(() => expect(screen.getByTestId("entries-table")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByLabelText(/Province or club/i), { target: { value: "Mine" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(screen.getByTestId("entry-conflict")).toBeInTheDocument());
+
+    fireEvent.click(screen.getByTestId("entry-conflict-keep-draft"));
+    await waitFor(() => {
+      expect(screen.getByLabelText(/Province or club/i)).toHaveValue("Mine");
+    });
+    expect(screen.queryByTestId("entry-draft-stale")).not.toBeInTheDocument();
+    expect(screen.getByTestId("entry-draft-marker")).toBeInTheDocument();
+  });
+
   it("shows 'Not confirmed' when a save gets no answer and retries with the same key", async () => {
     vi.mocked(api.fetchAuthMe).mockResolvedValue(officialMe);
     mockEntriesPageLoads();

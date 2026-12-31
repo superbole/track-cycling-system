@@ -6,7 +6,7 @@ import {
   type RaceResponse,
 } from "@tcs/shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { deleteDraft, draftKey, isNoAnswerError, loadDraft } from "../lib/drafts";
+import { deleteDraft, draftKey, isNoAnswerError, loadDraft, saveDraft } from "../lib/drafts";
 import {
   createEntry,
   fetchAuthMe,
@@ -313,7 +313,14 @@ export function EntriesPage({ meetingId }: EntriesPageProps) {
     setConflict(null);
     setFormError(null);
     if (editor.kind === "edit" && editor.entry.id === conflict.serverCopy.id) {
+      // Re-base the stored draft on the server copy and remount the form from it, so the
+      // official is not asked the same keep/use-server question a second time.
+      const stored = loadDraft<Record<string, unknown>>(currentDraftKey(editor));
+      if (stored) {
+        saveDraft(currentDraftKey(editor), stored.values, conflict.serverCopy.version);
+      }
       setEditor({ kind: "edit", entry: conflict.serverCopy });
+      setFormResetCount((n) => n + 1);
     }
     if (page.kind === "ok") {
       setPage({
