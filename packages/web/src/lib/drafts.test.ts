@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   clearAllDrafts,
   deleteDraft,
@@ -6,6 +6,7 @@ import {
   isNoAnswerError,
   loadDraft,
   saveDraft,
+  withSaveTimeout,
 } from "./drafts";
 
 describe("drafts", () => {
@@ -39,5 +40,23 @@ describe("drafts", () => {
     expect(isNoAnswerError(new TypeError("Failed to fetch"))).toBe(true);
     expect(isNoAnswerError({ status: 504 })).toBe(true);
     expect(isNoAnswerError({ status: 409 })).toBe(false);
+  });
+});
+
+describe("withSaveTimeout", () => {
+  it("rejects a hung save with a no-answer error after the timeout", async () => {
+    vi.useFakeTimers();
+    try {
+      const result = withSaveTimeout(new Promise<never>(() => {}), 1000);
+      const assertion = expect(result).rejects.toSatisfy(isNoAnswerError);
+      await vi.advanceTimersByTimeAsync(1001);
+      await assertion;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("passes through a result that arrives in time", async () => {
+    await expect(withSaveTimeout(Promise.resolve(5), 1000)).resolves.toBe(5);
   });
 });
