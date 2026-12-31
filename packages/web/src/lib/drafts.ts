@@ -1,0 +1,94 @@
+/**
+ * Phone drafts (SPEC.md 6.4). A draft is a half-entered form kept in localStorage,
+ * marked "Not saved" in the UI. Drafts are the only race data kept on the phone:
+ * they are deleted on save, discard or logout, and are never sent automatically.
+ */
+const PREFIX = "tcs:draft:";
+
+export type StoredDraft<T> = {
+  values: T;
+  /** Resource version the draft was started from (0 = not saved yet). */
+  baseVersion: number;
+  savedAt: string;
+};
+
+function storage(): Storage | null {
+  try {
+    return typeof localStorage === "undefined" ? null : localStorage;
+  } catch {
+    return null;
+  }
+}
+
+export function draftKey(...parts: string[]): string {
+  return PREFIX + parts.join(":");
+}
+
+export function saveDraft<T>(key: string, values: T, baseVersion: number): void {
+  const draft: StoredDraft<T> = { values, baseVersion, savedAt: new Date().toISOString() };
+  try {
+    storage()?.setItem(key, JSON.stringify(draft));
+  } catch {
+    // Storage full or blocked: the in-memory form still works.
+  }
+}
+
+export function loadDraft<T>(key: string): StoredDraft<T> | null {
+  try {
+    const raw = storage()?.getItem(key);
+    if (!raw) {
+      return null;
+    }
+    const parsed = JSON.parse(raw) as StoredDraft<T>;
+    if (typeof parsed !== "object" || parsed === null || !("values" in parsed)) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function deleteDraft(key: string): void {
+  try {
+    storage()?.removeItem(key);
+  } catch {
+    // ignore
+  }
+}
+
+/** Delete every draft (logout). */
+export function clearAllDrafts(): void {
+  const store = storage();
+  if (!store) {
+    return;
+  }
+  try {
+    const keys: string[] = [];
+    for (let i = 0; i < store.length; i += 1) {
+      const key = store.key(i);
+      if (key?.startsWith(PREFIX)) {
+        keys.push(key);
+      }
+    }
+    for (const key of keys) {
+      store.removeItem(key);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+/** True when a failed write got no answer from the server (network drop or timeout). */
+export function isNoAnswerError(error: unknown): boolean {
+  if (error instanceof TypeError) {
+    return true;
+  }
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "status" in error &&
+    typeof (error as { status: unknown }).status === "number" &&
+    [0, 408, 502, 503, 504].includes((error as { status: number }).status)
+  );
+}

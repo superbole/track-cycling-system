@@ -113,6 +113,7 @@ function points(order: string[] = []) {
 const emptyResults = RaceResultsResponseSchema.parse({
   raceId,
   resultsVersion: 1,
+  recordCheck: { status: "not_applicable", message: null, pendingSignOff: false },
   overall: [],
   categories: [],
 });
