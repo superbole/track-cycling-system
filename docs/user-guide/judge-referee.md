@@ -40,7 +40,9 @@ Not allowed:
 - [ ] Sign off provisional → official; confirm record flags on 1500m when shown.
 - [ ] Assist with sprint / finish / final-lap entry when covering for a judge (proposed).
 
-_TODO: fill when Judge Referee actions and sign-off screens land._
+### Signing off
+
+You can sign off a provisional race, and confirm record flags with it. If you were looking at older results the sign-off is refused and you see the new ones. If riders are missing from the final-lap order or have no place, you are shown the list and must confirm it before signing off; the confirmation is audited. Once official, the race is locked for everyone: only the PC can reopen it. You cannot reopen. The sign-off screen itself is a later release.
 
 ## Screenshots
 

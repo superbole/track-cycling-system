@@ -14,6 +14,7 @@ import {
   type ResolveAuth,
 } from "./auth/index.js";
 import type { SqliteDatabase } from "./db/open.js";
+import type { DataPaths } from "./db/index.js";
 import { registerEntryRoutes } from "./entries/index.js";
 import { registerRecordRoutes } from "./records/index.js";
 import { registerMeetingRoutes } from "./meetings/index.js";
@@ -21,6 +22,7 @@ import { registerRaceRoutes } from "./races/index.js";
 import { registerOfficialRoutes } from "./officials/index.js";
 import { registerStartListRoutes } from "./start-list/index.js";
 import { registerResultsRoutes } from "./results/index.js";
+import { registerSignOffRoutes } from "./sign-off/index.js";
 import { registerPointsRaceRoutes } from "./points-race/index.js";
 import { logMissingAuthConfiguration } from "./app-auth-warnings.js";
 import { registerSecurityHeaders } from "./security-headers.js";
@@ -56,6 +58,8 @@ export type BuildAppOptions = {
   demoMode?: boolean;
   /** TCS_PUBLIC_URL for QR login links. */
   publicUrl?: string | undefined;
+  /** Data paths for the backup taken after each sign-off (SPEC.md 2.4). Unset skips it. */
+  dataPaths?: DataPaths | undefined;
 };
 
 const NOT_FOUND_BODY = apiErrorResponse("not_found", "Not found");
@@ -162,6 +166,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     await registerResultsRoutes(app, routeOpts);
 
     await registerPointsRaceRoutes(app, routeOpts);
+
+    await registerSignOffRoutes(app, { ...routeOpts, dataPaths: options.dataPaths });
 
     await registerRecordRoutes(app, routeOpts);
   }
