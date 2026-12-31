@@ -92,6 +92,25 @@ afterEach(() => {
 });
 
 describe("EntriesPage", () => {
+  it("recommends programme first and links to Programme when no races exist", async () => {
+    vi.mocked(api.fetchAuthMe).mockResolvedValue({
+      ...officialMe,
+      roles: ["race_secretary"],
+      tokenRoles: ["race_secretary"],
+    });
+    mockEntriesPageLoads();
+
+    render(<EntriesPage meetingId={meetingId} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("entries-order-hint")).toBeInTheDocument();
+    });
+    expect(screen.getByTestId("entries-programme-link")).toHaveAttribute(
+      "href",
+      `/meetings/${meetingId}/programme`,
+    );
+  });
+
   it("shows Judge Referee in the page eyebrow for a judge_referee session", async () => {
     vi.mocked(api.fetchAuthMe).mockResolvedValue({
       ...officialMe,
