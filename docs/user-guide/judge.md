@@ -24,10 +24,24 @@ Allowed (see SPEC.md 5.6):
 Not allowed:
 
 - Sign off or reopen official results
-- Set DNF / DSQ / WBC / REL (Judge Referee / PC)
+- Set DNF / DSQ / WBC / REL (Judge Referee / PC); the status legend below explains each code
 - Record lap gains / losses (Judge Referee / PC; pending TD confirmation)
 - Edit start lists, entries, officials, or programme after publication
 - Audit log, wipe, or demo mode (System Admin)
+
+### Status legend
+
+| Code | Meaning | Result |
+|---|---|---|
+| DNS | Did not start | Listed with the code, no place |
+| DNF | Did not finish | Listed after placed riders, no place |
+| DSQ | Disqualified | Listed after placed riders, no place; riders below move up; sprints already scored stand |
+| WBC | Withdrawn by commissaires | Takes the last place still available on the track and counts as an official finish; the rider withdrawn first is placed lowest |
+| REL | Relegated | Moves down to the given place, in the final result only |
+| WD | Withdrawn | Listed with the code, no place |
+| DNQ | Did not qualify | Listed with the code, no place |
+
+The same legend is shown under the start list on officials' screens. Use the **Rider status** panel to set or clear a code, add an optional note, and (for REL) the place the rider moves to. DNF, DSQ, WBC and REL need the race to be under way (PC can set them at any time). Every change is audited.
 
 ## V1 workflows
 
@@ -60,7 +74,13 @@ _TODO: fill in the screen steps when the Scratch / 1500 entry screens land._
 
 ## Connection
 
-If the phone shows **Offline**, do not enter results. Wait for reconnect; the screen reloads server state. Writes are never queued silently (SPEC.md 6.4).
+A small pill at the bottom right of every meeting screen shows the connection:
+
+- **Connected** (green): live updates are flowing.
+- **Reconnecting…** (amber): the phone lost the connection or heard nothing for about 40 seconds. It retries by itself with growing pauses and picks up what it missed. It also re-checks when you unlock the phone.
+- **Offline — results are not saved** (red): several retries failed, or the phone has no network.
+
+While **Offline**, saving is disabled and the form shows **Offline — not saved**. Nothing is queued silently, so never assume an offline result was recorded. Wait for **Connected**, then save again. On reconnect the screen reloads the latest state but never overwrites what you have typed and not yet saved (SPEC.md 6.4). Result entry screens will follow the same rule as they land.
 
 ## Screenshots
 

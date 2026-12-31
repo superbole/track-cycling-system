@@ -125,6 +125,47 @@ describe("OfficialsPage confirmations", () => {
     fireEvent.click(screen.getByTestId("officials-confirm-cancel"));
     expect(api.revokeOfficialToken).not.toHaveBeenCalled();
   });
+
+  it("shows a failed QR action under its own card, not at the top of the page", async () => {
+    vi.mocked(api.generateOfficialToken).mockRejectedValue({ message: "Token service down" });
+    vi.mocked(api.fetchOfficials).mockResolvedValue({
+      officials: [{ ...judge, token: null }],
+    });
+    render(<OfficialsPage meetingId={meetingId} />);
+    await screen.findByTestId("officials-list");
+
+    fireEvent.click(screen.getByTestId(`official-reissue-${judge.id}`));
+
+    const error = await screen.findByTestId(`official-error-${judge.id}`);
+    expect(error).toHaveTextContent("Token service down");
+    expect(screen.getByTestId("officials-list")).toContainElement(error);
+  });
+
+  it("shows a failed printable sheet load next to its button", async () => {
+    vi.mocked(api.fetchPrintableQrSheet).mockRejectedValue({ message: "Sheet unavailable" });
+    render(<OfficialsPage meetingId={meetingId} />);
+    await screen.findByTestId("officials-list");
+
+    fireEvent.click(screen.getByTestId("open-print-sheet"));
+
+    expect(await screen.findByTestId("officials-print-error")).toHaveTextContent(
+      "Sheet unavailable",
+    );
+  });
+
+  it("shows a failed revoke inside the confirm panel", async () => {
+    vi.mocked(api.revokeOfficialToken).mockRejectedValue({ message: "Revoke failed upstream" });
+    render(<OfficialsPage meetingId={meetingId} />);
+    await screen.findByTestId("officials-list");
+
+    fireEvent.click(screen.getByTestId(`official-revoke-${judge.id}`));
+    fireEvent.click(screen.getByTestId("officials-confirm-accept"));
+
+    const error = await screen.findByTestId("officials-confirm-error");
+    expect(error).toHaveTextContent("Revoke failed upstream");
+    expect(screen.getByTestId("officials-confirm")).toContainElement(error);
+  });
+
   it("shows copy link and open on this device on each printable sheet card", async () => {
     vi.mocked(api.fetchPrintableQrSheet).mockResolvedValue({
       meetingId,
