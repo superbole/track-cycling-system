@@ -44,7 +44,11 @@ Not allowed:
 - [ ] When reviewing a re-import dry run, **`lockedUnchanged`** means a locked row kept its time while holder, location, or date on the file differ; **`lockedConflicts`** mean a locked time would change and block commit.
 - [x] Re-issue or revoke QR tokens for no-shows at `/meetings/{meetingId}/officials` (PC backstop on `invalidate_qr_token` when Race Secretary or Race Director are unavailable).
 
-_TODO: fill when PC review / sign-off / reopen screens land._
+### Review a race result
+
+Open **Programme**, then **Results** next to the race (`/meetings/{meetingId}/races/{raceId}/results`). The page shows the **overall** result for the whole field as ridden, then the same order split by each rider's original category. In a combined race (for example Elite and U23 Men) the Elite table counts Elite and U23 riders together, and a **U23 sub-classification** table lists U23 riders only. All places come from the one overall order; nothing is retyped. Riders with a status (DNF, DNS and so on) show a dash instead of a place. Showing U23 places to spectators is a later release.
+
+_TODO: fill when PC sign-off / reopen screens land._
 
 ## Audit
 

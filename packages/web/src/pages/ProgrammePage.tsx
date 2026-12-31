@@ -605,6 +605,14 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                           Open
                         </a>
                       ) : null}
+                      {canPerform(roles, "view_races") ? (
+                        <a
+                          href={`/meetings/${page.meeting.id}/races/${race.id}/results`}
+                          className="button button--ghost button--small"
+                        >
+                          Results
+                        </a>
+                      ) : null}
                     </td>
                     <td data-label="Group">
                       {race.raceGroup}

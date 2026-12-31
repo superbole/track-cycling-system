@@ -1,0 +1,349 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import {
+  IDEMPOTENCY_KEY_HEADER,
+  EntryOfficialResponseSchema,
+  RaceResponseSchema,
+  RaceResultsResponseSchema,
+  scoreRace,
+  type RaceResponse,
+} from "@tcs/shared";
+import { afterEach, describe, expect, it } from "vitest";
+import { buildApp } from "../app.js";
+import {
+  SESSION_COOKIE_NAME,
+  createMeeting,
+  createOfficialSession,
+  createOfficialWithRoles,
+  createResolveAuth,
+  issueQrToken,
+  loadQrSigningKey,
+  signSessionCookieValue,
+} from "../auth/index.js";
+import { initDatabase, resolveDataPaths, type SqliteDatabase } from "../db/index.js";
+import { replaceRaceResults } from "./index.js";
+
+const PUBLIC_URL = "https://tcs.example.local";
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop();
+    if (dir) {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+function meetingDatesFromNow(): { startDate: string; endDate: string } {
+  const start = new Date();
+  start.setUTCDate(start.getUTCDate() + 60);
+  const end = new Date(start);
+  end.setUTCDate(end.getUTCDate() + 1);
+  return {
+    startDate: start.toISOString().slice(0, 10),
+    endDate: end.toISOString().slice(0, 10),
+  };
+}
+
+async function openTestDb() {
+  const root = mkdtempSync(path.join(tmpdir(), "tcs-results-"));
+  tempDirs.push(root);
+  const paths = resolveDataPaths({ TCS_DATA_DIR: root, TCS_MODE: "local" });
+  const { db } = await initDatabase({
+    paths,
+    env: {
+      TCS_DATA_DIR: root,
+      TCS_MODE: "local",
+      TCS_SESSION_SECRET: "results-test-secret",
+    },
+  });
+  return { db, sessionSecret: "results-test-secret", paths };
+}
+
+function cookieHeader(sessionId: string, secret: string): string {
+  return `${SESSION_COOKIE_NAME}=${signSessionCookieValue(sessionId, secret)}`;
+}
+
+async function buildTestApp(
+  db: SqliteDatabase,
+  paths: ReturnType<typeof resolveDataPaths>,
+  sessionSecret: string,
+) {
+  const keys = loadQrSigningKey(paths);
+  return buildApp({
+    db,
+    resolveAuth: createResolveAuth({ getDb: () => db, sessionSecret }),
+    sessionSecret,
+    qrPublicKey: keys.publicKey,
+    qrPrivateKey: keys.privateKey,
+    cookieSecure: false,
+    publicUrl: PUBLIC_URL,
+  });
+}
+
+type OfficialRoleName = "race_secretary" | "judge" | "judge_referee" | "pc" | "live_screen";
+
+async function officialCookie(
+  db: SqliteDatabase,
+  paths: ReturnType<typeof resolveDataPaths>,
+  sessionSecret: string,
+  meetingId: string,
+  roles: OfficialRoleName[],
+  personName: string,
+): Promise<string> {
+  const keys = loadQrSigningKey(paths);
+  const official = createOfficialWithRoles(db, {
+    meetingId,
+    personName,
+    roles,
+  });
+  const token = await issueQrToken(db, keys.privateKey, {
+    officialId: official.id,
+    publicUrl: PUBLIC_URL,
+    actor: { role: "system_admin" },
+  });
+  const session = createOfficialSession(db, {
+    tokenId: token.id,
+    expiresAt: token.expiresAt,
+  });
+  return cookieHeader(session.id, sessionSecret);
+}
+
+async function createRace(
+  app: Awaited<ReturnType<typeof buildTestApp>>,
+  meetingId: string,
+  cookie: string,
+): Promise<RaceResponse> {
+  const response = await app.inject({
+    method: "POST",
+    url: `/api/v1/meetings/${meetingId}/races`,
+    headers: { cookie, [IDEMPOTENCY_KEY_HEADER]: `race-${Math.random()}` },
+    payload: {
+      eventNo: 1,
+      discipline: "points",
+      raceGroup: "Elite & U23 Men",
+      categories: ["elite-men", "u23-men"],
+      distanceValue: 10,
+      distanceUnit: "km",
+      sprintIntervalLaps: 10,
+    },
+  });
+  expect(response.statusCode).toBe(201);
+  return RaceResponseSchema.parse(response.json());
+}
+
+async function createEntry(
+  app: Awaited<ReturnType<typeof buildTestApp>>,
+  meetingId: string,
+  cookie: string,
+  raceNumber: string,
+  categoryId: string,
+) {
+  const response = await app.inject({
+    method: "POST",
+    url: `/api/v1/meetings/${meetingId}/entries`,
+    headers: { cookie, [IDEMPOTENCY_KEY_HEADER]: `entry-${raceNumber}` },
+    payload: {
+      raceNumber,
+      firstName: "Rider",
+      lastName: raceNumber,
+      gender: "M",
+      categoryId,
+      provinceOrClub: "Club A",
+      events: ["points", "scratch"],
+    },
+  });
+  expect(response.statusCode).toBe(201);
+  return EntryOfficialResponseSchema.parse(response.json());
+}
+
+function newMeeting(db: SqliteDatabase, name: string) {
+  return createMeeting(db, {
+    name,
+    ...meetingDatesFromNow(),
+    venue: "Synthetic Velodrome",
+    trackLengthM: 250,
+    level: "national",
+  });
+}
+
+describe("GET /api/v1/races/:raceId/results (issue #36)", () => {
+  it("returns the overall result and the Elite / U23 split from one order", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = newMeeting(db, "Results Meeting");
+      const cookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["pc"],
+        "Synthetic PC",
+      );
+      const race = await createRace(app, meeting.id, cookie);
+      const e1 = await createEntry(app, meeting.id, cookie, "101", "elite-men");
+      const u1 = await createEntry(app, meeting.id, cookie, "102", "u23-men");
+      const e2 = await createEntry(app, meeting.id, cookie, "103", "elite-men");
+      const u2 = await createEntry(app, meeting.id, cookie, "104", "u23-men");
+      const dnf = await createEntry(app, meeting.id, cookie, "105", "u23-men");
+
+      const elite = {
+        id: "elite-men",
+        parentCategoryId: null,
+        isSubClassification: false,
+        recordCategory: "Elite",
+        gender: "M" as const,
+      };
+      const u23 = {
+        id: "u23-men",
+        parentCategoryId: "elite-men",
+        isSubClassification: true,
+        recordCategory: "Elite",
+        gender: "M" as const,
+      };
+      const slot = (entryId: string, categoryId: string, status: "DNF" | null = null) => ({
+        entryId,
+        categoryId,
+        status,
+        relToPlace: null,
+        wbcSequence: null,
+      });
+      const scored = scoreRace({
+        race: {
+          discipline: "points",
+          categoryIds: ["elite-men", "u23-men"],
+          laps: 40,
+          trackLengthM: 250,
+          riddenDistanceM: 10_000,
+          sprintIntervalLaps: 10,
+          meetingLevel: "national",
+          meetingProvince: null,
+        },
+        categories: [elite, u23],
+        startList: [
+          slot(e1.id, "elite-men"),
+          slot(u1.id, "u23-men"),
+          slot(e2.id, "elite-men"),
+          slot(u2.id, "u23-men"),
+          slot(dnf.id, "u23-men", "DNF"),
+        ],
+        sprints: [],
+        lapEvents: [],
+        finalLapOrder: [
+          { entryId: e1.id, position: 1 },
+          { entryId: u1.id, position: 2 },
+          { entryId: e2.id, position: 3 },
+          { entryId: u2.id, position: 4 },
+        ],
+        finishOrder: [],
+        lappedOrder: [],
+        winnerTimeMs: null,
+        records: [],
+      });
+      replaceRaceResults(db, race.id, scored.results);
+
+      const response = await app.inject({
+        method: "GET",
+        url: `/api/v1/races/${race.id}/results`,
+        headers: { cookie },
+      });
+      expect(response.statusCode).toBe(200);
+      const body = RaceResultsResponseSchema.parse(response.json());
+      expect(body.resultsVersion).toBe(1);
+      expect(JSON.stringify(body)).not.toContain("csa");
+
+      expect(body.overall.map((r) => r.raceNumber)).toEqual(["101", "102", "103", "104", "105"]);
+      expect(body.overall.map((r) => r.overallPlace)).toEqual([1, 2, 3, 4, null]);
+
+      expect(body.categories).toHaveLength(1);
+      const eliteGroup = body.categories[0];
+      expect(eliteGroup?.categoryId).toBe("elite-men");
+      expect(eliteGroup?.results.map((r) => r.raceNumber)).toEqual([
+        "101",
+        "102",
+        "103",
+        "104",
+        "105",
+      ]);
+      expect(eliteGroup?.results.map((r) => r.categoryPlace)).toEqual([1, 2, 3, 4, null]);
+      const u23Group = eliteGroup?.subClassifications[0];
+      expect(u23Group?.categoryId).toBe("u23-men");
+      expect(u23Group?.results.map((r) => r.raceNumber)).toEqual(["102", "104", "105"]);
+      expect(u23Group?.results.map((r) => r.subClassificationPlace)).toEqual([1, 2, null]);
+      // SPEC.md 8.6 example 2: U23 rider 2nd overall behind one Elite.
+      expect(eliteGroup?.results[1]).toMatchObject({
+        overallPlace: 2,
+        categoryPlace: 2,
+        subClassificationPlace: 1,
+      });
+      expect(eliteGroup?.results[0]?.subClassificationPlace).toBeNull();
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("rejects anonymous, unknown-race and cross-meeting requests", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = newMeeting(db, "Results Meeting A");
+      const other = newMeeting(db, "Results Meeting B");
+      const cookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["pc"],
+        "Synthetic PC",
+      );
+      const otherCookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        other.id,
+        ["pc"],
+        "Other PC",
+      );
+      const race = await createRace(app, meeting.id, cookie);
+
+      const anon = await app.inject({ method: "GET", url: `/api/v1/races/${race.id}/results` });
+      expect(anon.statusCode).toBe(401);
+
+      const missing = await app.inject({
+        method: "GET",
+        url: "/api/v1/races/00000000-0000-4000-8000-000000000000/results",
+        headers: { cookie },
+      });
+      expect(missing.statusCode).toBe(404);
+
+      const bad = await app.inject({
+        method: "GET",
+        url: "/api/v1/races/not-a-uuid/results",
+        headers: { cookie },
+      });
+      expect(bad.statusCode).toBe(400);
+
+      const cross = await app.inject({
+        method: "GET",
+        url: `/api/v1/races/${race.id}/results`,
+        headers: { cookie: otherCookie },
+      });
+      expect(cross.statusCode).toBe(403);
+
+      const empty = await app.inject({
+        method: "GET",
+        url: `/api/v1/races/${race.id}/results`,
+        headers: { cookie },
+      });
+      expect(empty.statusCode).toBe(200);
+      expect(RaceResultsResponseSchema.parse(empty.json()).overall).toEqual([]);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+});
