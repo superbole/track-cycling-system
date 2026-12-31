@@ -4,7 +4,12 @@ import type { KeyObject } from "node:crypto";
 import cookie from "@fastify/cookie";
 import rateLimit from "@fastify/rate-limit";
 import fastifyStatic from "@fastify/static";
-import { APP_VERSION, HealthResponseSchema, apiErrorResponse } from "@tcs/shared";
+import {
+  APP_VERSION,
+  HealthResponseSchema,
+  apiErrorResponse,
+  type BackupStatusResponse,
+} from "@tcs/shared";
 import Fastify, { type FastifyInstance } from "fastify";
 import { registerAuditRoutes } from "./audit/index.js";
 import {
@@ -61,6 +66,8 @@ export type BuildAppOptions = {
   dataPaths?: DataPaths;
   /** Called after a wipe reply is sent (the server restarts to load new keys). */
   onWiped?: () => void;
+  /** Backup health for GET /api/v1/admin/backup/status. */
+  getBackupStatus?: () => BackupStatusResponse;
 };
 
 const NOT_FOUND_BODY = apiErrorResponse("not_found", "Not found");
@@ -139,6 +146,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         qrPrivateKey,
         ...(options.dataPaths !== undefined ? { dataPaths: options.dataPaths } : {}),
         ...(options.onWiped !== undefined ? { onWiped: options.onWiped } : {}),
+        getBackupStatus: options.getBackupStatus,
       });
 
       await registerOfficialRoutes(app, {

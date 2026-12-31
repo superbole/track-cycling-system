@@ -23,6 +23,9 @@ import { utcNowIso, utcTimestampForFilename } from "./time.js";
 
 export const MANIFEST_FILENAME = "manifest.json";
 
+export const SECONDARY_UNSET_WARNING =
+  "TCS_BACKUP_DIR is unset; backups exist only on this device. Set it to a second disk (e.g. encrypted USB).";
+
 export type BackupManifest = {
   createdAt: string;
   dbFilename: string;
@@ -30,10 +33,15 @@ export type BackupManifest = {
   includesSessionSecret: boolean;
 };
 
+/** Machine-readable reason behind a secondary (second-disk) backup warning. */
+export type SecondaryBackupWarningCode =
+  "secondary_unset" | "secondary_missing" | "secondary_copy_failed" | "secondary_same_disk";
+
 export type BackupResult = {
   bundlePath: string;
   secondaryPath: string | undefined;
   secondaryWarning: string | undefined;
+  secondaryWarningCode: SecondaryBackupWarningCode | undefined;
   manifest: BackupManifest;
 };
 
@@ -129,7 +137,7 @@ function copyToSecondary(
   paths: DataPaths,
   retain: number,
   keepPaths: string[],
-): { secondaryPath?: string; warning?: string } {
+): { secondaryPath?: string; warning?: string; code?: SecondaryBackupWarningCode } {
   const secondaryBackupDir = paths.secondaryBackupDir;
   if (!secondaryBackupDir) {
     return {};
@@ -138,6 +146,7 @@ function copyToSecondary(
   if (!existsSync(secondaryBackupDir)) {
     return {
       warning: `TCS_BACKUP_DIR is missing (${secondaryBackupDir}); not creating it. Plug in the second disk or USB drive.`,
+      code: "secondary_missing",
     };
   }
 
@@ -156,13 +165,14 @@ function copyToSecondary(
         secondaryPath: destination,
         warning:
           "TCS_BACKUP_DIR is on the same disk as TCS_DATA_DIR; a disk failure would lose both copies.",
+        code: "secondary_same_disk",
       };
     }
 
     return { secondaryPath: destination };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    return { warning: `Secondary backup copy failed: ${message}` };
+    return { warning: `Secondary backup copy failed: ${message}`, code: "secondary_copy_failed" };
   }
 }
 
@@ -213,20 +223,23 @@ export async function createBackup(options: CreateBackupOptions): Promise<Backup
 
   let secondaryPath: string | undefined;
   let secondaryWarning: string | undefined;
+  let secondaryWarningCode: SecondaryBackupWarningCode | undefined;
 
   if (paths.secondaryBackupDir) {
     const secondary = copyToSecondary(bundlePath, paths, retain, options.keepPaths ?? []);
     secondaryPath = secondary.secondaryPath;
     secondaryWarning = secondary.warning;
+    secondaryWarningCode = secondary.code;
   } else if (paths.mode === "local") {
-    secondaryWarning =
-      "TCS_BACKUP_DIR is unset; backups exist only on this device. Set it to a second disk (e.g. encrypted USB).";
+    secondaryWarning = SECONDARY_UNSET_WARNING;
+    secondaryWarningCode = "secondary_unset";
   }
 
   return {
     bundlePath,
     secondaryPath,
     secondaryWarning,
+    secondaryWarningCode,
     manifest,
   };
 }
