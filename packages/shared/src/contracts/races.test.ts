@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { CreateRaceInputSchema, RaceResponseSchema, UpdateRaceStatusInputSchema } from "./races.js";
+import {
+  CreateRaceInputSchema,
+  CreateRacesBatchInputSchema,
+  RaceResponseSchema,
+  UpdateRaceStatusInputSchema,
+} from "./races.js";
 
 describe("race contracts", () => {
   it("parses a race response", () => {
@@ -49,5 +54,24 @@ describe("race contracts", () => {
         sprintIntervalLaps: 10,
       }).success,
     ).toBe(false);
+  });
+});
+
+describe("CreateRacesBatchInputSchema", () => {
+  const race = {
+    eventNo: 1,
+    discipline: "scratch",
+    raceGroup: "Elite Men",
+    categories: ["elite-men"],
+    distanceValue: 10,
+    distanceUnit: "km",
+  };
+
+  it("accepts several races and rejects empty or duplicate event numbers", () => {
+    expect(
+      CreateRacesBatchInputSchema.safeParse({ races: [race, { ...race, eventNo: 2 }] }).success,
+    ).toBe(true);
+    expect(CreateRacesBatchInputSchema.safeParse({ races: [] }).success).toBe(false);
+    expect(CreateRacesBatchInputSchema.safeParse({ races: [race, race] }).success).toBe(false);
   });
 });

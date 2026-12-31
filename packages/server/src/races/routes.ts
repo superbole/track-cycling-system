@@ -1,5 +1,7 @@
 import {
   CreateRaceInputSchema,
+  CreateRacesBatchInputSchema,
+  CreateRacesBatchResponseSchema,
   MeetingIdParamsSchema,
   RaceIdParamsSchema,
   RaceResponseSchema,
@@ -144,6 +146,66 @@ export async function registerRaceRoutes(
       }
     },
   );
+
+  app.post(
+    "/api/v1/meetings/:meetingId/races/batch",
+    {
+      preHandler: [
+        attachAuth,
+        guards.requirePermission("build_programme_before_publication"),
+        guards.requireMeetingScope,
+      ],
+    },
+    async (request, reply) => {
+      const auth = request.auth!;
+      const params = validateRequest(MeetingIdParamsSchema, request.params, reply, "params");
+      if (!params.ok) {
+        return params.response;
+      }
+      const parsed = validateRequest(CreateRacesBatchInputSchema, request.body ?? {}, reply);
+      if (!parsed.ok) {
+        return parsed.response;
+      }
+
+      const rawKey = readIdempotencyKey(request);
+      if (rawKey === undefined) {
+        return sendApiError(reply, 400, "bad_request", "Idempotency-Key header is required");
+      }
+
+      const db = options.getDb();
+      const meetingId = params.data.meetingId;
+
+      try {
+        const outcome = executeIdempotentWrite({
+          db,
+          sessionId: auth.sessionId,
+          idempotencyKey: rawKey,
+          method: "POST",
+          path: `/api/v1/meetings/${meetingId}/races/batch`,
+          body: request.body ?? {},
+          successStatus: 201,
+          // Runs inside one transaction: any failing race rolls the whole batch back.
+          apply: () =>
+            CreateRacesBatchResponseSchema.parse({
+              races: parsed.data.races.map((input) => createRace(db, meetingId, input)),
+            }),
+          buildAudit: (after) => ({
+            meetingId,
+            actor: auditActorFromOfficialRequest(request, "build_programme_before_publication"),
+            action: "race.create_batch",
+            entity: "meeting",
+            entityId: meetingId,
+            after: {
+              createdCount: after.races.length,
+              races: after.races.map((race) => ({
+                id: race.id,
+                eventNo: race.eventNo,
+                raceGroup: race.raceGroup,
+              })),
+            },
+          }),
+        });
+        return sendSafeWriteOutcome(reply, outcome);
 
   app.post(
     "/api/v1/meetings/:meetingId/races/reorder",

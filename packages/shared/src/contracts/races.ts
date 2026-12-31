@@ -103,6 +103,36 @@ export const CreateRaceInputSchema = z
 
 export type CreateRaceInput = z.infer<typeof CreateRaceInputSchema>;
 
+/** Most races one batch request may create (one meeting rarely exceeds this). */
+export const CREATE_RACES_BATCH_MAX = 60;
+
+/** Several races saved in one atomic step (issue #295). */
+export const CreateRacesBatchInputSchema = z
+  .object({
+    races: z.array(CreateRaceInputSchema).min(1).max(CREATE_RACES_BATCH_MAX),
+  })
+  .superRefine((value, ctx) => {
+    const seen = new Set<number>();
+    value.races.forEach((race, index) => {
+      if (seen.has(race.eventNo)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `Event number ${race.eventNo} appears more than once`,
+          path: ["races", index, "eventNo"],
+        });
+      }
+      seen.add(race.eventNo);
+    });
+  });
+
+export type CreateRacesBatchInput = z.infer<typeof CreateRacesBatchInputSchema>;
+
+export const CreateRacesBatchResponseSchema = z.object({
+  races: z.array(RaceResponseSchema).min(1),
+});
+
+export type CreateRacesBatchResponse = z.infer<typeof CreateRacesBatchResponseSchema>;
+
 export const UpdateRaceInputSchema = z
   .object({
     eventNo: z.number().int().positive().optional(),
