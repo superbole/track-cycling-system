@@ -14,6 +14,7 @@ export type RaceWriteErrorCode =
   | "start_list_race_underway"
   | "start_list_drop_forbidden"
   | "entry_not_eligible"
+  | "entry_not_on_race"
   | "start_list_row_missing"
   | "status_before_start_only"
   | "ridden_distance_out_of_bounds"
