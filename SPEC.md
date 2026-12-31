@@ -779,6 +779,7 @@ Entry and rider GET responses include **CSA ID only for official roles** (not Li
 
 - Events: `race.updated`, `results.updated`, `status.updated`, `record.flagged`, `meeting.updated`, and `heartbeat` every 15 s.
 - Each event has an increasing id. On reconnect the browser sends `Last-Event-ID`; if the server cannot replay, the client fetches the snapshot.
+- Event ids are `<server start id>-<n>`. When the server cannot replay (unknown prefix after a restart, or the id is older than the replay buffer) it sends a `resync` event and the client fetches the snapshot, then streams with `?after=<snapshot lastEventId>`.
 - Payloads for the live screen never include CSA ID or internal ids beyond what the screen shows.
 
 ### 6.4 Flaky Wi-Fi behaviour — Decided (24 Dec 2026)

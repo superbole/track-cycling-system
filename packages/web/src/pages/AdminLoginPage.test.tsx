@@ -64,6 +64,13 @@ describe("AdminLoginPage", () => {
       expect(screen.getByTestId("admin-login-error")).toHaveTextContent(
         "System Admin login is not configured on this server.",
       );
+      expect(screen.getByTestId("admin-login-form")).toContainElement(
+        screen.getByTestId("admin-login-error"),
+      );
+      expect(screen.getByRole("button", { name: "Sign in" })).toHaveAttribute(
+        "aria-describedby",
+        "admin-login-error",
+      );
     });
   });
 });
