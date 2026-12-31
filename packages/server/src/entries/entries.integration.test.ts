@@ -298,6 +298,103 @@ describe("V0.2 categories, riders and entries", () => {
     }
   });
 
+  it("requires Idempotency-Key on entry create, entry PATCH and rider PATCH, and replays a repeated key (#251)", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = createMeeting(db, {
+        name: "Required key meeting",
+        ...meetingDatesFromNow(),
+        venue: "Synthetic Velodrome",
+        trackLengthM: 250,
+        level: "national",
+      });
+      const cookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["race_secretary"],
+        "Synthetic Secretary",
+      );
+      const entriesUrl = `/api/v1/meetings/${meeting.id}/entries`;
+      const countEntries = () =>
+        (db.prepare(`SELECT COUNT(*) AS n FROM Entry`).get() as { n: number }).n;
+
+      // Create: missing key → 400, nothing written.
+      const missingCreate = await app.inject({
+        method: "POST",
+        url: entriesUrl,
+        headers: { cookie },
+        payload: sampleEntry({ raceNumber: "81", csaId: null }),
+      });
+      expect(missingCreate.statusCode).toBe(400);
+      expect(ApiErrorResponseSchema.parse(missingCreate.json()).error.code).toBe(
+        "idempotency_key_required",
+      );
+      expect(countEntries()).toBe(0);
+
+      // Create: same key twice → original response replayed, one row.
+      const createRequest = {
+        method: "POST" as const,
+        url: entriesUrl,
+        headers: { cookie, [IDEMPOTENCY_KEY_HEADER]: "req-key-create" },
+        payload: sampleEntry({ raceNumber: "81", csaId: null }),
+      };
+      const first = await app.inject(createRequest);
+      expect(first.statusCode).toBe(201);
+      const replay = await app.inject(createRequest);
+      expect(replay.statusCode).toBe(201);
+      expect(replay.json()).toEqual(first.json());
+      expect(countEntries()).toBe(1);
+      const entry = EntryOfficialResponseSchema.parse(first.json());
+
+      // Entry PATCH: missing key → 400.
+      const missingPatch = await app.inject({
+        method: "PATCH",
+        url: `${entriesUrl}/${entry.id}`,
+        headers: { cookie, [IF_MATCH_HEADER]: String(entry.version) },
+        payload: { firstName: "Nope" },
+      });
+      expect(missingPatch.statusCode).toBe(400);
+      expect(ApiErrorResponseSchema.parse(missingPatch.json()).error.code).toBe(
+        "idempotency_key_required",
+      );
+
+      // Entry PATCH: replayed key returns the original result, not a 409.
+      const patchRequest = {
+        method: "PATCH" as const,
+        url: `${entriesUrl}/${entry.id}`,
+        headers: {
+          cookie,
+          [IDEMPOTENCY_KEY_HEADER]: "req-key-patch",
+          [IF_MATCH_HEADER]: String(entry.version),
+        },
+        payload: { firstName: "Patched" },
+      };
+      const patched = await app.inject(patchRequest);
+      expect(patched.statusCode).toBe(200);
+      const patchReplay = await app.inject(patchRequest);
+      expect(patchReplay.statusCode).toBe(200);
+      expect(patchReplay.json()).toEqual(patched.json());
+
+      // Rider PATCH: missing key → 400.
+      const missingRider = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/meetings/${meeting.id}/riders/${entry.riderId}`,
+        headers: { cookie, [IF_MATCH_HEADER]: "1" },
+        payload: { firstName: "Nope" },
+      });
+      expect(missingRider.statusCode).toBe(400);
+      expect(ApiErrorResponseSchema.parse(missingRider.json()).error.code).toBe(
+        "idempotency_key_required",
+      );
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
   it("hides U23 categories on provincial meetings and rejects U23 entries", async () => {
     const { db, paths, sessionSecret } = await openTestDb();
     const app = await buildTestApp(db, paths, sessionSecret);
@@ -449,6 +546,51 @@ describe("V0.2 categories, riders and entries", () => {
         url: `/api/v1/meetings/${meeting.id}/entries`,
         headers: { cookie, [IDEMPOTENCY_KEY_HEADER]: "rn-2" },
         payload: sampleEntry({
+          firstName: "Sam",
+          lastName: "Other",
+          csaId: "TEST-0002",
+        }),
+      });
+      expect(duplicate.statusCode).toBe(409);
+      expect(ApiErrorResponseSchema.parse(duplicate.json()).error.code).toBe("race_number_taken");
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("treats race numbers differing only by leading zeroes as the same (#289)", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = createMeeting(db, {
+        name: "Leading Zero Meeting",
+        ...meetingDatesFromNow(),
+        venue: "Synthetic Velodrome",
+        trackLengthM: 457,
+        level: "national",
+      });
+      const cookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["race_secretary"],
+        "Synthetic Secretary",
+      );
+      const first = await app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meeting.id}/entries`,
+        headers: { cookie, [IDEMPOTENCY_KEY_HEADER]: "lz-1" },
+        payload: sampleEntry({ raceNumber: "1", csaId: "TEST-0001" }),
+      });
+      expect(first.statusCode).toBe(201);
+      const duplicate = await app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meeting.id}/entries`,
+        headers: { cookie, [IDEMPOTENCY_KEY_HEADER]: "lz-2" },
+        payload: sampleEntry({
+          raceNumber: "01",
           firstName: "Sam",
           lastName: "Other",
           csaId: "TEST-0002",
