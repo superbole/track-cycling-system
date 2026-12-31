@@ -470,7 +470,7 @@ export function EntryRiderForm({
       <fieldset
         className={!canEditProgramme ? "form__fieldset form__fieldset--locked" : "form__fieldset"}
         disabled={pending || !canEditProgramme}
-        aria-invalid={invalid("events")}
+        data-invalid-group={invalid("events")}
         aria-describedby={describe("events")}
         tabIndex={errorFor("events") ? -1 : undefined}
       >
