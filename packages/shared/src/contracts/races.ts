@@ -168,6 +168,8 @@ export const UpdateRaceStatusInputSchema = z
   .object({
     status: RaceStatusSettableSchema,
     cancelReason: z.string().trim().min(1).max(500).optional(),
+    /** Move to `provisional` despite warnings about missing places (SPEC.md 4.3). */
+    acknowledgeWarnings: z.boolean().optional(),
     version: z.number().int().nonnegative().optional(),
   })
   .superRefine((value, ctx) => {
@@ -199,6 +201,20 @@ export const ShortenRaceInputSchema = z.object({
 });
 
 export type ShortenRaceInput = z.infer<typeof ShortenRaceInputSchema>;
+
+/**
+ * Reorder the programme before publication. `races` lists every race of the meeting in the
+ * wanted order, each with the version the client last saw. The server reassigns the meeting's
+ * existing event numbers, in ascending order, to that order (gaps are kept).
+ */
+export const ReorderRacesInputSchema = z.object({
+  races: z
+    .array(z.object({ id: UuidSchema, version: z.number().int().nonnegative() }))
+    .min(1)
+    .max(500),
+});
+
+export type ReorderRacesInput = z.infer<typeof ReorderRacesInputSchema>;
 
 export const RaceVersionConflictResponseSchema = z.object({
   error: z.object({

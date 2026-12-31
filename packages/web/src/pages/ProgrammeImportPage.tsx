@@ -353,7 +353,13 @@ export function ProgrammeImportPage({ meetingId }: ProgrammeImportPageProps) {
           ) : null}
 
           {preview && preview.valid ? (
-            <div className="entries-table-wrap" data-testid="import-preview">
+            <div
+              className="entries-table-wrap"
+              data-testid="import-preview"
+              role="region"
+              aria-label="Programme import preview"
+              tabIndex={0}
+            >
               <h3 className="status__heading">Preview</h3>
               <table className="entries-table">
                 <thead>

@@ -567,7 +567,7 @@ Results appear on the live screen as soon as they are entered, marked **Provisio
   - **Re-scan after losing the cookie is refused (decided, #208).** If the same device scans its own code again (for example after the session cookie is lost), the scan is still refused with `token_already_claimed`. Allowing it would need a signed challenge from the device key, which is not planned. The official asks the Race Secretary or PC to **re-issue** the slot.
   - **Revoke and re-issue per slot.** Re-issuing revokes the old code, its device binding and its sessions, and mints a fresh single-use code with the same label.
   - **Audit:** every mint (`token.issue`), claim (`auth.claim`), rejected scan (`auth.login_failed` with a `code`), revoke and re-issue (`token.revoke`) is written to the audit log.
-  - **Status:** minting, claiming, rejection and re-issue are implemented. Per-request proof that the device still holds its key, and the mint screen in the app, are follow-ups on #208.
+  - **Status:** minting, claiming, rejection and re-issue are implemented. The mint screen is on the Officials page (role, slot count, optional labels with the POPIA hint, QR plus copy link, re-issue). Per-request proof that the device still holds its key is a follow-up on #208.
 - **A photographed QR code works like the original** (for legacy per-person codes), so each login is recorded as a `Session` (**design review**). The officials screen shows how many devices use each token and when each was last seen. Revoking or re-issuing a token ends all of its sessions.
 
 ### 5.2 Token format (decided 24 Dec 2026)
@@ -705,7 +705,7 @@ Pending TD notes:
 | POST | `/api/v1/admin/demo/switch-role` | System Admin, demo on | Open a role's screen without scanning |
 | GET | `/api/v1/admin/audit` | System Admin | Read audit log (filters) |
 | POST | `/api/v1/admin/backup`, `/api/v1/admin/restore` | System Admin | Backup / restore |
-| POST | `/api/v1/admin/wipe` | System Admin | Reset laptop data (confirmation required) |
+| POST | `/api/v1/admin/wipe` | System Admin | Reset laptop data. Body needs the phrase `WIPE THIS LAPTOP` and the System Admin password re-entered (**decided 31 Dec**); a wrong password returns 403 `invalid_password`, is audited as `admin.wipe_failed`, and wipes nothing |
 | GET | `/api/v1/meetings/{id}/setup-bundle` | as "Manual refresh" in 5.6 | Export a setup bundle (section 2.6) |
 | POST | `/api/v1/setup-bundle/import?dry_run=true` | as "Manual refresh" in 5.6 | Preview or import a setup bundle |
 
@@ -903,6 +903,7 @@ race_number,first_name,last_name,gender,category,province_or_club,csa_id,events
 - **CSA ID is never shown publicly.**
 - The public live screen shows race number, full name, category and province/club for all riders, including youth (decided 24 Dec).
 - Retention (proposed): keep meeting data until results are published and archived, then export and wipe from the laptop; System Admin performs wipes.
+- **Wipe confirmation (decided 31 Dec):** besides the typed phrase, the System Admin re-enters their password, so an unattended unlocked admin session cannot wipe the laptop. A wrong password is rejected with 403, written to the audit log (`admin.wipe_failed`, no password stored), counts toward the admin-login failure limit (section 5.4), and nothing is removed.
 - **What a wipe covers (design review):** the database including the audit log, `/data/backups`, sessions and signing keys. The app then lists what it cannot reach: the copies in `TCS_BACKUP_DIR` and any cloud copy, which are wiped separately.
 - **Test, demo and CI data is synthetic only — never real rider names.** Older templates contain real rider names and must not be used as test data.
 

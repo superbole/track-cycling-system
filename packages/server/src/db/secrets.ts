@@ -31,6 +31,14 @@ export function ensureSessionSecret(
   return readFileSync(paths.sessionSecretPath, "utf8");
 }
 
+/** Replace the stored session secret with a fresh random one (restore --new-key). */
+export function replaceSessionSecret(paths: DataPaths): void {
+  mkdirSync(paths.dataDir, { recursive: true, mode: 0o700 });
+  writeFileSync(paths.sessionSecretPath, randomBytes(SESSION_SECRET_BYTES).toString("hex"), {
+    mode: 0o600,
+  });
+}
+
 export function readOptionalSecretFile(filePath: string): Buffer | undefined {
   if (!existsSync(filePath)) {
     return undefined;

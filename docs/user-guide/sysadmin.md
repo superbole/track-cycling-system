@@ -122,12 +122,16 @@ Run this at the dry run, before race day, with the real spare laptop and the rea
 
 The old signing key may be in someone else's hands, so no old QR code can be trusted (SPEC.md 2.4). Restore the data, but with a **new** signing key, and re-issue every QR code.
 
-There is no single restore command for this yet, so do it by hand:
+Use `restore --new-key`. It restores the bundle, then replaces `qr_signing_key` and `session_secret` with new ones. The normal restore (without `--new-key`) keeps the bundle's keys, so existing QR codes still work.
 
-1. Prepare the replacement laptop as in the restore drill, but do not start it yet.
-2. Restore the latest bundle from the second disk (`npm run restore -- <bundle>`). If the server is stopped, restore runs immediately.
-3. With the server **stopped**, delete `qr_signing_key` and `session_secret` from `TCS_DATA_DIR` (`/data` in Docker). Start the server; it creates new ones. Every old QR code now fails signature checks and every session is invalid.
-4. Sign in as System Admin, issue a new QR code for every official, and print them. Hand out the new codes and destroy the old paper.
+1. Prepare the replacement laptop as in the restore drill, but do not start the server.
+2. Make sure the server is **stopped**. `--new-key` refuses to run while the server holds the data directory.
+3. Restore the latest bundle with a new key:
+   - Local: `npm run restore -- <bundle> --new-key`
+   - Docker: `docker compose run --rm tcs npm run restore -- /backup/<timestamp> --new-key`
+
+   The command asks you to type `new key` to confirm (add `--yes` to skip the prompt in a script). Only someone with shell access to the laptop can run it, and the restore is recorded in the audit log (`backup.restore`, with `newKey: true`). Revoked tokens stay revoked. If `TCS_SESSION_SECRET` is set, it overrides the stored session secret at start-up, so change that value as well.
+4. Start the server. Every old QR code now fails signature checks and every session is invalid. Sign in as System Admin, issue a new QR code for every official, and print them. Hand out the new codes and destroy the old paper.
 5. Change `TCS_ADMIN_PASSWORD` if the stolen laptop held it.
 6. Take a fresh backup (`npm run backup`) so the second disk holds the new keys.
 
@@ -198,9 +202,24 @@ Until TLS is in front of the app, phones can still reach `http://<lan-ip>:8080` 
 - [x] Filter via `GET /api/v1/admin/audit` query params when needed: `meeting_id`, `race_id`, `action`, `entity`, `entity_id`, `actor_role`, `from`, `to`, `limit`, `offset`.
 - [x] Audit rows cannot be edited or deleted in the app; only a full laptop wipe removes them (with the database file).
 
-Wipe UI is spec'd but not built yet (_TODO_):
+Laptop wipe (API only for now; the button in the admin screen is not built yet):
 
-- [ ] Wipe laptop data only with confirmation; never mid-meeting without a restore plan. SPEC.md 8.3: a wipe covers the database, audit log, `/data/backups`, sessions and signing keys. The app should then list what it cannot reach (`TCS_BACKUP_DIR` and any cloud copy). Wipe those separately. Until the wipe UI exists, `docker compose down -v` removes the named volume only.
+- [x] Only System Admin can wipe: `POST /api/v1/admin/wipe` with body `{ "confirm": "WIPE THIS LAPTOP", "password": "<admin password>" }`. You must re-enter the System Admin password even though you are signed in, so an unattended unlocked session cannot wipe the laptop. A wrong password gets **403** (`invalid_password`), is written to the audit log as `admin.wipe_failed`, counts toward the admin-login failure limit (429 after 10 in a minute), and removes nothing. Every other role gets **403**, signed-out callers **401**, and a missing or different phrase, or a missing password, gets **400** with nothing removed.
+- [x] The wipe removes the database including the audit log, `/data/backups`, all sessions and the signing keys (QR signing key and session secret). Every QR code issued before the wipe stops working and everyone, including you, is signed out.
+- [x] The new audit log starts with one `admin.wipe` entry.
+- [x] The reply lists what the app cannot reach, which you must wipe yourself: the copies in `TCS_BACKUP_DIR` (the USB or second disk) and any cloud copy.
+- [x] After replying, the server shuts down so it can create new keys. The Docker Compose setup restarts it (`restart: unless-stopped`); if you run it by hand, start it again.
+- [ ] Never wipe mid-meeting without a restore plan. Export results first (retention: SPEC.md 8.2).
+
+Example (use your own session cookie):
+
+```bash
+curl -X POST http://localhost:8080/api/v1/admin/wipe \
+  -H "Content-Type: application/json" -H "Cookie: tcs_session=<your session>" \
+  -d '{"confirm":"WIPE THIS LAPTOP","password":"<TCS_ADMIN_PASSWORD>"}'
+```
+
+`docker compose down -v` also removes the named volume, but it does not tell you about other copies.
 
 ## Secrets
 

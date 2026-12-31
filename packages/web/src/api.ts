@@ -18,6 +18,7 @@ import {
   IDEMPOTENCY_KEY_HEADER,
   IF_MATCH_HEADER,
   IssuedTokenResponseSchema,
+  LiveDisplayResponseSchema,
   OfficialsListResponseSchema,
   MeetingResponseSchema,
   OfficialResponseSchema,
@@ -28,11 +29,16 @@ import {
   RacesListResponseSchema,
   UpdateEntryInputSchema,
   UpdateRaceInputSchema,
+  ReorderRacesInputSchema,
   ShortenRaceInputSchema,
   UpdateMeetingInputSchema,
   UpdateRaceStatusInputSchema,
   PutStartListInputSchema,
   RaceResultsResponseSchema,
+  PointsRaceEntryResponseSchema,
+  SprintWriteResponseSchema,
+  LapEventWriteResponseSchema,
+  FinalLapOrderWriteResponseSchema,
   StartListResponseSchema,
   StartListVersionConflictResponseSchema,
   UpdateStartListRiderStatusInputSchema,
@@ -57,6 +63,7 @@ import {
   type EntryOfficialResponse,
   type HealthResponse,
   type IssuedTokenResponse,
+  type LiveDisplayResponse,
   type OfficialsListResponse,
   type MeetingResponse,
   type OfficialResponse,
@@ -65,6 +72,7 @@ import {
   type RevokeTokenResponse,
   type UpdateOfficialBody,
   type OfficialRole,
+  type RacesListResponse,
   type RaceResponse,
   type UpdateEntryInput,
   type UpdateMeetingInput,
@@ -73,9 +81,18 @@ import {
   type UpdateRaceStatusInput,
   type PutStartListInput,
   type RaceResultsResponse,
+  type PointsRaceEntryResponse,
+  type PutSprintInput,
+  type SprintWriteResponse,
+  type CreateLapEventInput,
+  type LapEventWriteResponse,
+  type FinalLapOrderWriteResponse,
   type StartListResponse,
   type UpdateStartListRiderStatusInput,
   SYSTEM_ADMIN_ROLE,
+  MintSlotCodesResponseSchema,
+  type MintSlotCodesBody,
+  type MintSlotCodesResponse,
 } from "@tcs/shared";
 import { clearAllDrafts } from "./lib/drafts";
 
@@ -520,6 +537,22 @@ export async function generateOfficialToken(
   );
 }
 
+export async function mintSlotCodes(
+  meetingId: string,
+  body: MintSlotCodesBody,
+  idempotencyKey: string,
+): Promise<MintSlotCodesResponse> {
+  return requestJson(
+    `/api/v1/meetings/${meetingId}/slot-codes`,
+    {
+      method: "POST",
+      headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey },
+      body: JSON.stringify(body),
+    },
+    (data) => MintSlotCodesResponseSchema.parse(data),
+  );
+}
+
 export async function revokeOfficialToken(
   tokenId: string,
   body: RevokeTokenBody,
@@ -551,6 +584,18 @@ export async function fetchRace(raceId: string): Promise<RaceResponse> {
 export async function fetchRaceResults(raceId: string): Promise<RaceResultsResponse> {
   return requestJson(`/api/v1/races/${raceId}/results`, { method: "GET" }, (data) =>
     RaceResultsResponseSchema.parse(data),
+  );
+}
+
+export async function fetchLiveDisplay(
+  meetingId: string,
+  eventNo?: number,
+): Promise<LiveDisplayResponse> {
+  const query = eventNo === undefined ? "" : `?eventNo=${eventNo}`;
+  return requestJson(
+    `/api/v1/live/${encodeURIComponent(meetingId)}/display${query}`,
+    { method: "GET" },
+    (data) => LiveDisplayResponseSchema.parse(data),
   );
 }
 
@@ -755,6 +800,23 @@ export async function updateRace(
   );
 }
 
+export async function reorderRaces(
+  meetingId: string,
+  races: { id: string; version: number }[],
+  idempotencyKey: string,
+): Promise<RacesListResponse> {
+  const body = ReorderRacesInputSchema.parse({ races });
+  return writeRaceJson(
+    `/api/v1/meetings/${meetingId}/races/reorder`,
+    {
+      method: "POST",
+      body: JSON.stringify(body),
+      headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey },
+    },
+    (data) => RacesListResponseSchema.parse(data),
+  );
+}
+
 export async function shortenRace(
   raceId: string,
   input: ShortenRaceInput,
@@ -834,6 +896,74 @@ export async function publishMeeting(
       },
     },
     (data) => MeetingResponseSchema.parse(data),
+  );
+}
+
+export async function fetchPointsRace(raceId: string): Promise<PointsRaceEntryResponse> {
+  return requestJson(`/api/v1/races/${raceId}/points-race`, { method: "GET" }, (data) =>
+    PointsRaceEntryResponseSchema.parse(data),
+  );
+}
+
+export async function putSprint(
+  raceId: string,
+  sprintNo: number,
+  input: PutSprintInput,
+  idempotencyKey: string,
+): Promise<SprintWriteResponse> {
+  return requestJson(
+    `/api/v1/races/${raceId}/sprints/${sprintNo}`,
+    {
+      method: "PUT",
+      body: JSON.stringify(input),
+      headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey },
+    },
+    (data) => SprintWriteResponseSchema.parse(data),
+  );
+}
+
+export async function createLapEvent(
+  raceId: string,
+  input: CreateLapEventInput,
+  idempotencyKey: string,
+): Promise<LapEventWriteResponse> {
+  return requestJson(
+    `/api/v1/races/${raceId}/lap-events`,
+    {
+      method: "POST",
+      body: JSON.stringify(input),
+      headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey },
+    },
+    (data) => LapEventWriteResponseSchema.parse(data),
+  );
+}
+
+export async function voidLapEvent(
+  raceId: string,
+  lapEventId: string,
+  idempotencyKey: string,
+): Promise<LapEventWriteResponse> {
+  return requestJson(
+    `/api/v1/races/${raceId}/lap-events/${lapEventId}/void`,
+    { method: "POST", headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey } },
+    (data) => LapEventWriteResponseSchema.parse(data),
+  );
+}
+
+export async function putFinalLapOrder(
+  raceId: string,
+  entryIds: string[],
+  version: number,
+  idempotencyKey: string,
+): Promise<FinalLapOrderWriteResponse> {
+  return requestJson(
+    `/api/v1/races/${raceId}/final-lap-order`,
+    {
+      method: "PUT",
+      body: JSON.stringify({ entryIds, version }),
+      headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey },
+    },
+    (data) => FinalLapOrderWriteResponseSchema.parse(data),
   );
 }
 
