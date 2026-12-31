@@ -51,6 +51,10 @@ export {
   MeetingsListResponseSchema,
   OfficialResponseSchema,
   TrackLengthMSchema,
+  WIPE_CONFIRMATION_PHRASE,
+  WipeRequestSchema,
+  WipeResponseSchema,
+  WipeUnreachableCopySchema,
   type AdminSetupStatus,
   type CreateMeetingInput,
   type CreateMeetingOfficialBody,
@@ -61,6 +65,9 @@ export {
   type MeetingResponse,
   type MeetingsListResponse,
   type OfficialResponse,
+  type WipeRequest,
+  type WipeResponse,
+  type WipeUnreachableCopy,
 } from "./admin.js";
 
 export {
@@ -214,6 +221,7 @@ export {
   RaceStatusSettableSchema,
   RaceVersionConflictResponseSchema,
   RacesListResponseSchema,
+  ReorderRacesInputSchema,
   UpdateRaceInputSchema,
   UpdateRaceStatusInputSchema,
   ShortenRaceInputSchema,
@@ -223,6 +231,7 @@ export {
   type RaceResponse,
   type RaceStatus,
   type RacesListResponse,
+  type ReorderRacesInput,
   type UpdateRaceInput,
   type UpdateRaceStatusInput,
   type ShortenRaceInput,
@@ -307,14 +316,40 @@ export {
 } from "./programme-import.js";
 
 export {
+  CategoryWinnerTimeInputSchema,
+  FinishOrderResponseSchema,
+  FinishOrderRowInputSchema,
+  FinishOrderRowSchema,
+  FinishOrderVersionConflictResponseSchema,
+  PutFinishOrderInputSchema,
+  PutWinnerTimeInputSchema,
+  ResultsIssueSchema,
+  WINNER_TIME_MAX_MS,
+  WinnerTimeEntrySchema,
+  WinnerTimeMsSchema,
+  type FinishOrderResponse,
+  type PutFinishOrderInput,
+  type PutWinnerTimeInput,
+  type ResultsIssue,
+} from "./finish-order.js";
+
+export {
   LIVE_EVENT_TYPES,
   LIVE_HEARTBEAT_INTERVAL_MS,
   LIVE_STALE_AFTER_MS,
+  LiveDisplayQuerySchema,
+  LiveDisplayResponseSchema,
+  LiveDisplayRaceSchema,
+  LiveDisplayRowSchema,
   LiveEventDataSchema,
   LiveEventTypeSchema,
   LiveEventsQuerySchema,
   LiveSnapshotRaceSchema,
   LiveSnapshotResponseSchema,
+  type LiveDisplayQuery,
+  type LiveDisplayRace,
+  type LiveDisplayResponse,
+  type LiveDisplayRow,
   type LiveEventData,
   type LiveEventType,
   type LiveEventsQuery,
@@ -338,6 +373,29 @@ export {
   type RecordCheck,
   type RecordSignOffResponse,
 } from "./results.js";
+
+export {
+  SETUP_BUNDLE_FORMAT_VERSION,
+  SETUP_BUNDLE_IMPORTABLE_RACE_STATUSES,
+  SETUP_BUNDLE_SECTIONS,
+  SetupBundleMeetingSchema,
+  SetupBundleCategorySchema,
+  SetupBundleOfficialSchema,
+  SetupBundleRiderSchema,
+  SetupBundleEntrySchema,
+  SetupBundleRaceSchema,
+  SetupBundleStartListEntrySchema,
+  SetupBundleRecordSchema,
+  SetupBundleRecordMappingSchema,
+  SetupBundleImportQuerySchema,
+  SetupBundleImportResponseSchema,
+  SetupBundleSchema,
+  SetupBundleSectionChangesSchema,
+  type SetupBundle,
+  type SetupBundleImportResponse,
+  type SetupBundleSection,
+  type SetupBundleSectionChanges,
+} from "./setup-bundle.js";
 
 export {
   CreateLapEventInputSchema,

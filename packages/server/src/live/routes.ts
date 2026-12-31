@@ -1,5 +1,7 @@
 import {
   LIVE_HEARTBEAT_INTERVAL_MS,
+  LiveDisplayQuerySchema,
+  LiveDisplayResponseSchema,
   LiveEventsQuerySchema,
   LiveSnapshotResponseSchema,
   MeetingIdParamsSchema,
@@ -11,6 +13,7 @@ import { sendApiError, validateRequest } from "../http/index.js";
 import { createRbacGuards } from "../rbac/index.js";
 import { getRaceById, listRacesForMeeting } from "../races/store.js";
 import { SECURITY_HEADERS } from "../security-headers.js";
+import { buildLiveDisplay } from "./display.js";
 import { LiveHub, type LiveEvent } from "./hub.js";
 
 export type RegisterLiveRoutesOptions = {
@@ -157,6 +160,25 @@ export async function registerLiveRoutes(
         cancelReason: race.cancelReason,
       })),
     });
+    void reply.header("Cache-Control", "no-store");
+    return reply.send(body);
+  });
+
+  app.get("/api/v1/live/:meetingId/display", { preHandler }, async (request, reply) => {
+    const params = validateRequest(MeetingIdParamsSchema, request.params, reply, "params");
+    if (!params.ok) {
+      return params.response;
+    }
+    const query = validateRequest(LiveDisplayQuerySchema, request.query ?? {}, reply, "query");
+    if (!query.ok) {
+      return query.response;
+    }
+    const db = options.getDb();
+    const meeting = getMeetingById(db, params.data.meetingId);
+    if (!meeting) {
+      return sendApiError(reply, 404, "not_found", "Meeting not found");
+    }
+    const body = LiveDisplayResponseSchema.parse(buildLiveDisplay(db, meeting, query.data.eventNo));
     void reply.header("Cache-Control", "no-store");
     return reply.send(body);
   });

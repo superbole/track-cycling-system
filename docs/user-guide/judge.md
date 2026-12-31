@@ -47,11 +47,15 @@ The same legend is shown under the start list on officials' screens. Use the **R
 
 ### Points Race
 
-- [ ] Enter the four sprint places on each intermediate sprint form.
-- [ ] Watch the running points table update on reconnect.
-- [ ] Enter the **full** final-lap order (every rider still on track). Its first four also score the final sprint, so there is no separate form for that.
+Open **Programme**, then **Enter points** on the Points Race. The race must be `racing`, `provisional` or `corrected`; before that the screen is read-only.
 
-_TODO: fill when Points Race entry screens land._
+1. **Sprints.** Each intermediate sprint has four slots (1st to 4th). Tap rider numbers in order; each tap fills the next empty slot. Tap a slot first to change just that place. A rider can only hold one place per sprint. Places may be left empty. Press **Save sprint**.
+2. **Final sprint.** There is no form for it. Its points come from the first four riders in the final-lap order.
+3. **Running points.** The table at the top updates after every save.
+4. **Final-lap order.** On the final lap, tap **every** rider still on track in the order they cross the line. To fix a mistake, use the ↑ ↓ buttons, type a place number in the box beside a rider, or press ✕ to remove them. Riders not yet in the list are shown under "Not in the order yet". Press **Save final-lap order**; the points include the final sprint straight away.
+5. If someone else saved first, the screen shows the latest values and asks you to check and save again.
+
+Lap gains and losses are not on the Judge screen (Judge Referee / PC).
 
 ### Scratch / 1500
 
@@ -60,7 +64,17 @@ _TODO: fill when Points Race entry screens land._
 - [ ] Enter the winner's time for 1500 (required); optional for Scratch in V1.
 - [ ] In a combined 1500, add a time for each category winner if you have one (optional; combined races cannot set records).
 
-_TODO: fill when Scratch / 1500 entry screens land._
+What the server already does (the phone screen is still to come, so this is for now only visible through the API):
+
+- Results can be entered once the race is `racing` or `provisional`, and not after it is `official`, `corrected` or `cancelled`.
+- A draw shares a place and the next rider skips it: 21 = 1, 22 = 2, 23 = 2, 24 = 4.
+- Riders with DNS, WD, DNQ, DNF, DSQ or WBC cannot be given a place.
+- The winner's time is saved in milliseconds. In a draw for first in the 1500, both riders get the winner's time.
+- Moving a 1500 to `provisional` is blocked until the winner's time is in.
+- Moving a Scratch or 1500 to `provisional` with places missing (top 3, or any finisher in a combined race) shows a warning that lists the missing riders. You can go ahead once you confirm the warning.
+- Two phones saving at once: the second save gets "This was changed by another official; reload and check".
+
+_TODO: fill in the screen steps when the Scratch / 1500 entry screens land._
 
 ## Connection
 

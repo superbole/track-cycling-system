@@ -12,7 +12,7 @@ import {
   type MeetingResponse,
   type RaceResponse,
 } from "@tcs/shared";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { FieldHelp } from "../components/FieldHelp";
 import { InlineError } from "../components/InlineError";
 import { ProgrammeBatchCreate } from "../components/ProgrammeBatchCreate";
@@ -27,6 +27,7 @@ import {
   isRaceVersionConflict,
   patchMeeting,
   publishMeeting,
+  reorderRaces,
   shortenRace,
   updateRace,
   updateRaceStatus,
@@ -38,6 +39,7 @@ import {
   canSelectRaceStatusTarget,
   canShortenPublishedRace,
 } from "../lib/racePermissions";
+import { dropIndexFromPointer, moveItem } from "../lib/programmeReorder";
 import { effectiveOfficialRoles } from "../lib/entryPermissions";
 import { officialRolesEyebrow } from "../lib/officialRoleLabels.js";
 import { canManageStartList } from "../lib/startListPermissions";
@@ -150,6 +152,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
   const [fieldErrors, setFieldErrors] = useState<RaceFieldErrors>({});
   const [editorError, setEditorError] = useState<string | null>(null);
   const [publishError, setPublishError] = useState<string | null>(null);
+  const [reorderError, setReorderError] = useState<string | null>(null);
   const [railError, setRailError] = useState<string | null>(null);
   const [rowError, setRowError] = useState<RowError | null>(null);
   const [cancelError, setCancelError] = useState<string | null>(null);
@@ -165,6 +168,21 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
   const [shortenReason, setShortenReason] = useState("");
   const [shortenError, setShortenError] = useState<string | null>(null);
   const idempotencyBindingRef = useRef<IdempotentWriteBinding | null>(null);
+  const [dragRaceId, setDragRaceId] = useState<string | null>(null);
+  const tbodyRef = useRef<HTMLTableSectionElement | null>(null);
+  const [focusHandleRaceId, setFocusHandleRaceId] = useState<string | null>(null);
+
+  // The handle is disabled while a reorder is saving, which drops keyboard focus. Put it back
+  // on the moved race's handle once the save has finished.
+  useEffect(() => {
+    if (!pending && focusHandleRaceId && tbodyRef.current) {
+      const row = Array.from(tbodyRef.current.querySelectorAll("tr[data-race-id]")).find(
+        (el) => el.getAttribute("data-race-id") === focusHandleRaceId,
+      );
+      row?.querySelector<HTMLButtonElement>(".programme-drag-handle")?.focus();
+      setFocusHandleRaceId(null);
+    }
+  }, [pending, focusHandleRaceId]);
 
   const load = useCallback(async () => {
     setPage({ kind: "loading" });
@@ -456,6 +474,69 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
     }
   };
 
+  /** Move the race at `from` to `to` through one atomic server call (#297). */
+  const reorderProgramme = async (from: number, to: number) => {
+    if (page.kind !== "ok" || from === to) {
+      return;
+    }
+    const next = moveItem(page.races, from, to);
+    if (next.every((race, index) => race.id === page.races[index]?.id)) {
+      return;
+    }
+    const movedId = page.races[from]?.id ?? null;
+    const payload = next.map((race) => ({ id: race.id, version: race.version }));
+    const binding = resolveIdempotencyKey(
+      idempotencyBindingRef.current,
+      `reorder-${JSON.stringify(payload)}`,
+    );
+    idempotencyBindingRef.current = binding;
+    setPending(true);
+    setReorderError(null);
+    setFocusHandleRaceId(movedId);
+    try {
+      const result = await reorderRaces(page.meeting.id, payload, binding.key);
+      idempotencyBindingRef.current = clearIdempotentWriteBinding();
+      setPage({ ...page, races: result.races });
+    } catch (error) {
+      idempotencyBindingRef.current = clearIdempotentWriteBinding();
+      const conflict = isApiError(error) && error.code === "programme_conflict";
+      setReorderError(
+        conflict
+          ? "The programme changed while you were reordering. It has been reloaded; nothing was moved."
+          : isApiError(error)
+            ? error.message
+            : "Reorder failed",
+      );
+      await load();
+    } finally {
+      setPending(false);
+    }
+  };
+
+  const finishDrag = (raceId: string, clientY: number) => {
+    setDragRaceId(null);
+    if (page.kind !== "ok") {
+      return;
+    }
+    const from = page.races.findIndex((race) => race.id === raceId);
+    const rows = tbodyRef.current?.querySelectorAll("tr[data-race-id]");
+    if (from < 0 || !rows || rows.length !== page.races.length) {
+      return;
+    }
+    const rects = Array.from(rows).map((row) => row.getBoundingClientRect());
+    void reorderProgramme(from, dropIndexFromPointer(rects, from, clientY));
+  };
+
+  const onHandleKeyDown = (event: KeyboardEvent, index: number) => {
+    if (event.key === "ArrowUp") {
+      event.preventDefault();
+      void reorderProgramme(index, index - 1);
+    } else if (event.key === "ArrowDown") {
+      event.preventDefault();
+      void reorderProgramme(index, index + 1);
+    }
+  };
+
   const handlePublish = async () => {
     if (page.kind !== "ok") {
       return;
@@ -695,6 +776,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
           ) : null}
         </div>
         <InlineError id="publish-error" message={publishError} testId="publish-error" />
+        <InlineError id="reorder-error" message={reorderError} testId="reorder-error" />
 
         {page.races.length === 0 ? (
           <p className="status__body">No races yet.</p>
@@ -703,6 +785,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
             <table className="entries-table">
               <thead>
                 <tr>
+                  {canEdit ? <th className="programme-col-order">Order</th> : null}
                   <th>Event</th>
                   <th className="programme-col-start-list">Start list</th>
                   <th>Group</th>
@@ -712,9 +795,56 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                   <th />
                 </tr>
               </thead>
-              <tbody>
-                {page.races.map((race) => (
-                  <tr key={race.id}>
+              <tbody ref={tbodyRef}>
+                {page.races.map((race, index) => (
+                  <tr
+                    key={race.id}
+                    data-race-id={race.id}
+                    className={dragRaceId === race.id ? "programme-row--dragging" : undefined}
+                  >
+                    {canEdit ? (
+                      <td className="programme-col-order" data-label="Order">
+                        <button
+                          type="button"
+                          className="programme-drag-handle"
+                          data-testid={`drag-handle-${race.eventNo}`}
+                          aria-label={`Reorder event ${race.eventNo}: drag, or use arrow up and down keys`}
+                          disabled={pending}
+                          onPointerDown={(event) => {
+                            if (event.button !== 0) {
+                              return;
+                            }
+                            event.currentTarget.setPointerCapture(event.pointerId);
+                            setDragRaceId(race.id);
+                          }}
+                          onPointerUp={(event) => finishDrag(race.id, event.clientY)}
+                          onPointerCancel={() => setDragRaceId(null)}
+                          onKeyDown={(event) => onHandleKeyDown(event, index)}
+                        >
+                          ⠿
+                        </button>
+                        <button
+                          type="button"
+                          className="button button--ghost button--small programme-move-button"
+                          data-testid={`move-up-${race.eventNo}`}
+                          aria-label={`Move event ${race.eventNo} up`}
+                          disabled={pending || index === 0}
+                          onClick={() => void reorderProgramme(index, index - 1)}
+                        >
+                          ↑
+                        </button>
+                        <button
+                          type="button"
+                          className="button button--ghost button--small programme-move-button"
+                          data-testid={`move-down-${race.eventNo}`}
+                          aria-label={`Move event ${race.eventNo} down`}
+                          disabled={pending || index === page.races.length - 1}
+                          onClick={() => void reorderProgramme(index, index + 1)}
+                        >
+                          ↓
+                        </button>
+                      </td>
+                    ) : null}
                     <td data-label="Event">{race.eventNo}</td>
                     <td className="programme-col-start-list" data-label="Start list">
                       {canPerform(roles, "view_races") ? (
@@ -731,6 +861,16 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                           className="button button--ghost button--small"
                         >
                           Results
+                        </a>
+                      ) : null}
+                      {race.discipline === "points" &&
+                      (canPerform(roles, "enter_sprint_places") ||
+                        canPerform(roles, "record_lap_gain_loss")) ? (
+                        <a
+                          href={`/meetings/${page.meeting.id}/races/${race.id}/points-entry`}
+                          className="button button--ghost button--small"
+                        >
+                          Enter points
                         </a>
                       ) : null}
                     </td>

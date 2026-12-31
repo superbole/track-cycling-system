@@ -92,3 +92,35 @@ export function isNoAnswerError(error: unknown): boolean {
     [0, 408, 502, 503, 504].includes((error as { status: number }).status)
   );
 }
+
+/** How long a save may wait for an answer before it counts as "Not confirmed". */
+export const SAVE_TIMEOUT_MS = 15_000;
+
+/** Thrown when a save gets no answer within the client timeout. Counts as no answer. */
+export class SaveTimeoutError extends Error {
+  readonly status = 408;
+  constructor() {
+    super("Save timed out");
+    this.name = "SaveTimeoutError";
+  }
+}
+
+/**
+ * Stop waiting for a hung save after `ms`. The request is not cancelled: a retry reuses the
+ * same idempotency key, so a late success on the server cannot produce a second save.
+ */
+export function withSaveTimeout<T>(promise: Promise<T>, ms: number = SAVE_TIMEOUT_MS): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new SaveTimeoutError()), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
