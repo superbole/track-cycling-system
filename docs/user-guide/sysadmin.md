@@ -167,13 +167,26 @@ Use `restore --new-key`. It restores the bundle, then replaces `qr_signing_key` 
 
 Phone cameras need a secure context to scan QR codes in-app (SPEC.md 2.5).
 
-`compose.yaml` does **not** include Caddy yet. The app listens on HTTP port `8080`. Put TLS in front of that port on the host until compose ships a Caddy sidecar (SPEC.md 9.4 expects optional Caddy).
+`compose.yaml` includes an optional **Caddy** sidecar (profile `https`, config in `deploy/Caddyfile`). It terminates TLS with Caddy's local CA (`tls internal`) and proxies to the app on the compose network. Caddy's CA and certificate keys live on their own volume (`tcs-caddy-data`), not on `tcs-data`; the app never reads them. No keys or certificates are committed to the repo.
 
-1. At home: create a local CA with **mkcert**, or run **Caddy** on the host with `tls internal`.
-2. Issue a certificate for the server's LAN name and IP (for example `tcs.local` and `192.168.10.1`). Reverse-proxy HTTPS to `127.0.0.1:8080`.
-3. Install the local CA on each official's phone once (Android: Settings → Security → Install certificate; iPhone: install profile, then enable full trust). Do this at home or briefing. Never rely on mid-race install.
-4. Cloud pilots use the provider's normal HTTPS certificate; no phone CA install needed.
-5. Fallback: the phone's built-in camera app opens the QR login link; the certificate must still be trusted for a clean login.
+1. At home, set in `.env`:
+   ```
+   TCS_HTTPS_HOSTS=tcs.local, 192.168.10.1   # laptop LAN name and IP
+   TCS_PUBLIC_URL=https://tcs.local          # address encoded in the QR codes
+   ```
+   Give the laptop a fixed LAN IP (or DHCP reservation) so the certificate stays valid.
+2. Start with `docker compose --profile https up -d`. Caddy listens on 443 (port 80 redirects to HTTPS). Check `https://tcs.local/api/v1/health` from the laptop.
+3. Export the local root certificate: `docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt ./tcs-root.crt`. This is the **public** certificate only; share it by USB or a local file share. Never copy `root.key`.
+4. Install `tcs-root.crt` on each official's phone once, at home or the briefing, never mid-race:
+   - **Android:** Settings → Security (or Security & privacy) → More security settings → Encryption & credentials → Install a certificate → **CA certificate** → choose the file (accept the warning).
+   - **iPhone:** open the file (AirDrop/Files/local link) → Settings → "Profile Downloaded" → Install. Then Settings → General → About → Certificate Trust Settings → enable full trust for the Caddy local CA.
+5. Name resolution: `tcs.local` needs mDNS on the venue LAN (iPhones support it; some Android versions do not). If it fails, use the IP address in `TCS_HTTPS_HOSTS` and `TCS_PUBLIC_URL` instead.
+6. Cloud pilots use the provider's normal HTTPS certificate; no phone CA install needed, and the `https` profile is not used.
+7. Fallback: the phone's built-in camera app opens the QR login link; the certificate must still be trusted for a clean login.
+8. `TCS_TRUST_PROXY` is optional: forwarded client IPs are only trusted if you set it to Caddy's address on the compose network. Leave it empty if unsure.
+9. If the laptop IP or name changes, update `TCS_HTTPS_HOSTS` and `TCS_PUBLIC_URL`, restart, and print new QR codes.
+
+Without the `https` profile the app serves plain HTTP on port `8080`. If the venue provides a real domain with a publicly trusted certificate, use that in place of the local CA (no phone setup).
 
 Until TLS is in front of the app, phones can still reach `http://<lan-ip>:8080` for a dry-run of health and page load. In-app camera QR scan needs HTTPS. Plain HTTP on an isolated LAN also needs `TCS_COOKIE_SECURE=false` (or the local-HTTP default) so session cookies stick; prefer finishing local HTTPS instead (see Session cookies above).
 
@@ -242,16 +255,17 @@ cp .env.example .env
 # Set at least:
 #   TCS_MODE=local
 #   TCS_ADMIN_PASSWORD=...
-#   TCS_PUBLIC_URL=https://tcs.local   # or https://<laptop-lan-ip>, after TLS is in front of 8080
+#   TCS_PUBLIC_URL=https://tcs.local   # or https://<laptop-lan-ip>
+#   TCS_HTTPS_HOSTS=tcs.local, 192.168.10.1
 #   TCS_BACKUP_HOST_DIR=/mnt/usb-backup
 #   TCS_BACKUP_DIR=/backup
 #   TCS_DEMO_MODE=false
 
-docker compose up --build -d
+docker compose --profile https up --build -d
 curl -sS http://127.0.0.1:8080/api/v1/health
 ```
 
-1. Put TLS in front of port 8080 (see Local HTTPS above). Compose does not ship Caddy yet.
+1. Local HTTPS is the Caddy `https` profile above.
 2. Connect the laptop to venue Wi-Fi (or run an access point). Phones join the same LAN.
 3. Install the local CA on officials' phones before race day.
 4. Confirm health at the dry run. QR login API is available (`POST /api/v1/auth/qr`); the phone login screen still lands with later UI work.

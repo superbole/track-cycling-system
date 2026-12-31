@@ -1,6 +1,7 @@
 import { RaceResponseSchema, RaceResultsResponseSchema, type AuthMeResponse } from "@tcs/shared";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { formatWinnerTime, recordCell } from "../lib/recordLabels";
 import { RaceResultsReviewPage } from "./RaceResultsReviewPage";
 
 const meetingId = "00000000-0000-4000-8000-0000000000aa";
@@ -85,6 +86,7 @@ const u2 = row(3, "u23-men", 3, 3, 2);
 const results = RaceResultsResponseSchema.parse({
   raceId,
   resultsVersion: 1,
+  recordCheck: { status: "not_applicable", message: null, pendingSignOff: false },
   overall: [e1, u1, u2],
   categories: [
     {
@@ -125,6 +127,7 @@ describe("RaceResultsReviewPage", () => {
     vi.mocked(api.fetchRaceResults).mockResolvedValue({
       raceId,
       resultsVersion: 0,
+      recordCheck: { status: "not_applicable", message: null, pendingSignOff: false },
       overall: [],
       categories: [],
     });
@@ -140,5 +143,72 @@ describe("RaceResultsReviewPage", () => {
     } as unknown as AuthMeResponse);
     render(<RaceResultsReviewPage meetingId={meetingId} raceId={raceId} />);
     await waitFor(() => expect(screen.getByText(/outside your session scope/)).toBeTruthy());
+  });
+
+  it("shows a pending record flag and the combined-race message for a 1500m", async () => {
+    const flagged = {
+      ...row(1, "elite-men", 1, 1, null),
+      winnerTimeMs: 109_800,
+      recordFlag: "national_broken" as const,
+    };
+    vi.mocked(api.fetchAuthMe).mockResolvedValue(pcAuth);
+    vi.mocked(api.fetchRace).mockResolvedValue({
+      ...race,
+      discipline: "1500m",
+      categories: ["elite-men"],
+    });
+    vi.mocked(api.fetchRaceResults).mockResolvedValue(
+      RaceResultsResponseSchema.parse({
+        raceId,
+        resultsVersion: 2,
+        recordCheck: { status: "checked", message: null, pendingSignOff: true },
+        overall: [flagged],
+        categories: [
+          {
+            categoryId: "elite-men",
+            name: "Elite Men",
+            results: [flagged],
+            subClassifications: [],
+          },
+        ],
+      }),
+    );
+    render(<RaceResultsReviewPage meetingId={meetingId} raceId={raceId} />);
+    await waitFor(() => expect(screen.getByTestId("record-pending")).toBeTruthy());
+    const table = within(screen.getByTestId("results-overall-table"));
+    expect(table.getByText("1:49.80")).toBeTruthy();
+    expect(table.getByText(/Record\? — awaiting sign-off \(National record broken\)/)).toBeTruthy();
+    expect(screen.queryByTestId("record-check-note")).toBeNull();
+  });
+
+  it("shows why a 1500m was not checked against records", async () => {
+    const message = "Not checked against records: distance ridden 1371 m";
+    vi.mocked(api.fetchAuthMe).mockResolvedValue(pcAuth);
+    vi.mocked(api.fetchRace).mockResolvedValue({
+      ...race,
+      discipline: "1500m",
+      categories: ["elite-men"],
+    });
+    vi.mocked(api.fetchRaceResults).mockResolvedValue({
+      raceId,
+      resultsVersion: 1,
+      recordCheck: { status: "not_checked_distance", message, pendingSignOff: false },
+      overall: [],
+      categories: [],
+    });
+    render(<RaceResultsReviewPage meetingId={meetingId} raceId={raceId} />);
+    await waitFor(() => expect(screen.getByTestId("record-check-note").textContent).toBe(message));
+    expect(screen.queryByTestId("record-pending")).toBeNull();
+  });
+
+  it("formats times and the signed-off label", () => {
+    expect(formatWinnerTime(110_000)).toBe("1:50.00");
+    expect(formatWinnerTime(null)).toBe("");
+    const signed = {
+      ...row(1, "elite-men", 1, 1, null),
+      recordFlag: "national_equalled" as const,
+      recordSignedOff: true,
+    };
+    expect(recordCell(signed)).toBe("National record equalled (signed off)");
   });
 });

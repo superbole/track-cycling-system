@@ -1,5 +1,6 @@
 # Single-container deploy for cloud and race-laptop (SPEC.md 2.3, 2.4, 9.4).
-# Optional local HTTPS (Caddy) can be added later; cloud pilots use the provider's TLS.
+# Optional local HTTPS: `docker compose --profile https up -d` adds the Caddy
+# sidecar (deploy/Caddyfile). Cloud pilots use the provider's TLS.
 #
 # Second-location backups (USB): set TCS_BACKUP_HOST_DIR to the host mount and
 # TCS_BACKUP_DIR=/backup. The container user is uid 10001; that path must be
@@ -33,6 +34,29 @@ services:
       - ${TCS_BACKUP_HOST_DIR:-./.tcs-backup-unused}:/backup
     restart: unless-stopped
 
+  # Optional local HTTPS (SPEC.md 2.5). Enabled by the `https` profile.
+  # Its CA and certificate keys live on caddy-data, not tcs-data.
+  caddy:
+    image: caddy:2
+    container_name: tcs-caddy
+    profiles: ["https"]
+    depends_on:
+      - tcs
+    ports:
+      - "${TCS_HTTPS_PORT:-443}:443"
+      - "${TCS_HTTP_PORT:-80}:80"
+    environment:
+      TCS_HTTPS_HOSTS: ${TCS_HTTPS_HOSTS:-tcs.local}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    restart: unless-stopped
+
 volumes:
   tcs-data:
     name: tcs-data
+  caddy-data:
+    name: tcs-caddy-data
+  caddy-config:
+    name: tcs-caddy-config
