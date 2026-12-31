@@ -107,4 +107,13 @@ describe("generateRaceGroupName", () => {
   it("returns an empty string for no categories", () => {
     expect(generateRaceGroupName([])).toBe("");
   });
+  it("handles very long runs of spaces in linear time", () => {
+    const gap = " ".repeat(100_000);
+    const started = Date.now();
+    expect(generateRaceGroupName([`Elite${gap}Men`, `U23${gap}Men`])).toBe("Elite & U23 Men");
+    expect(generateRaceGroupName([`Elite${gap}Men`, `U23${gap}Women`])).toContain(" / ");
+    expect(generateRaceGroupName([`Elite${gap}`, `U23${gap}!`])).toContain(" / ");
+    // Generous limit: a backtracking regex would take far longer than this.
+    expect(Date.now() - started).toBeLessThan(5000);
+  });
 });

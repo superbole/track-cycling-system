@@ -124,15 +124,38 @@ export function generateRaceGroupName(categoryNames: readonly string[]): string 
   if (names.length <= 1) {
     return names[0] ?? "";
   }
-  const lastWords = names.map((name) => name.split(/\s+/).slice(-1)[0]!.toLowerCase());
+  const parts = names.map(splitLastWord);
+  const lastWords = parts.map((p) => p.last.toLowerCase());
   const sharedSuffix = lastWords.every((word) => word === lastWords[0]);
-  const allMultiWord = names.every((name) => /\s/.test(name));
+  const allMultiWord = parts.every((p) => p.stem !== "");
   if (sharedSuffix && allMultiWord) {
-    const suffix = names[0]!.split(/\s+/).slice(-1)[0]!;
-    const stems = names.map((name) => name.replace(/\s+\S+$/, ""));
-    return `${stems.join(" & ")} ${suffix}`;
+    const stems = parts.map((p) => p.stem);
+    return `${stems.join(" & ")} ${parts[0]!.last}`;
   }
   return names.join(" / ");
+}
+
+/**
+ * Split a trimmed name into everything before its last word and the last word,
+ * using a single linear scan (no backtracking regex on user-supplied text).
+ * `stem` is "" when the name is a single word.
+ */
+function splitLastWord(name: string): { stem: string; last: string } {
+  let end = name.length;
+  let i = end - 1;
+  while (i >= 0 && !isWhitespace(name.charCodeAt(i))) {
+    i -= 1;
+  }
+  const last = name.slice(i + 1, end);
+  end = i + 1;
+  while (end > 0 && isWhitespace(name.charCodeAt(end - 1))) {
+    end -= 1;
+  }
+  return { stem: name.slice(0, end), last };
+}
+
+function isWhitespace(code: number): boolean {
+  return code === 32 || (code >= 9 && code <= 13) || code === 160 || code === 0xfeff;
 }
 
 /**
