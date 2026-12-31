@@ -962,8 +962,14 @@ body {
 @media (min-width: 720px) {
   .officials-list__item {
     flex-direction: row;
+    flex-wrap: wrap;
     align-items: flex-start;
     justify-content: space-between;
+  }
+
+  .officials-list__item > .form__hint {
+    flex-basis: 100%;
+    margin: 0;
   }
 }
 

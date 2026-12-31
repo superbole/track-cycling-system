@@ -1,3 +1,4 @@
+import { FormError } from "../components/FormError";
 import {
   ApiErrorResponseSchema,
   AuditListResponseSchema,
@@ -126,9 +127,9 @@ export function AuditLogPage() {
       ) : null}
 
       {state.kind === "error" ? (
-        <p className="status__body status__body--error" data-testid="audit-error">
-          {state.message}
-        </p>
+        <section className="status">
+          <FormError message={state.message} testId="audit-error" />
+        </section>
       ) : null}
 
       {state.kind === "ok" ? (
