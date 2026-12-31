@@ -22,6 +22,8 @@ import {
   updateStartListRiderStatus,
 } from "../api";
 import { DemoRoleBanner } from "../components/DemoRoleBanner";
+import { InlineError } from "../components/InlineError";
+import { focusFirstError } from "../lib/formErrors";
 import { StartListRiderRow } from "../components/start-list/StartListRiderRow";
 import { disciplineLabel } from "../lib/disciplineLabel";
 import { RiderStatusLegend } from "../components/RiderStatusLegend";
@@ -110,7 +112,9 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
   const [page, setPage] = useState<PageState>({ kind: "loading" });
   const [draft, setDraft] = useState<DraftState | null>(null);
   const [baseline, setBaseline] = useState<DraftState | null>(null);
-  const [formError, setFormError] = useState<string | null>(null);
+  const [toolbarError, setToolbarError] = useState<string | null>(null);
+  const [rowError, setRowError] = useState<{ entryId: string; message: string } | null>(null);
+  const [focusTick, setFocusTick] = useState(0);
   const [pending, setPending] = useState(false);
   const [draggingEntryId, setDraggingEntryId] = useState<string | null>(null);
   const [dropPreview, setDropPreview] = useState<PointerDropHit | null>(null);
@@ -218,12 +222,27 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
       .sort((a, b) => a.startPosition - b.startPosition);
   }, [page]);
 
+  useEffect(() => {
+    if (focusTick > 0) {
+      focusFirstError(document.querySelector('[data-testid="start-list-page"]'));
+    }
+  }, [focusTick]);
+
+  const clearErrors = () => {
+    setToolbarError(null);
+    setRowError(null);
+  };
+  const showToolbarError = (message: string) => {
+    setToolbarError(message);
+    setFocusTick((tick) => tick + 1);
+  };
+
   const saveList = async (seed: boolean) => {
     if (page.kind !== "ok" || !draft || !canEditRows) {
       return;
     }
     setPending(true);
-    setFormError(null);
+    clearErrors();
     const entries = buildPutEntries(page.startList, draft, useRailSides);
     const fingerprint = `start-list-put-${raceId}-${JSON.stringify(entries)}-${seed}`;
     const binding = resolveIdempotencyKey(idempotencyBindingRef.current, fingerprint);
@@ -241,7 +260,7 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
       setPage({ kind: "ok", auth: page.auth, meeting: page.meeting, race, startList });
     } catch (error) {
       if (isStartListVersionConflict(error)) {
-        setFormError(error.message);
+        showToolbarError(error.message);
         syncDraftFromList(error.current, useRailSides);
         const race = await fetchRace(raceId);
         setPage({
@@ -252,7 +271,7 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
           startList: error.current,
         });
       } else {
-        setFormError(isApiError(error) ? error.message : "Save failed");
+        showToolbarError(isApiError(error) ? error.message : "Save failed");
       }
     } finally {
       setPending(false);
@@ -272,7 +291,7 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
       }
     }
     setPending(true);
-    setFormError(null);
+    clearErrors();
     const binding = resolveIdempotencyKey(
       idempotencyBindingRef.current,
       `start-list-${close ? "close" : "open"}-${raceId}-${page.race.version}`,
@@ -286,7 +305,7 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
       syncDraftFromList(startList, useRailSides);
       setPage({ kind: "ok", auth: page.auth, meeting: page.meeting, race, startList });
     } catch (error) {
-      setFormError(isApiError(error) ? error.message : "Update failed");
+      showToolbarError(isApiError(error) ? error.message : "Update failed");
     } finally {
       setPending(false);
     }
@@ -317,7 +336,7 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
       return;
     }
     setPending(true);
-    setFormError(null);
+    clearErrors();
     const binding = resolveIdempotencyKey(
       idempotencyBindingRef.current,
       `status-${row.entryId}-${nextStatus ?? "clear"}-${row.version}-${JSON.stringify(extra ?? {})}`,
@@ -333,12 +352,17 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
       applyStatusResponse(startList);
     } catch (error) {
       if (isStartListVersionConflict(error)) {
-        setFormError(STATUS_VERSION_CONFLICT_MESSAGE);
+        setRowError({ entryId: row.entryId, message: STATUS_VERSION_CONFLICT_MESSAGE });
+        setFocusTick((tick) => tick + 1);
         const race = await fetchRace(raceId);
         setPage((prev) => (prev.kind === "ok" ? { ...prev, race } : prev));
         applyStatusResponse(error.current);
       } else {
-        setFormError(isApiError(error) ? error.message : "Status update failed");
+        setRowError({
+          entryId: row.entryId,
+          message: isApiError(error) ? error.message : "Status update failed",
+        });
+        setFocusTick((tick) => tick + 1);
       }
     } finally {
       setPending(false);
@@ -455,6 +479,7 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
                 statusRowFocus={statusRowFocus}
                 swipe={swipe}
                 onSwipeAction={(action) => onSwipeAction(row, action)}
+                {...(rowError?.entryId === entryId ? { errorMessage: rowError.message } : {})}
                 readOnlyStatus={readOnly ? row.status : null}
                 dropTargetProps={{
                   "data-drop-section": section,
@@ -521,12 +546,6 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
         {note ? <p className="start-list-note">{note}</p> : null}
       </header>
 
-      {formError ? (
-        <p className="status__body status__body--error" role="alert">
-          {formError}
-        </p>
-      ) : null}
-
       {canManage ? (
         <div className="start-list-toolbar">
           {canEditRows && missingCount > 0 ? (
@@ -561,6 +580,7 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
           ) : null}
         </div>
       ) : null}
+      <InlineError id="start-list-toolbar-error" message={toolbarError} testId="start-list-error" />
 
       <section className="start-list-body">
         {orderedActiveIds(draft, useRailSides).length === 0 && scratchRows.length === 0 ? (
@@ -602,6 +622,9 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
                         onSwipeAction={() => {}}
                         {...(row.status === "DNS" || row.status === "WD"
                           ? { scratchStatusLabel: row.status }
+                          : {})}
+                        {...(rowError?.entryId === row.entryId
+                          ? { errorMessage: rowError.message }
                           : {})}
                         {...(canClear ? { onClearScratch: () => void setStatus(row, null) } : {})}
                       />

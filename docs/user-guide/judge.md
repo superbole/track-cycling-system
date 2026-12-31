@@ -5,7 +5,7 @@
 
 ## What this role does
 
-Record sprint places, finishing orders, Points Race final-lap order, and 1500m winner times.
+Record sprint places, finishing orders, Points Race final-lap order, and 1500 winner times.
 
 ## Sign in
 
@@ -17,8 +17,8 @@ Record sprint places, finishing orders, Points Race final-lap order, and 1500m w
 Allowed (see SPEC.md 5.6):
 
 - View races, start lists and results
-- Enter sprint places (top 4), Points Race final-lap order, Scratch / 1500m finishing order
-- Enter manual 1500m stopwatch times
+- Enter sprint places (top 4), Points Race final-lap order, Scratch / 1500 finishing order
+- Enter manual 1500 stopwatch times
 - Move a race to `racing` or `provisional` (decided 25 Dec)
 
 Not allowed:
@@ -53,14 +53,14 @@ The same legend is shown under the start list on officials' screens. Use the **R
 
 _TODO: fill when Points Race entry screens land._
 
-### Scratch / 1500m
+### Scratch / 1500
 
 - [ ] Enter finishing order (top 3 required; every finisher in a combined race).
 - [ ] Mark draws when riders cannot be separated.
-- [ ] Enter the winner's time for 1500m (required); optional for Scratch in V1.
-- [ ] In a combined 1500m, add a time for each category winner if you have one (optional; combined races cannot set records).
+- [ ] Enter the winner's time for 1500 (required); optional for Scratch in V1.
+- [ ] In a combined 1500, add a time for each category winner if you have one (optional; combined races cannot set records).
 
-_TODO: fill when Scratch / 1500m entry screens land._
+_TODO: fill when Scratch / 1500 entry screens land._
 
 ## Connection
 
