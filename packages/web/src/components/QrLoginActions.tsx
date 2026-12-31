@@ -4,13 +4,15 @@ export type QrLoginActionsProps = {
   loginUrl: string;
   /** Who the link signs in, used in the warning text. */
   who: string;
+  /** Set false when the caller shows the sign-in warning once for a group of cards. */
+  showWarning?: boolean;
 };
 
 /**
  * "Copy link" and "Open on this device" actions shown next to a login QR code.
  * Hidden when printing (buttons are print-hidden by the global print styles).
  */
-export function QrLoginActions({ loginUrl, who }: QrLoginActionsProps) {
+export function QrLoginActions({ loginUrl, who, showWarning = true }: QrLoginActionsProps) {
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -65,10 +67,12 @@ export function QrLoginActions({ loginUrl, who }: QrLoginActionsProps) {
       <p className="status__body qr-actions__status" role="status" data-testid="qr-copy-status">
         {copied ? "Copied" : copyFailed ? "Could not copy. Select the link above instead." : ""}
       </p>
-      <p className="status__body qr-actions__warning">
-        Opening the link signs this browser in as {who}. Use a private window if you want to stay
-        signed in as yourself.
-      </p>
+      {showWarning ? (
+        <p className="status__body qr-actions__warning" data-testid="qr-sign-in-warning">
+          Opening the link signs this browser in as {who}. Use a private window if you want to stay
+          signed in as yourself.
+        </p>
+      ) : null}
     </div>
   );
 }

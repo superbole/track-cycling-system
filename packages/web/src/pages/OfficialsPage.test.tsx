@@ -145,6 +145,8 @@ describe("OfficialsPage confirmations", () => {
     await screen.findByTestId("officials-list");
     fireEvent.click(screen.getByTestId("open-print-sheet"));
     await screen.findByTestId("qr-sheet");
+    expect(screen.getAllByTestId("qr-sheet-warning")).toHaveLength(1);
+    expect(screen.queryByTestId("qr-sign-in-warning")).not.toBeInTheDocument();
     expect(screen.getByTestId("qr-copy-link")).toBeInTheDocument();
     expect(screen.getByTestId("qr-open-here")).toHaveAttribute(
       "href",

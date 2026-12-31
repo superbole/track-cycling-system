@@ -1007,6 +1007,7 @@ body {
   .shell__nav,
   .demo-banner,
   .qr-actions,
+  .qr-sheet__warning,
   .button {
     display: none !important;
   }
