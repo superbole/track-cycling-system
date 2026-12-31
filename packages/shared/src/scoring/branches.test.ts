@@ -133,6 +133,41 @@ describe("applyRelegations — branch coverage", () => {
     ]);
   });
 
+  it("treats duplicate REL rows for one entry once", () => {
+    const out = applyRelegations(placed, [
+      row("a", "REL", { relToPlace: 3 }),
+      row("a", "REL", { relToPlace: 3 }),
+      row("b"),
+      row("c"),
+    ]);
+    expect(out.placed).toEqual([
+      { entryId: "b", place: 1 },
+      { entryId: "c", place: 2 },
+      { entryId: "a", place: 3 },
+    ]);
+    expect(new Set(out.placed.map((r) => r.entryId)).size).toBe(3);
+    expect(new Set(out.placed.map((r) => r.place)).size).toBe(3);
+    expect(out.warnings).toEqual([]);
+  });
+
+  it("names the actual final place when a conflict is at the last place", () => {
+    const out = applyRelegations(placed, [
+      row("a", "REL", { relToPlace: 3 }),
+      row("b", "REL", { relToPlace: 3 }),
+      row("c"),
+    ]);
+    expect(out.placed).toEqual([
+      { entryId: "c", place: 1 },
+      { entryId: "a", place: 2 },
+      { entryId: "b", place: 3 },
+    ]);
+    const conflicts = out.warnings.filter((w) => w.code === "rel_place_conflict");
+    expect(conflicts).toHaveLength(1);
+    expect(conflicts[0]?.entryIds).toEqual(["b"]);
+    expect(conflicts[0]?.message).toContain("placed 3 instead");
+    expect(conflicts[0]?.message).not.toContain("placed 4");
+  });
+
   it("never lets one relegation undo another (draw in place 1, two RELs to place 2)", () => {
     const dup = [
       { entryId: "m", place: 1 },
