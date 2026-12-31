@@ -104,6 +104,12 @@ describe("parseProgrammeRows", () => {
     ]);
   });
 
+  it("documents the ambiguity: 1,500 is 1500 and 1.500 is 1.5, never the other way round", () => {
+    const result = parse(['1,scratch,,Elite Men,"1,500",m,', '2,scratch,,Elite Women,"1.500",km,']);
+    expect(result.errors).toEqual([]);
+    expect(result.races.map((r) => r.distanceValue)).toEqual([1500, 1.5]);
+  });
+
   it("still reads a decimal comma as a decimal", () => {
     const result = parse(['1,scratch,,Elite Men,"2,5",km,', "2,scratch,,Elite Women,2.5,km,"]);
     expect(result.errors).toEqual([]);

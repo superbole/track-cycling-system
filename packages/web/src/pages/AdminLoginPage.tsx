@@ -1,3 +1,4 @@
+import { FormError } from "../components/FormError";
 import { useState, type FormEvent } from "react";
 import { adminLogin, isApiError } from "../api";
 
@@ -64,15 +65,16 @@ export function AdminLoginPage() {
             disabled={pending}
             data-testid="admin-password"
           />
-          <button className="button" type="submit" disabled={pending || password.length === 0}>
+          <button
+            className="button"
+            type="submit"
+            disabled={pending || password.length === 0}
+            aria-describedby={error ? "admin-login-error" : undefined}
+          >
             {pending ? "Signing in…" : "Sign in"}
           </button>
+          <FormError id="admin-login-error" message={error} testId="admin-login-error" />
         </form>
-        {error ? (
-          <p className="status__body status__body--error" data-testid="admin-login-error">
-            {error}
-          </p>
-        ) : null}
       </section>
     </div>
   );

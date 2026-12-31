@@ -14,6 +14,7 @@ export type RaceWriteErrorCode =
   | "start_list_race_underway"
   | "start_list_drop_forbidden"
   | "entry_not_eligible"
+  | "entry_not_on_race"
   | "start_list_row_missing"
   | "status_before_start_only"
   | "ridden_distance_out_of_bounds"
@@ -30,7 +31,9 @@ export type RaceWriteErrorCode =
   | "winner_time_invalid"
   | "winner_time_required"
   | "results_incomplete"
-  | "race_not_started";
+  | "race_not_started"
+  | "record_sign_off_not_allowed"
+  | "no_record_flags";
 
 export class RaceWriteError extends Error {
   readonly code: RaceWriteErrorCode;

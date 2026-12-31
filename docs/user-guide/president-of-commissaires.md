@@ -31,6 +31,20 @@ Not allowed:
 - Delete a race (nobody can in V1)
 - Wipe laptop, full audit log, or admin-only demo mode (System Admin)
 
+### Status legend
+
+| Code | Meaning | Result |
+|---|---|---|
+| DNS | Did not start | Listed with the code, no place |
+| DNF | Did not finish | Listed after placed riders, no place |
+| DSQ | Disqualified | Listed after placed riders, no place; riders below move up; sprints already scored stand |
+| WBC | Withdrawn by commissaires | Takes the last place still available on the track and counts as an official finish; the rider withdrawn first is placed lowest |
+| REL | Relegated | Moves down to the given place, in the final result only |
+| WD | Withdrawn | Listed with the code, no place |
+| DNQ | Did not qualify | Listed with the code, no place |
+
+The same legend is shown under the start list on officials' screens. Use the **Rider status** panel to set or clear a code, add an optional note, and (for REL) the place the rider moves to. DNF, DSQ, WBC and REL need the race to be under way (PC can set them at any time). Every change is audited.
+
 ## V1 workflows
 
 - [ ] Review entries, statuses, sprints, lap events, final-lap order, results and category split.
@@ -48,7 +62,13 @@ Not allowed:
 
 Open **Programme**, then **Results** next to the race (`/meetings/{meetingId}/races/{raceId}/results`). The page shows the **overall** result for the whole field as ridden, then the same order split by each rider's original category. In a combined race (for example Elite and U23 Men) the Elite table counts Elite and U23 riders together, and a **U23 sub-classification** table lists U23 riders only. All places come from the one overall order; nothing is retyped. Riders with a status (DNF, DNS and so on) show a dash instead of a place. Showing U23 places to spectators is a later release.
 
-_TODO: fill when PC sign-off / reopen screens land._
+### 1500m record flags
+
+A 1500m winner's time that matches or beats the national record (and the provincial record, when provincial records are loaded) is flagged automatically. The flag shows as **Record? — awaiting sign-off** until you or the Judge Referee confirm it. If a time beats both, the national flag is kept. Draws for first share the time and the flag.
+
+Records are checked only when the race is a single category and the distance ridden is within 1 m of 1500 m. Otherwise the results page says **Not checked against records: combined race** or **Not checked against records: distance ridden 1371 m** (the actual distance). Missing records never block a race.
+
+Confirming a flag (`POST /api/v1/races/{id}/record-sign-off`, race `provisional` or `corrected`) marks it signed off. If the time or flag later changes, the confirmation is cleared and the flag is pending again. The full sign-off and reopen screens are still to come.
 
 ## Audit
 

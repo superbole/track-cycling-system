@@ -29,6 +29,8 @@ export {
   DemoSwitchRoleRequestSchema,
   LogoutResponseSchema,
   QrLoginRequestSchema,
+  DevicePublicKeySchema,
+  type DevicePublicKey,
   type AdminLoginRequest,
   type AuthMeResponse,
   type DemoSwitchRoleRequest,
@@ -228,6 +230,14 @@ export {
 
 export {
   OfficialsListResponseSchema,
+  MAX_SLOT_CODES_PER_MINT,
+  SLOT_CODE_LABEL_HINT,
+  MintSlotCodesBodySchema,
+  MintSlotCodesResponseSchema,
+  SlotCodeResponseSchema,
+  type MintSlotCodesBody,
+  type MintSlotCodesResponse,
+  type SlotCodeResponse,
   OfficialIdParamsSchema,
   OfficialListItemSchema,
   OfficialTokenSummarySchema,
@@ -315,15 +325,36 @@ export {
 } from "./finish-order.js";
 
 export {
+  LIVE_EVENT_TYPES,
+  LIVE_HEARTBEAT_INTERVAL_MS,
+  LIVE_STALE_AFTER_MS,
+  LiveEventDataSchema,
+  LiveEventTypeSchema,
+  LiveEventsQuerySchema,
+  LiveSnapshotRaceSchema,
+  LiveSnapshotResponseSchema,
+  type LiveEventData,
+  type LiveEventType,
+  type LiveEventsQuery,
+  type LiveSnapshotRace,
+  type LiveSnapshotResponse,
+} from "./live.js";
+
+export {
+  RECORD_CHECK_STATUSES,
   RECORD_FLAGS,
   RaceResultRowSchema,
   RaceResultsCategorySchema,
   RaceResultsResponseSchema,
   RaceResultsSubClassificationSchema,
+  RecordCheckSchema,
   RecordFlagSchema,
+  RecordSignOffResponseSchema,
   type RaceResultRow,
   type RaceResultsCategory,
   type RaceResultsResponse,
+  type RecordCheck,
+  type RecordSignOffResponse,
 } from "./results.js";
 
 export {

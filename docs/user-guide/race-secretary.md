@@ -46,7 +46,7 @@ Not allowed:
 - Meeting edits use `PATCH /api/v1/meetings/{id}` with `If-Match` / `version` and an `Idempotency-Key`. After publication, meeting details cannot be edited.
 - [ ] Open **Programme** (`/meetings/{meetingId}/programme`) and add races (Points Race, Scratch Race, 1500 straight finals).
 - [ ] Set event number, group name, categories, distance (value + unit `m`, `km`, or `laps`). Laps and ridden distance are computed from the meeting track length.
-- The Programme table's **Distance** column shows the entered distance and lap count (for example `10 km · 40 laps`, or `40 laps`). Hover or focus the value for the full laps and ridden distance; the editor preview shows the same. If the ridden distance differs from laps × track length (start line moved), a "Ridden … m" note appears under the value — check it before publication, because it is used for record checks.
+- The Programme table's **Distance** column shows the entered distance and lap count (for example `10 km · 40 laps`, or `40 laps`). Tap, click, or press Enter or Space on the value (it is a button) to show or hide the full laps and ridden distance underneath; the editor preview shows the same. If the ridden distance differs from laps × track length (start line moved), a "Ridden … m" note appears under the value — check it before publication, because it is used for record checks.
 - [ ] For Points Race, sprint interval defaults from track length (10 laps on 250 m, 8 on 333.33 m, 5 on 457 m) and can be overridden per race until publication; after publication it is locked like distance fields.
 - [ ] For combined categories, use **Use shortest** when single-category races already exist in the programme (shortest ridden distance among those categories).
 - [ ] Change race state with the status dropdown (`scheduled` through `cancelled`). `official` and `corrected` are set only via sign-off/reopen (not this screen). Cancelling requires a reason; you cannot change the reason by cancelling again. Races are never deleted.
@@ -56,6 +56,7 @@ Not allowed:
 - [ ] **Publish programme** when ready (`POST /api/v1/meetings/{id}/publish` with `Idempotency-Key` and meeting `version`). After publication, distance fields are locked for every role.
 
 - [ ] **Import programme** (button on the draft Programme page, `/meetings/{meetingId}/programme/import`): add many races from an `.xlsx` or `.csv` file. Download the sample, fill in `event_no`, `discipline`, `group_name` (leave empty to build it from the categories), `categories` (separate several with `;`), `distance`, `unit` and optional `sprint_interval` (Points Race only). Run **Dry run** to preview every race with its computed laps and to see row and column errors (unknown categories, duplicate event numbers in the file or already in the programme). Nothing is saved until you press **Import programme**; the import is all-or-nothing and is refused after publication. Works offline at the venue. Limit: 500 races per file.
+  - **Commas in a distance:** a comma followed by exactly three digits (`1,500`, `12,500`) is read as a thousands separator, so `1,500` is 1500, not 1.5. Any other single comma (`2,5`) is a decimal comma, so `2,5` is 2.5. A distance of 1.500 km written with a comma is therefore ambiguous: write it with a point (`1.5` or `1.500`) or give it in metres (`1500`). The unit column does not change this reading.
 - [ ] **Add several races** (button on the draft Programme page): tick one or more disciplines and one or more categories, enter a distance for each discipline (and a sprint interval for Points Race if wanted), then press **Preview races**. One separate race is made for every discipline and category, numbered from the next free event number, with the category name as group name. In the preview you can change the event number, group name or distance of any race, or **Remove** a race, then press **Save**. Either all the races are saved or none are; pressing Save again after a network failure does not create them twice. For one race that combines several categories, use **Add race**.
 - [ ] **Duplicate** (on each race row of a draft programme): opens a new race prefilled with that race's settings and the next free event number. Change what differs and save.
 
@@ -85,6 +86,17 @@ API: `GET /api/v1/programme/sample.csv`, `POST /api/v1/meetings/{id}/programme/i
 - The app shows a **Conflict on save** banner with a one-line summary of the server copy (race number, name, entry version, rider version) above your draft. Choose **Keep my draft** (save again on top of the server version) or **Use server copy** (throw your draft away). There is no side-by-side field diff on this screen yet.
 - A half-entered rider form is kept on the phone as a draft marked **Not saved**. It survives a dropped connection, a page reload (the form reopens with your draft) and a conflict. It is deleted when you save, tap **Discard draft**, or log out, and is never sent automatically. If the server changed the entry since you started the draft, you are asked to **Keep my draft** or **Use server copy**.
 - If a save gets no answer, the page shows **Not confirmed** and your draft stays. Tap **Retry save**; it reuses the same idempotency key, so it cannot save twice (SPEC.md 6.4).
+
+#### Connection indicator and offline (V0.3)
+
+A small pill at the bottom right of every meeting screen shows the connection:
+
+- **Connected** (green): live updates are flowing.
+- **Reconnecting…** (amber): the phone lost the connection or heard nothing for about 40 seconds. It retries by itself with growing pauses and picks up what it missed. It also re-checks when you unlock the phone.
+- **Offline — results are not saved** (red): several retries failed, or the phone has no network.
+
+- While **Offline**, **Add entry / Save changes** is disabled and the form shows **Offline — not saved**. What you typed stays on screen. Save again once the indicator is **Connected**.
+- Other forms (programme, start list, officials) do not block saving offline yet; a save that cannot reach the server simply fails and nothing is recorded.
 
 #### Import entries CSV
 
@@ -119,7 +131,7 @@ On **Programme**, tick **Use rail and blue band on start lists** when the meetin
 - [ ] **Keyboard reorder:** focus the drag handle on a row, then use **Arrow up** / **Arrow down** to move that rider one position (no long-press).
 - [ ] Swipe a rider **left** for **WD** until the race starts; cleared scratch riders return to the list when permitted. **DNS** is recorded by the **Judge Referee** or **PC** (not Race Secretary; Starter is out of the V1 app).
 - [ ] **Close start list** before racing when you are ready. Confirm if you have unsaved order changes. While closed, **Save** on the start list (PUT order/membership) returns **409** `start_list_closed` for Race Secretary; only the PC can reorder (override). **WD** swipes still work after close until the race starts (SPEC.md 5.6). Calling **close** or **reopen** again when the list is already in that state succeeds with **200** and does not advance the race `version` or change `startListClosedAt`. **Close** and **reopen** after the race is **racing** or **provisional** are **PC only**.
-- [ ] **DNF**, **DSQ**, **WBC**, **REL** and **DNQ** are not set from this screen; use the race workflow and permission matrix.
+- [ ] **DNF**, **DSQ**, **WBC** and **REL** are set by the Judge Referee or PC; DNQ is set from the **Rider status** panel under the list (the status legend is shown beneath it).
 - [ ] After close, adding or editing riders on **Entries** for that race's category and discipline is **PC only** (server-enforced; CSV import uses the same rule per row).
 - [ ] If a status change fails because someone else saved the list first, reload and retry (common after a reorder bumps row versions).
 
@@ -133,6 +145,17 @@ API: `GET/PUT /api/v1/races/{id}/start-list`, `POST .../start-list/close` and `.
 - [x] **Generate QR** or **Re-issue QR** (revokes the previous active token and issues a new one). **Revoke** invalidates a leaked token without re-issuing. Both actions ask you to confirm and name the official; confirming your own login warns that you will be logged out on this device.
 - [x] **Printable QR sheet** shows every official with an active token, including the anonymous combined live screen card.
 - [ ] Check active session counts on each token; more than one device may mean a copied QR code.
+
+#### Single-use role codes (API; screen to follow)
+
+- [x] Mint one code per slot for a role, for example three Judge codes, one PC code and one Commentator code: `POST /api/v1/meetings/{id}/slot-codes` with `{ role, slots, labels? }` (needs `Idempotency-Key`). Codes are not tied to a person.
+- [x] The **first device that scans a code claims it**. The code is bound to that device, and every later scan, from any device, is refused with "This code has already been used".
+- [x] **Labels are optional.** Use the least information that helps: a number such as "Judge 1" or initials. Avoid full names and never enter phone numbers (POPIA).
+- [x] If a phone is lost, or the browser data is cleared, **Re-issue** that slot: the old code, its device binding and its sessions are ended and a fresh code is created.
+- [x] Single-use codes never appear on the printable QR sheet. The live screen keeps its anonymous read-only token.
+- [x] If a phone scans its own code a second time (for example after the login cookie was lost), it is still refused. Do not try again: **Re-issue** the slot and give the official the new code.
+- [x] Slot codes will replace the printable QR sheet. The sheet is removed in a follow-up once the mint screen ships.
+- [ ] A mint screen in the app is still to come; until then use the API.
 
 QR login (API): scan opens `https://<host>/login#t=<token>` (fragment only). Writes use `Idempotency-Key`. Endpoints: `GET/POST/PATCH /api/v1/meetings/{id}/officials`, `GET .../officials/printable-qr-sheet`, `POST .../tokens/generate`, `POST /api/v1/tokens/{id}/revoke` (optional `reissue`).
 

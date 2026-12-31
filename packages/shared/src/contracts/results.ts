@@ -52,9 +52,30 @@ export const RaceResultsCategorySchema = z.object({
 
 export type RaceResultsCategory = z.infer<typeof RaceResultsCategorySchema>;
 
+export const RECORD_CHECK_STATUSES = [
+  "not_applicable",
+  "checked",
+  "not_checked_combined",
+  "not_checked_distance",
+] as const;
+
+/**
+ * Whether the 1500m winner's time is checked against records (SPEC.md 4.4).
+ * `message` is the exact text shown when the check is skipped.
+ */
+export const RecordCheckSchema = z.object({
+  status: z.enum(RECORD_CHECK_STATUSES),
+  message: z.string().nullable(),
+  /** True while any flagged row is still awaiting commissaire sign-off. */
+  pendingSignOff: z.boolean(),
+});
+
+export type RecordCheck = z.infer<typeof RecordCheckSchema>;
+
 export const RaceResultsResponseSchema = z.object({
   raceId: UuidSchema,
   resultsVersion: z.number().int().nonnegative(),
+  recordCheck: RecordCheckSchema,
   /** Whole field as ridden. */
   overall: z.array(RaceResultRowSchema),
   /** Split into each rider's original category; same order as `overall`. */
@@ -62,3 +83,13 @@ export const RaceResultsResponseSchema = z.object({
 });
 
 export type RaceResultsResponse = z.infer<typeof RaceResultsResponseSchema>;
+
+/** POST /api/v1/races/{id}/record-sign-off: PC or Judge Referee confirms record flags. */
+export const RecordSignOffResponseSchema = z.object({
+  raceId: UuidSchema,
+  /** Rows newly confirmed by this call. */
+  signedOffCount: z.number().int().nonnegative(),
+  resultsVersion: z.number().int().nonnegative(),
+});
+
+export type RecordSignOffResponse = z.infer<typeof RecordSignOffResponseSchema>;
