@@ -286,3 +286,21 @@ export {
   type ProgrammeImportResponse,
   type ProgrammeImportRowError,
 } from "./programme-import.js";
+
+export {
+  CategoryWinnerTimeInputSchema,
+  FinishOrderResponseSchema,
+  FinishOrderRowInputSchema,
+  FinishOrderRowSchema,
+  FinishOrderVersionConflictResponseSchema,
+  PutFinishOrderInputSchema,
+  PutWinnerTimeInputSchema,
+  ResultsIssueSchema,
+  WINNER_TIME_MAX_MS,
+  WinnerTimeEntrySchema,
+  WinnerTimeMsSchema,
+  type FinishOrderResponse,
+  type PutFinishOrderInput,
+  type PutWinnerTimeInput,
+  type ResultsIssue,
+} from "./finish-order.js";

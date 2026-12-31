@@ -24,7 +24,13 @@ export type RaceWriteErrorCode =
   | "shorten_below_sprint_interval"
   | "programme_import_invalid"
   | "programme_import_unsupported"
-  | "programme_import_file_too_large";
+  | "programme_import_file_too_large"
+  | "wrong_discipline"
+  | "finish_order_invalid"
+  | "winner_time_invalid"
+  | "winner_time_required"
+  | "results_incomplete"
+  | "race_not_started";
 
 export class RaceWriteError extends Error {
   readonly code: RaceWriteErrorCode;

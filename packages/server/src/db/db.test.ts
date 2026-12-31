@@ -55,6 +55,8 @@ const V02_TABLES = [
   "MeetingCategoryRecordMapping",
 ] as const;
 
+const V03_TABLES = ["FinishOrder", "WinnerTime"] as const;
+
 const tempDirs: string[] = [];
 
 function makeTempDir(): string {
@@ -213,13 +215,14 @@ describe("migrations", () => {
         "010_meeting_start_list_sides.sql",
         "011_meeting_records_mapping_version.sql",
         "012_backfill_live_screen_official.sql",
+        "013_v03_finish_order.sql",
       ]);
       expect(migrateResult.backedUp).toBe(false);
 
       const names = tableNames(db);
-      expect(names).toHaveLength(V01_TABLES.length + V02_TABLES.length + 1);
+      expect(names).toHaveLength(V01_TABLES.length + V02_TABLES.length + V03_TABLES.length + 1);
       expect(names).toEqual(
-        expect.arrayContaining([...V01_TABLES, ...V02_TABLES, "schema_migrations"]),
+        expect.arrayContaining([...V01_TABLES, ...V02_TABLES, ...V03_TABLES, "schema_migrations"]),
       );
 
       const idempotencyIndexes = db

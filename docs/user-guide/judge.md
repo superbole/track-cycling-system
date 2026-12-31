@@ -46,7 +46,17 @@ _TODO: fill when Points Race entry screens land._
 - [ ] Enter the winner's time for 1500 (required); optional for Scratch in V1.
 - [ ] In a combined 1500, add a time for each category winner if you have one (optional; combined races cannot set records).
 
-_TODO: fill when Scratch / 1500 entry screens land._
+What the server already does (the phone screen is still to come, so this is for now only visible through the API):
+
+- Results can be entered once the race is `racing` or `provisional`, and not after it is `official`, `corrected` or `cancelled`.
+- A draw shares a place and the next rider skips it: 21 = 1, 22 = 2, 23 = 2, 24 = 4.
+- Riders with DNS, WD, DNQ, DNF, DSQ or WBC cannot be given a place.
+- The winner's time is saved in milliseconds. In a draw for first in the 1500, both riders get the winner's time.
+- Moving a 1500 to `provisional` is blocked until the winner's time is in.
+- Moving a Scratch or 1500 to `provisional` with places missing (top 3, or any finisher in a combined race) shows a warning that lists the missing riders. You can go ahead once you confirm the warning.
+- Two phones saving at once: the second save gets "This was changed by another official; reload and check".
+
+_TODO: fill in the screen steps when the Scratch / 1500 entry screens land._
 
 ## Connection
 

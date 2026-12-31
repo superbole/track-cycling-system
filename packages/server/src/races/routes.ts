@@ -463,7 +463,11 @@ export async function registerRaceRoutes(
             entity: "race",
             entityId: raceId,
             before: { status: before.status, cancelReason: before.cancelReason },
-            after: { status: after.status, cancelReason: after.cancelReason },
+            after: {
+              status: after.status,
+              cancelReason: after.cancelReason,
+              ...(statusFields.acknowledgeWarnings ? { acknowledgedWarnings: true } : {}),
+            },
             ...(after.cancelReason ? { reason: after.cancelReason } : {}),
           }),
           toConflictCurrent: (current) => toRaceResponse(current),
