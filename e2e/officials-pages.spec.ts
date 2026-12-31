@@ -1,7 +1,12 @@
 import { expect, test } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { SEED_PATH, type SeedData } from "./global-setup";
-import { checkPage, trackConsoleErrors } from "./checks";
+import {
+  checkPage,
+  expectNoSidewaysScroll,
+  expectWithinViewportWidth,
+  trackConsoleErrors,
+} from "./checks";
 
 const { meetingId } = JSON.parse(readFileSync(SEED_PATH, "utf8")) as SeedData;
 
@@ -88,6 +93,114 @@ test.describe("officials pages at phone and big-screen widths", () => {
         page.getByTestId("dry-run-import"),
       ],
       errors,
+    });
+  });
+
+  test("QR sheet actions are hidden when printing (#321)", async ({ page }) => {
+    await page.goto(`/meetings/${meetingId}/officials`);
+    await page.getByTestId("open-print-sheet").click();
+    await expect(page.getByTestId("qr-sheet")).toBeVisible();
+    await expect(page.getByTestId("qr-copy-link").first()).toBeVisible();
+
+    await page.emulateMedia({ media: "print" });
+    await expect(page.getByTestId("qr-login-actions").first()).toBeHidden();
+    await expect(page.getByTestId("qr-copy-link").first()).toBeHidden();
+    await expect(page.getByTestId("qr-open-here").first()).toBeHidden();
+    await page.emulateMedia({ media: "screen" });
+  });
+
+  test("setup QR step: Copy link, Open on this device, status and warning (#321)", async ({
+    page,
+    context,
+  }, testInfo) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]).catch(() => undefined);
+    const errors = trackConsoleErrors(page);
+    await page.goto("/admin/setup");
+    await expect(page.getByRole("heading", { name: "First-run setup" })).toBeVisible();
+
+    // Setup defaults are fixed calendar dates; use dates relative to now.
+    const day = (offset: number) => {
+      const date = new Date();
+      date.setUTCDate(date.getUTCDate() + offset);
+      return date.toISOString().slice(0, 10);
+    };
+    await page.getByLabel("Start date").fill(day(40));
+    await page.getByLabel("End date").fill(day(41));
+    await page.getByRole("button", { name: "Create meeting" }).click();
+    await page.getByRole("button", { name: "Add official" }).click();
+    await page.getByTestId("generate-qr").click();
+
+    const actions = page.getByTestId("qr-login-actions");
+    await expect(actions).toBeVisible();
+    await expect(page.getByTestId("qr-sign-in-warning")).toBeVisible();
+
+    const copy = page.getByTestId("qr-copy-link");
+    await copy.click();
+    await expect(page.getByTestId("qr-copy-status")).toContainText(/Copied|Could not copy/);
+    await expectWithinViewportWidth(page, actions);
+    await expectNoSidewaysScroll(page);
+
+    await checkPage(page, testInfo, {
+      name: "setup-qr-step",
+      keyControls: [copy, page.getByTestId("qr-open-here")],
+      errors,
+    });
+
+    await page.emulateMedia({ media: "print" });
+    await expect(actions).toBeHidden();
+    await page.emulateMedia({ media: "screen" });
+  });
+
+  test("rider form: Edit rider and server duplicate message (#324)", async ({ page }, testInfo) => {
+    const errors = trackConsoleErrors(page);
+    await page.goto(`/meetings/${meetingId}/entries`);
+
+    // Edit rider: the used-number message names the other rider.
+    const editButton = page.getByRole("button", { name: /^Edit/ }).first();
+    await editButton.click();
+    const raceNumber = page.getByLabel(/race number/i).first();
+    await raceNumber.fill("01");
+    await expect(page.getByTestId("entry-race-number-error")).toHaveCount(0);
+    await raceNumber.fill("1");
+    // Same rider keeps its own number, so no message; "Use next free number" is create-only.
+    await expect(page.getByTestId("entry-race-number-suggestion")).toHaveCount(0);
+    await expectNoSidewaysScroll(page);
+
+    // Server duplicate message under Race number.
+    await page.reload();
+    await page.getByTestId("entries-add").click();
+    await page.route(`**/api/v1/meetings/${meetingId}/entries`, (route) =>
+      route.request().method() === "POST"
+        ? route.fulfill({
+            status: 409,
+            contentType: "application/json",
+            body: JSON.stringify({
+              error: { code: "race_number_taken", message: "Race number 9 was just taken." },
+            }),
+          })
+        : route.fallback(),
+    );
+    const form = page.getByTestId("entry-rider-form");
+    await form.getByLabel(/race number/i).fill("9");
+    await form.getByLabel("First name").fill("Taylor");
+    await form.getByLabel("Last name").fill("Example");
+    await form
+      .locator("select")
+      .first()
+      .selectOption({ index: 1 })
+      .catch(() => undefined);
+    await form
+      .getByRole("button", { name: /save|add/i })
+      .last()
+      .click();
+    const message = page.getByTestId("entry-race-number-error");
+    await expect(message).toContainText("was just taken");
+    await expectWithinViewportWidth(page, message);
+
+    await checkPage(page, testInfo, {
+      name: "entries-rider-form-server-duplicate",
+      keyControls: [form.getByLabel(/race number/i)],
+      errors: errors.filter((entry) => !entry.includes("409")),
     });
   });
 });
