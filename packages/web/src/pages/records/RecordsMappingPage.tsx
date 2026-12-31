@@ -1,11 +1,17 @@
-import type { AuthMeResponse, RecordsMappingResponse, Role } from "@tcs/shared";
+import type { AuthMeResponse, RecordResponse, RecordsMappingResponse, Role } from "@tcs/shared";
 import { canPerform } from "@tcs/shared";
 import { useCallback, useEffect, useState } from "react";
 import { fetchAuthMe, fetchMeeting, isApiError } from "../../api";
-import { fetchRecordsMapping, isRecordsApiError, saveRecordsMapping } from "../../api/recordsApi";
+import {
+  fetchRecords,
+  fetchRecordsMapping,
+  isRecordsApiError,
+  saveRecordsMapping,
+} from "../../api/recordsApi";
 import { effectiveOfficialRoles } from "../../lib/entryPermissions";
 import { officialEyebrowFromAuth } from "../../lib/officialRoleLabels.js";
 import { TableScroll } from "../../components/TableScroll";
+import { genderLabel, recordTimesFor } from "../../lib/recordsMappingDisplay";
 import { newIdempotencyKey } from "../../lib/idempotency";
 import { canImportRecords } from "../../lib/recordsPermissions";
 
@@ -31,6 +37,7 @@ function resolveMeetingId(auth: AuthMeResponse, routeMeetingId: string): string 
 export function RecordsMappingPage({ meetingId }: RecordsMappingPageProps) {
   const [phase, setPhase] = useState<Phase>({ kind: "loading" });
   const [mapping, setMapping] = useState<RecordsMappingResponse | null>(null);
+  const [records, setRecords] = useState<RecordResponse[]>([]);
   const [draft, setDraft] = useState<Record<string, string | null>>({});
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -51,11 +58,13 @@ export function RecordsMappingPage({ meetingId }: RecordsMappingPageProps) {
         setPhase({ kind: "denied", message: "Your role cannot view record mapping." });
         return;
       }
-      const [data, meeting] = await Promise.all([
+      const [data, meeting, recordList] = await Promise.all([
         fetchRecordsMapping(scopedId),
         fetchMeeting(scopedId),
+        fetchRecords(scopedId).catch(() => null),
       ]);
       setMapping(data);
+      setRecords(recordList?.records ?? []);
       setDraft(Object.fromEntries(data.mappings.map((m) => [m.categoryId, m.recordCategory])));
       setMappingEditable(canImportRecords(roles) && !data.allLocked);
       setPhase({
@@ -86,16 +95,10 @@ export function RecordsMappingPage({ meetingId }: RecordsMappingPageProps) {
   }, [load]);
 
   const optionsForGender = (gender: "M" | "W" | "X"): string[] => {
-    if (!mapping) {
+    if (!mapping || gender === "X") {
       return [];
     }
-    if (gender === "M") {
-      return mapping.availableRecordCategories.M;
-    }
-    if (gender === "W") {
-      return mapping.availableRecordCategories.W;
-    }
-    return [...mapping.availableRecordCategories.M, ...mapping.availableRecordCategories.W];
+    return mapping.availableRecordCategories[gender];
   };
 
   const onSave = async () => {
@@ -134,6 +137,11 @@ export function RecordsMappingPage({ meetingId }: RecordsMappingPageProps) {
           Map each event category to a record workbook category. Use empty to skip record checks
           (for example 30–34 if not used).
         </p>
+        <p className="shell__lede" data-testid="mapping-gender-note">
+          Mappings are gender-specific: each event category is checked only against records for its
+          own gender (men&apos;s categories against men&apos;s records, women&apos;s against
+          women&apos;s). Cross-gender mapping is not possible.
+        </p>
         <p className="shell__nav">
           <a href={`/meetings/${meetingId}/records`}>Back to records</a>
         </p>
@@ -166,15 +174,19 @@ export function RecordsMappingPage({ meetingId }: RecordsMappingPageProps) {
               <thead>
                 <tr>
                   <th scope="col">Event category</th>
+                  <th scope="col">Gender</th>
                   <th scope="col">Record category</th>
+                  <th scope="col">Record time (1500 m)</th>
                 </tr>
               </thead>
               <tbody>
                 {mapping.mappings.map((row) => (
                   <tr key={row.categoryId}>
                     <td>{row.categoryName}</td>
+                    <td>{genderLabel(row.gender)}</td>
                     <td>
                       <select
+                        aria-label={`Record category for ${row.categoryName} (${genderLabel(row.gender)})`}
                         className="form-field__input"
                         value={draft[row.categoryId] ?? ""}
                         disabled={!mappingEditable}
@@ -189,10 +201,18 @@ export function RecordsMappingPage({ meetingId }: RecordsMappingPageProps) {
                         <option value="">— Excluded —</option>
                         {optionsForGender(row.gender).map((opt) => (
                           <option key={opt} value={opt}>
-                            {opt}
+                            {opt} ({genderLabel(row.gender)}&apos;s records)
                           </option>
                         ))}
                       </select>
+                    </td>
+                    <td>
+                      {row.gender === "X"
+                        ? "No record mapping"
+                        : draft[row.categoryId]
+                          ? recordTimesFor(records, row.gender, draft[row.categoryId] as string) ||
+                            "—"
+                          : "—"}
                     </td>
                   </tr>
                 ))}
