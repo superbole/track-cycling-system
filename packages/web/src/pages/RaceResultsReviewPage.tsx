@@ -1,12 +1,15 @@
 import {
   type AuthMeResponse,
+  type Role,
   type RaceResponse,
   type RaceResultRow,
   type RaceResultsResponse,
 } from "@tcs/shared";
 import { useCallback, useEffect, useState } from "react";
 import { fetchAuthMe, fetchRace, fetchRaceResults, isApiError } from "../api";
+import { SignOffPanel } from "../components/SignOffPanel";
 import { TableScroll } from "../components/TableScroll";
+import { effectiveOfficialRoles } from "../lib/entryPermissions";
 import { formatWinnerTime, recordCell } from "../lib/recordLabels";
 import { disciplineLabel } from "../lib/disciplineLabel";
 
@@ -17,7 +20,13 @@ export type RaceResultsReviewPageProps = {
 
 type PageState =
   | { kind: "loading" }
-  | { kind: "ok"; race: RaceResponse; results: RaceResultsResponse }
+  | {
+      kind: "ok";
+      race: RaceResponse;
+      results: RaceResultsResponse;
+      roles: Role[];
+      notice: string | null;
+    }
   | { kind: "denied"; message: string }
   | { kind: "error"; message: string };
 
@@ -94,7 +103,8 @@ export function RaceResultsReviewPage({ meetingId, raceId }: RaceResultsReviewPa
         setPage({ kind: "denied", message: "This race is outside your meeting scope." });
         return;
       }
-      setPage({ kind: "ok", race, results });
+      const roles = effectiveOfficialRoles(auth);
+      setPage({ kind: "ok", race, results, roles, notice: null });
     } catch (error) {
       setPage({
         kind: "error",
@@ -125,7 +135,7 @@ export function RaceResultsReviewPage({ meetingId, raceId }: RaceResultsReviewPa
     );
   }
 
-  const { race, results } = page;
+  const { race, results, roles, notice } = page;
   const showPoints = race.discipline === "points";
   const showRecords = race.discipline === "1500m";
   const { recordCheck } = results;
@@ -143,6 +153,25 @@ export function RaceResultsReviewPage({ meetingId, raceId }: RaceResultsReviewPa
           <a href={`/meetings/${meetingId}/races/${raceId}/start-list`}>Start list</a>
         </p>
       </header>
+
+      {notice ? (
+        <p className="status__body status__body--error" role="alert" data-testid="results-notice">
+          {notice}
+        </p>
+      ) : null}
+
+      <SignOffPanel
+        race={race}
+        results={results}
+        roles={roles}
+        onChanged={(next) => {
+          if (next) {
+            setPage({ ...page, results: next.results, notice: next.notice });
+          } else {
+            void load();
+          }
+        }}
+      />
 
       {recordCheck.message ? (
         <p className="status__body" role="note" data-testid="record-check-note">

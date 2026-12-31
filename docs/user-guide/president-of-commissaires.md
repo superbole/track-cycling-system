@@ -50,7 +50,7 @@ Open **Programme**, then **Results** next to the race (`/meetings/{meetingId}/ra
 
 ### Sign-off, reopen and race states
 
-The review screen is a later release. The server rules are already in force:
+On the results page, the **Race state** box shows the state and offers the actions below: **Sign off as official** (provisional), **Reopen for correction** with a reason (official; the reason is kept in the audit log) and **Return to provisional** (corrected). Corrections from this screen, with a reason, are a later release. The rules:
 
 - **Sign off** (provisional → official) is done by you or the Judge Referee. The request carries the results version you were looking at; if results changed since, it is refused and you see the new results.
 - If any rider still has no final-lap position or place, sign-off lists them and you must confirm the gaps. The confirmation is written to the audit log.
@@ -65,7 +65,7 @@ A 1500m winner's time that matches or beats the national record (and the provinc
 
 Records are checked only when the race is a single category and the distance ridden is within 1 m of 1500 m. Otherwise the results page says **Not checked against records: combined race** or **Not checked against records: distance ridden 1371 m** (the actual distance). Missing records never block a race.
 
-Confirming a flag (`POST /api/v1/races/{id}/record-sign-off`, race `provisional` or `corrected`) marks it signed off. If the time or flag later changes, the confirmation is cleared and the flag is pending again. The full sign-off and reopen screens are still to come.
+Confirming a flag (`POST /api/v1/races/{id}/record-sign-off`, race `provisional` or `corrected`) marks it signed off. If the time or flag later changes, the confirmation is cleared and the flag is pending again.
 
 ## Audit
 

@@ -1,5 +1,5 @@
 import { RaceResponseSchema, RaceResultsResponseSchema, type AuthMeResponse } from "@tcs/shared";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { formatWinnerTime, recordCell } from "../lib/recordLabels";
 import { RaceResultsReviewPage } from "./RaceResultsReviewPage";
@@ -12,6 +12,13 @@ vi.mock("../api", () => ({
   fetchRace: vi.fn(),
   fetchRaceResults: vi.fn(),
   isApiError: () => false,
+  isSignOffConflict: (e: unknown) =>
+    typeof e === "object" && e !== null && "results" in e
+      ? true
+      : (e as { gaps?: unknown })?.gaps !== undefined,
+  signOffRace: vi.fn(),
+  reopenRace: vi.fn(),
+  updateRaceStatus: vi.fn(),
 }));
 
 import * as api from "../api";
@@ -210,5 +217,106 @@ describe("RaceResultsReviewPage", () => {
       recordSignedOff: true,
     };
     expect(recordCell(signed)).toBe("National record equalled (signed off)");
+  });
+
+  describe("sign-off and reopen", () => {
+    const jrAuth = {
+      kind: "official",
+      meetingId,
+      roles: ["judge_referee"],
+    } as unknown as AuthMeResponse;
+    const judgeAuth = {
+      kind: "official",
+      meetingId,
+      roles: ["judge"],
+    } as unknown as AuthMeResponse;
+
+    function setup(auth: AuthMeResponse, status: "provisional" | "official" | "corrected") {
+      vi.mocked(api.fetchAuthMe).mockResolvedValue(auth);
+      vi.mocked(api.fetchRace).mockResolvedValue({ ...race, status });
+      vi.mocked(api.fetchRaceResults).mockResolvedValue(results);
+      render(<RaceResultsReviewPage meetingId={meetingId} raceId={raceId} />);
+    }
+
+    it("signs off a provisional race with the results version", async () => {
+      setup(jrAuth, "provisional");
+      const button = await screen.findByTestId("sign-off-button");
+      vi.mocked(api.signOffRace).mockResolvedValue({} as never);
+      fireEvent.click(button);
+      await waitFor(() => expect(api.signOffRace).toHaveBeenCalled());
+      const call = vi.mocked(api.signOffRace).mock.calls[0]!;
+      expect(call[1]).toMatchObject({ resultsVersion: 1, recordFlagsConfirmed: false });
+    });
+
+    it("lists gaps and requires confirmation before signing off again", async () => {
+      setup(pcAuth, "provisional");
+      vi.mocked(api.signOffRace).mockRejectedValueOnce({
+        status: 409,
+        code: "sign_off_gaps_unconfirmed",
+        message: "gaps",
+        gaps: [
+          {
+            entryId: "00000000-0000-4000-8000-000000000299",
+            raceNumber: "103",
+            firstName: "Rider",
+            lastName: "103",
+            gap: "final_lap_order",
+          },
+        ],
+      });
+      fireEvent.click(await screen.findByTestId("sign-off-button"));
+      const list = await screen.findByTestId("signoff-gaps");
+      expect(list.textContent).toContain("103");
+      const button = screen.getByTestId("sign-off-button") as HTMLButtonElement;
+      expect(button.disabled).toBe(true);
+      fireEvent.click(screen.getByTestId("confirm-gaps"));
+      expect(button.disabled).toBe(false);
+      vi.mocked(api.signOffRace).mockResolvedValueOnce({} as never);
+      fireEvent.click(button);
+      await waitFor(() => expect(api.signOffRace).toHaveBeenCalledTimes(2));
+      expect(vi.mocked(api.signOffRace).mock.calls[1]![1]).toMatchObject({ confirmGaps: true });
+    });
+
+    it("shows the new results when the results version changed", async () => {
+      setup(pcAuth, "provisional");
+      vi.mocked(api.signOffRace).mockRejectedValueOnce({
+        status: 409,
+        code: "results_version_conflict",
+        message: "changed",
+        results: { ...results, resultsVersion: 2 },
+      });
+      fireEvent.click(await screen.findByTestId("sign-off-button"));
+      await screen.findByTestId("results-notice");
+    });
+
+    it("hides sign-off from a Judge", async () => {
+      setup(judgeAuth, "provisional");
+      await screen.findByTestId("signoff-panel");
+      expect(screen.queryByTestId("sign-off-button")).toBeNull();
+    });
+
+    it("lets only the PC reopen, and only with a reason", async () => {
+      setup(jrAuth, "official");
+      await screen.findByTestId("signoff-panel");
+      expect(screen.queryByTestId("reopen-button")).toBeNull();
+    });
+
+    it("reopens with a reason", async () => {
+      setup(pcAuth, "official");
+      const button = (await screen.findByTestId("reopen-button")) as HTMLButtonElement;
+      expect(button.disabled).toBe(true);
+      fireEvent.change(screen.getByTestId("reopen-reason"), { target: { value: "Wrong order" } });
+      vi.mocked(api.reopenRace).mockResolvedValue({} as never);
+      fireEvent.click(button);
+      await waitFor(() => expect(api.reopenRace).toHaveBeenCalled());
+      expect(vi.mocked(api.reopenRace).mock.calls[0]![1]).toEqual({ reason: "Wrong order" });
+    });
+
+    it("offers return to provisional to the PC on a corrected race", async () => {
+      setup(pcAuth, "corrected");
+      vi.mocked(api.updateRaceStatus).mockResolvedValue({} as never);
+      fireEvent.click(await screen.findByTestId("back-to-provisional-button"));
+      await waitFor(() => expect(api.updateRaceStatus).toHaveBeenCalled());
+    });
   });
 });
