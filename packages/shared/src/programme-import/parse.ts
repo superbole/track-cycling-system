@@ -95,8 +95,8 @@ function parsePositiveInt(raw: string): number | undefined {
 function parsePositiveNumber(raw: string): number | undefined {
   let text = raw.trim();
   // Thousands separators written as text: "1,500", "1 500", "12,500.5".
-  if (/^\d{1,3}([,\s  ]\d{3})+(\.\d+)?$/.test(text)) {
-    text = text.replace(/[,\s  ]/g, "");
+  if (/^\d{1,3}([,\s\u00a0\u202f]\d{3})+(\.\d+)?$/.test(text)) {
+    text = text.replace(/[,\s\u00a0\u202f]/g, "");
   } else {
     // Otherwise a single comma is a decimal comma ("1,5" = 1.5).
     text = text.replace(",", ".");
