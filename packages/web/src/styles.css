@@ -1073,7 +1073,7 @@ body {
   padding: 0.35rem 0.8rem;
   border-radius: 999px;
   border: 2px solid currentColor;
-  background: #fff;
+  background: var(--surface-solid);
   font-weight: 600;
   font-size: 0.95rem;
 }
@@ -1086,23 +1086,23 @@ body {
 }
 
 .connection-indicator--connected {
-  color: #0b6b2d;
+  color: var(--text-ok);
 }
 
 .connection-indicator--reconnecting {
-  color: #8a5300;
+  color: var(--warn-line);
 }
 
 .connection-indicator--offline {
-  color: #a30f0f;
+  color: var(--text-danger);
 }
 
 .offline-banner {
   margin: 0 0 0.75rem;
   padding: 0.6rem 0.8rem;
-  border: 2px solid #a30f0f;
+  border: 2px solid var(--text-danger);
   border-radius: 0.4rem;
-  color: #a30f0f;
-  background: #fff;
+  color: var(--text-danger);
+  background: var(--surface-solid);
   font-weight: 700;
 }
