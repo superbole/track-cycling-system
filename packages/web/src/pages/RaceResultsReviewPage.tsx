@@ -7,6 +7,7 @@ import {
 import { useCallback, useEffect, useState } from "react";
 import { fetchAuthMe, fetchRace, fetchRaceResults, isApiError } from "../api";
 import { TableScroll } from "../components/TableScroll";
+import { formatWinnerTime, recordCell } from "../lib/recordLabels";
 import { disciplineLabel } from "../lib/disciplineLabel";
 
 export type RaceResultsReviewPageProps = {
@@ -32,10 +33,11 @@ type ResultsTableProps = {
   testId: string;
   rows: RaceResultRow[];
   showPoints: boolean;
+  showRecords: boolean;
   placeColumn: "overall" | "category" | "sub";
 };
 
-function ResultsTable({ testId, rows, showPoints, placeColumn }: ResultsTableProps) {
+function ResultsTable({ testId, rows, showPoints, showRecords, placeColumn }: ResultsTableProps) {
   const placeOf = (row: RaceResultRow): number | null =>
     placeColumn === "overall"
       ? row.overallPlace
@@ -51,6 +53,8 @@ function ResultsTable({ testId, rows, showPoints, placeColumn }: ResultsTablePro
             <th>No.</th>
             <th>Rider</th>
             {showPoints ? <th>Points</th> : null}
+            {showRecords ? <th>Time</th> : null}
+            {showRecords ? <th>Record</th> : null}
             <th>Status</th>
           </tr>
         </thead>
@@ -63,6 +67,8 @@ function ResultsTable({ testId, rows, showPoints, placeColumn }: ResultsTablePro
                 {row.firstName} {row.lastName}
               </td>
               {showPoints ? <td data-label="Points">{row.totalPoints ?? "–"}</td> : null}
+              {showRecords ? <td data-label="Time">{formatWinnerTime(row.winnerTimeMs)}</td> : null}
+              {showRecords ? <td data-label="Record">{recordCell(row)}</td> : null}
               <td data-label="Status">{row.status ?? ""}</td>
             </tr>
           ))}
@@ -125,6 +131,8 @@ export function RaceResultsReviewPage({ meetingId, raceId }: RaceResultsReviewPa
 
   const { race, results } = page;
   const showPoints = race.discipline === "points";
+  const showRecords = race.discipline === "1500m";
+  const { recordCheck } = results;
   const combined = results.categories.length > 1 || race.categories.length > 1;
 
   return (
@@ -140,6 +148,17 @@ export function RaceResultsReviewPage({ meetingId, raceId }: RaceResultsReviewPa
         </p>
       </header>
 
+      {recordCheck.message ? (
+        <p className="status__body" role="note" data-testid="record-check-note">
+          {recordCheck.message}
+        </p>
+      ) : null}
+      {recordCheck.pendingSignOff ? (
+        <p className="status__body" role="status" data-testid="record-pending">
+          Record? — awaiting sign-off by the PC or Judge Referee.
+        </p>
+      ) : null}
+
       {results.overall.length === 0 ? (
         <p className="status__body" data-testid="results-empty">
           No results yet for this race.
@@ -154,6 +173,7 @@ export function RaceResultsReviewPage({ meetingId, raceId }: RaceResultsReviewPa
               testId="results-overall-table"
               rows={results.overall}
               showPoints={showPoints}
+              showRecords={showRecords}
               placeColumn="overall"
             />
           </section>
@@ -169,6 +189,7 @@ export function RaceResultsReviewPage({ meetingId, raceId }: RaceResultsReviewPa
                 testId={`results-category-table-${group.categoryId}`}
                 rows={group.results}
                 showPoints={showPoints}
+                showRecords={showRecords}
                 placeColumn="category"
               />
               {group.subClassifications.map((sub) => (
@@ -185,6 +206,7 @@ export function RaceResultsReviewPage({ meetingId, raceId }: RaceResultsReviewPa
                     testId={`results-sub-table-${sub.categoryId}`}
                     rows={sub.results}
                     showPoints={showPoints}
+                    showRecords={showRecords}
                     placeColumn="sub"
                   />
                 </div>
