@@ -550,12 +550,27 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
 
       <section className="start-list-body">
         {orderedActiveIds(draft, useRailSides).length === 0 && scratchRows.length === 0 ? (
-          <p className="status__body">
-            No riders on the list yet.
-            {canEditRows && missingCount > 0
-              ? ` Use Add ${missingCount} riders to include eligible entries.`
-              : null}
-          </p>
+          <div className="status__body" data-testid="start-list-empty">
+            <p>No riders on the list yet.</p>
+            {page.startList.eligibleEntryCount > 0 ? (
+              <p data-testid="start-list-empty-eligible">
+                {page.startList.eligibleEntryCount} entr
+                {page.startList.eligibleEntryCount === 1 ? "y is" : "ies are"} eligible: riders in{" "}
+                {page.race.raceGroup} who entered {disciplineLabel(page.race.discipline)}.
+                {canEditRows && missingCount > 0
+                  ? ` Tap Add ${missingCount} rider${missingCount === 1 ? "" : "s"} to put them on the list in race-number order.`
+                  : null}
+              </p>
+            ) : (
+              <p data-testid="start-list-empty-none">
+                No entries are eligible for this race yet. A rider is eligible when their category
+                is one of this race&apos;s categories ({page.race.raceGroup}) and their events
+                include {disciplineLabel(page.race.discipline)}.{" "}
+                <a href={`/meetings/${meetingId}/entries`}>Go to Entries</a> to add riders or fix
+                their category or events.
+              </p>
+            )}
+          </div>
         ) : (
           <>
             {useRailSides ? (
