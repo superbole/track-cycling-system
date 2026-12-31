@@ -120,7 +120,7 @@ function formatDistance(race: RaceResponse): string {
   return `${race.distanceValue} ${race.distanceUnit} \u00b7 ${race.laps} laps`;
 }
 
-/** Full calculated detail, for the tooltip and the ridden-distance difference note. */
+/** Full calculated detail, for the tap/keyboard detail and the ridden-distance difference note. */
 function formatRiddenDetail(race: RaceResponse): string {
   return `${race.laps} laps, ${race.riddenDistanceM} m ridden`;
 }
@@ -144,6 +144,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
   const [cancelReasonInvalid, setCancelReasonInvalid] = useState(false);
   const [focusRequest, setFocusRequest] = useState<{ tick: number; scope: string } | null>(null);
   const [pending, setPending] = useState(false);
+  const [distanceDetailRaceId, setDistanceDetailRaceId] = useState<string | null>(null);
   const [cancelReason, setCancelReason] = useState("");
   const [statusRaceId, setStatusRaceId] = useState<string | null>(null);
   const [shortenRaceId, setShortenRaceId] = useState<string | null>(null);
@@ -733,7 +734,31 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                     </td>
                     <td data-label="Discipline">{disciplineLabel(race.discipline)}</td>
                     <td data-label="Distance">
-                      <span title={formatRiddenDetail(race)}>{formatDistance(race)}</span>
+                      <button
+                        type="button"
+                        className="programme-distance-toggle"
+                        aria-expanded={distanceDetailRaceId === race.id}
+                        aria-controls={`distance-detail-${race.id}`}
+                        aria-label={`${formatDistance(race)}. Show full laps and ridden distance`}
+                        onClick={() =>
+                          setDistanceDetailRaceId((current) =>
+                            current === race.id ? null : race.id,
+                          )
+                        }
+                      >
+                        {formatDistance(race)}
+                      </button>
+                      {distanceDetailRaceId === race.id ? (
+                        <>
+                          <br />
+                          <small
+                            id={`distance-detail-${race.id}`}
+                            data-testid={`distance-detail-${race.id}`}
+                          >
+                            {formatRiddenDetail(race)}
+                          </small>
+                        </>
+                      ) : null}
                       {riddenDiffersFromCalculated(race, page.meeting.trackLengthM) ? (
                         <>
                           <br />

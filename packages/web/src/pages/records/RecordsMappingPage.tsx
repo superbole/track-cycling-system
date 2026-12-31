@@ -1,3 +1,4 @@
+import { FormError } from "../../components/FormError";
 import type { AuthMeResponse, RecordResponse, RecordsMappingResponse, Role } from "@tcs/shared";
 import { canPerform } from "@tcs/shared";
 import { useCallback, useEffect, useState } from "react";
@@ -41,6 +42,7 @@ export function RecordsMappingPage({ meetingId }: RecordsMappingPageProps) {
   const [draft, setDraft] = useState<Record<string, string | null>>({});
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [mappingEditable, setMappingEditable] = useState(false);
 
   const load = useCallback(async () => {
@@ -107,6 +109,7 @@ export function RecordsMappingPage({ meetingId }: RecordsMappingPageProps) {
     }
     setPending(true);
     setMessage(null);
+    setErrorMessage(null);
     try {
       await saveRecordsMapping(
         meetingId,
@@ -122,7 +125,7 @@ export function RecordsMappingPage({ meetingId }: RecordsMappingPageProps) {
       setMessage("Mapping saved.");
       await load();
     } catch (error) {
-      setMessage(isRecordsApiError(error) ? error.message : "Save failed");
+      setErrorMessage(isRecordsApiError(error) ? error.message : "Save failed");
     } finally {
       setPending(false);
     }
@@ -240,7 +243,12 @@ export function RecordsMappingPage({ meetingId }: RecordsMappingPageProps) {
               </tbody>
             </table>
           </TableScroll>
-          {message ? <p className="status__body">{message}</p> : null}
+          {message ? (
+            <p className="status__body" role="status">
+              {message}
+            </p>
+          ) : null}
+          <FormError message={errorMessage} testId="records-mapping-error" />
           {mappingEditable ? (
             <p className="form-actions">
               <button

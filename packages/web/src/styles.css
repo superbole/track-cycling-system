@@ -334,6 +334,19 @@ body {
   min-width: 9.5rem;
 }
 
+.programme-distance-toggle {
+  min-height: 2.75rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: underline dotted;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+
 .programme-col-start-list {
   position: sticky;
   left: 0;
@@ -949,8 +962,14 @@ body {
 @media (min-width: 720px) {
   .officials-list__item {
     flex-direction: row;
+    flex-wrap: wrap;
     align-items: flex-start;
     justify-content: space-between;
+  }
+
+  .officials-list__item > .form__hint {
+    flex-basis: 100%;
+    margin: 0;
   }
 }
 
@@ -1136,6 +1155,52 @@ body {
   overflow: hidden;
   clip: rect(0 0 0 0);
   white-space: nowrap;
+
+/* Connection indicator (SPEC.md 6.4): colour plus text, never colour alone. */
+.connection-indicator {
+  position: fixed;
+  right: 0.75rem;
+  bottom: 0.75rem;
+  z-index: 50;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.25rem;
+  padding: 0.35rem 0.8rem;
+  border-radius: 999px;
+  border: 2px solid currentColor;
+  background: var(--surface-solid);
+  font-weight: 600;
+  font-size: 0.95rem;
+}
+
+.connection-indicator__dot {
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.connection-indicator--connected {
+  color: var(--text-ok);
+}
+
+.connection-indicator--reconnecting {
+  color: var(--warn-line);
+}
+
+.connection-indicator--offline {
+  color: var(--text-danger);
+}
+
+.offline-banner {
+  margin: 0 0 0.75rem;
+  padding: 0.6rem 0.8rem;
+  border: 2px solid var(--text-danger);
+  border-radius: 0.4rem;
+  color: var(--text-danger);
+  background: var(--surface-solid);
+  font-weight: 700;
 }
 
 .status--warning {
