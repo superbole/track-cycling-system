@@ -10,6 +10,7 @@ import { EntriesImportPage } from "./pages/EntriesImportPage";
 import { EntriesPage } from "./pages/EntriesPage";
 import { OfficialLoginPage } from "./pages/OfficialLoginPage";
 import { OfficialsPage } from "./pages/OfficialsPage";
+import { ProgrammeImportPage } from "./pages/ProgrammeImportPage";
 import { ProgrammePage } from "./pages/ProgrammePage";
 import { StartListPage } from "./pages/StartListPage";
 import { WorkflowChecklist } from "./components/WorkflowChecklist";
@@ -198,6 +199,11 @@ function matchProgrammeMeetingId(pathname: string): string | null {
   return match?.[1] ?? null;
 }
 
+function matchProgrammeImportMeetingId(pathname: string): string | null {
+  const match = pathname.match(/^\/meetings\/([^/]+)\/programme\/import\/?$/);
+  return match?.[1] ?? null;
+}
+
 function matchOfficialsMeetingId(pathname: string): string | null {
   const match = pathname.match(/^\/meetings\/([^/]+)\/officials\/?$/);
   return match?.[1] ?? null;
@@ -224,6 +230,10 @@ export function App() {
   const entriesMeetingId = matchEntriesMeetingId(pathname);
   if (entriesMeetingId) {
     return <EntriesPage meetingId={entriesMeetingId} />;
+  }
+  const programmeImportMeetingId = matchProgrammeImportMeetingId(pathname);
+  if (programmeImportMeetingId) {
+    return <ProgrammeImportPage meetingId={programmeImportMeetingId} />;
   }
   const programmeMeetingId = matchProgrammeMeetingId(pathname);
   if (programmeMeetingId) {
