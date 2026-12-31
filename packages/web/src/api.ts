@@ -2,9 +2,12 @@ import {
   AdminSetupStatusSchema,
   ApiErrorResponseSchema,
   AuthMeResponseSchema,
+  BackupStatusResponseSchema,
   CategoriesListResponseSchema,
   CreateEntryInputSchema,
   CreateRaceInputSchema,
+  CreateRacesBatchInputSchema,
+  CreateRacesBatchResponseSchema,
   EntriesImportDryRunResponseSchema,
   ProgrammeImportDryRunResponseSchema,
   ProgrammeImportResponseSchema,
@@ -29,6 +32,7 @@ import {
   UpdateMeetingInputSchema,
   UpdateRaceStatusInputSchema,
   PutStartListInputSchema,
+  RaceResultsResponseSchema,
   StartListResponseSchema,
   StartListVersionConflictResponseSchema,
   UpdateStartListRiderStatusInputSchema,
@@ -36,9 +40,13 @@ import {
   type AdminSetupStatus,
   type ApiError as SharedApiError,
   type AuthMeResponse,
+  type DevicePublicKey,
+  type BackupStatusResponse,
   type CategoriesListResponse,
   type CreateEntryInput,
   type CreateRaceInput,
+  type CreateRacesBatchInput,
+  type CreateRacesBatchResponse,
   type CreateMeetingInput,
   type CreateMeetingOfficialBody,
   type EntriesImportDryRunResponse,
@@ -64,10 +72,12 @@ import {
   type ShortenRaceInput,
   type UpdateRaceStatusInput,
   type PutStartListInput,
+  type RaceResultsResponse,
   type StartListResponse,
   type UpdateStartListRiderStatusInput,
   SYSTEM_ADMIN_ROLE,
 } from "@tcs/shared";
+import { clearAllDrafts } from "./lib/drafts";
 
 /** Client-facing API failure: HTTP status plus the shared error envelope fields. */
 export type ApiError = SharedApiError & {
@@ -260,10 +270,16 @@ export async function fetchAuthMe(): Promise<AuthMeResponse> {
   );
 }
 
-export async function qrLogin(token: string): Promise<AuthMeResponse> {
+export async function qrLogin(
+  token: string,
+  devicePublicKey?: DevicePublicKey | null,
+): Promise<AuthMeResponse> {
   return requestJson(
     "/api/v1/auth/qr",
-    { method: "POST", body: JSON.stringify({ token }) },
+    {
+      method: "POST",
+      body: JSON.stringify(devicePublicKey ? { token, devicePublicKey } : { token }),
+    },
     (data) => AuthMeResponseSchema.parse(data),
   );
 }
@@ -414,6 +430,8 @@ export async function adminLogin(password: string): Promise<AuthMeResponse> {
 }
 
 export async function logout(): Promise<void> {
+  // Drafts are deleted on logout (SPEC.md 6.4), even if the request fails.
+  clearAllDrafts();
   await requestJson("/api/v1/auth/logout", { method: "POST" }, () => undefined);
 }
 
@@ -527,6 +545,12 @@ export async function fetchRaces(meetingId: string) {
 export async function fetchRace(raceId: string): Promise<RaceResponse> {
   return requestJson(`/api/v1/races/${raceId}`, { method: "GET" }, (data) =>
     RaceResponseSchema.parse(data),
+  );
+}
+
+export async function fetchRaceResults(raceId: string): Promise<RaceResultsResponse> {
+  return requestJson(`/api/v1/races/${raceId}/results`, { method: "GET" }, (data) =>
+    RaceResultsResponseSchema.parse(data),
   );
 }
 
@@ -692,6 +716,24 @@ export async function createRace(
   );
 }
 
+/** Create several races in one atomic, idempotent request (issue #295). */
+export async function createRacesBatch(
+  meetingId: string,
+  input: CreateRacesBatchInput,
+  idempotencyKey: string,
+): Promise<CreateRacesBatchResponse> {
+  const body = CreateRacesBatchInputSchema.parse(input);
+  return writeRaceJson(
+    `/api/v1/meetings/${meetingId}/races/batch`,
+    {
+      method: "POST",
+      body: JSON.stringify(body),
+      headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey },
+    },
+    (data) => CreateRacesBatchResponseSchema.parse(data),
+  );
+}
+
 export async function updateRace(
   raceId: string,
   input: UpdateRaceInput,
@@ -792,5 +834,11 @@ export async function publishMeeting(
       },
     },
     (data) => MeetingResponseSchema.parse(data),
+  );
+}
+
+export async function fetchBackupStatus(): Promise<BackupStatusResponse> {
+  return requestJson("/api/v1/admin/backup/status", { method: "GET" }, (data) =>
+    BackupStatusResponseSchema.parse(data),
   );
 }

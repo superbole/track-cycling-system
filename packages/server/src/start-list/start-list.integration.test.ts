@@ -1412,6 +1412,61 @@ describe("start lists (issue #14)", () => {
     }
   });
 
+  it("gives an official the same 403 for a missing race and another meeting's race on start-list PUT", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const mk = (name: string) =>
+        createMeeting(db, {
+          name,
+          ...meetingDatesFromNow(),
+          venue: "Synthetic Velodrome",
+          trackLengthM: 250,
+          level: "national",
+        });
+      const meeting = mk("Scope own meeting");
+      const other = mk("Scope other meeting");
+      const rsCookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["race_secretary"],
+        "Synthetic Secretary",
+      );
+      const otherCookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        other.id,
+        ["race_secretary"],
+        "Synthetic Other Secretary",
+      );
+      const race = await createRace(app, meeting.id, rsCookie);
+      const put = (raceId: string, key: string) =>
+        app.inject({
+          method: "PUT",
+          url: `/api/v1/races/${raceId}/start-list`,
+          headers: {
+            cookie: otherCookie,
+            [IDEMPOTENCY_KEY_HEADER]: key,
+            [IF_MATCH_HEADER]: "1",
+          },
+          payload: { version: 1, riders: [] },
+        });
+      const cross = await put(race.id, "scope-cross");
+      const missing = await put("00000000-0000-4000-8000-000000000000", "scope-missing");
+      expect(cross.statusCode).toBe(403);
+      expect(missing.statusCode).toBe(403);
+      expect(ApiErrorResponseSchema.parse(missing.json())).toEqual(
+        ApiErrorResponseSchema.parse(cross.json()),
+      );
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
   it("returns 200 without bumping version when close or open is repeated", async () => {
     const { db, paths, sessionSecret } = await openTestDb();
     const app = await buildTestApp(db, paths, sessionSecret);

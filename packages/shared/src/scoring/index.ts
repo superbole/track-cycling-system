@@ -19,8 +19,10 @@ export {
   compareWinnerTimeToRecords,
   isCombinedRace,
   isFull1500mDistance,
+  recordEligibility,
 } from "./records.js";
 export { scoreRace } from "./score.js";
+export { splitResultsByCategory, type CategorySplitGroup } from "./split.js";
 export type {
   ComputedRaceResult,
   Discipline,

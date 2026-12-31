@@ -9,6 +9,7 @@ import {
   fetchRaces,
   isApiError,
 } from "../api";
+import { disciplineLabel } from "../lib/disciplineLabel";
 import { effectiveOfficialRoles } from "../lib/entryPermissions";
 import { officialEyebrowFromAuth } from "../lib/officialRoleLabels.js";
 import { canBuildProgramme } from "../lib/racePermissions";
@@ -371,7 +372,7 @@ export function ProgrammeImportPage({ meetingId }: ProgrammeImportPageProps) {
                   {preview.races.map((race) => (
                     <tr key={race.eventNo}>
                       <td>{race.eventNo}</td>
-                      <td>{race.discipline}</td>
+                      <td>{disciplineLabel(race.discipline)}</td>
                       <td>
                         {race.raceGroup}
                         {race.raceGroupGenerated ? " (generated)" : ""}

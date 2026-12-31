@@ -1,5 +1,5 @@
 import { APP_VERSION } from "@tcs/shared";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 
@@ -37,5 +37,117 @@ describe("App", () => {
       "/admin/login",
     );
     expect(screen.getByRole("link", { name: "Audit log" })).toHaveAttribute("href", "/admin/audit");
+  });
+
+  describe("session recheck on the home page", () => {
+    const health = { status: "ok", version: APP_VERSION, uptime: 1 };
+    const official = {
+      kind: "official",
+      sessionId: "s1",
+      meetingId: "m1",
+      officialId: "o1",
+      tokenId: "t1",
+      name: "Test Official",
+      roles: ["judge"],
+      tokenRoles: ["judge"],
+    };
+
+    function stubFetch(meResponses: Array<() => Promise<unknown>>) {
+      let call = 0;
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url: string) => {
+          if (url.includes("/auth/me")) {
+            const next = meResponses[Math.min(call, meResponses.length - 1)];
+            call += 1;
+            return next!();
+          }
+          return { ok: true, json: async () => health };
+        }),
+      );
+    }
+
+    const meOk = async () => ({ ok: true, status: 200, json: async () => official });
+    const meNetworkFail = async () => {
+      throw new Error("Failed to fetch");
+    };
+    const me401 = async () => ({
+      ok: false,
+      status: 401,
+      json: async () => ({ error: { code: "unauthorized", message: "Not signed in" } }),
+    });
+
+    async function tick() {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(15_000);
+      });
+    }
+
+    it("keeps the session and shows a banner when a recheck fails with a network error", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        stubFetch([meOk, meNetworkFail, meOk]);
+        render(<App />);
+
+        await waitFor(() => {
+          expect(screen.getByText(/Test Official/)).toBeInTheDocument();
+        });
+        expect(screen.queryByTestId("session-unconfirmed")).not.toBeInTheDocument();
+
+        await tick();
+        await waitFor(() => {
+          expect(screen.getByTestId("session-unconfirmed")).toHaveTextContent(/not confirmed/i);
+        });
+        expect(screen.getByText(/Test Official/)).toBeInTheDocument();
+
+        await tick();
+        await waitFor(() => {
+          expect(screen.queryByTestId("session-unconfirmed")).not.toBeInTheDocument();
+        });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("keeps the session and shows a banner on a non-401 error status", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        const me500 = async () => ({
+          ok: false,
+          status: 500,
+          json: async () => ({ error: { code: "internal", message: "Server error" } }),
+        });
+        stubFetch([meOk, me500]);
+        render(<App />);
+        await waitFor(() => {
+          expect(screen.getByText(/Test Official/)).toBeInTheDocument();
+        });
+        await tick();
+        await waitFor(() => {
+          expect(screen.getByTestId("session-unconfirmed")).toBeInTheDocument();
+        });
+        expect(screen.getByText(/Test Official/)).toBeInTheDocument();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("clears the session without a banner on 401", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        stubFetch([meOk, me401]);
+        render(<App />);
+        await waitFor(() => {
+          expect(screen.getByText(/Test Official/)).toBeInTheDocument();
+        });
+        await tick();
+        await waitFor(() => {
+          expect(screen.queryByText(/Test Official/)).not.toBeInTheDocument();
+        });
+        expect(screen.queryByTestId("session-unconfirmed")).not.toBeInTheDocument();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 });

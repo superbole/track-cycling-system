@@ -19,3 +19,5 @@ qr_signing_key
 .claude/.last_wrap
 .walkthrough-data/
 docs/builder-verification/
+e2e-results/
+playwright-report/

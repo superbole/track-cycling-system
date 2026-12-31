@@ -66,7 +66,7 @@ The Docker image defines a `HEALTHCHECK` against the same path. Compose publishe
 - The database uses SQLite **WAL** mode via `better-sqlite3` (SPEC.md 2.2). Foreign keys are on.
 - Data lives on the named volume `tcs-data` at `/data` in Docker, or under `TCS_DATA_DIR` for bare Node.
 - Numbered migrations run on start. Upgrades take an automatic pre-migration backup first.
-- Automatic snapshots: every 15 minutes while a meeting is open, and before upgrades; kept under `$TCS_DATA_DIR/backups` (last 48). Snapshots use SQLite's online backup API so they stay consistent in WAL mode. Sign-off snapshots are a spec design review and are not implemented yet (_TODO_).
+- Automatic snapshots: every 15 minutes while a meeting is open, and before upgrades; kept under `$TCS_DATA_DIR/backups` (last 48). Snapshots use SQLite's online backup API so they stay consistent in WAL mode. Sign-off snapshots are not implemented yet (tracked in #43 once #38 lands).
 - Each backup bundle includes the SQLite snapshot, the QR signing key and the session secret (file mode 600). Prefer an encrypted USB for the second copy.
 
 ### Manual backup / restore
@@ -87,7 +87,49 @@ The current restore CLI always prints the active tokens (id, official name and r
 
 Revocations from the database being replaced are carried over so revoked tokens stay revoked.
 
-If the laptop was lost or stolen, SPEC.md 2.4 requires restore with a **new** signing key and re-issue of every QR code. There is no restore-with-new-key flag yet (_TODO: document the command when that feature lands_). Until then, treat a stolen laptop as a full re-setup: restore onto a clean device, replace `qr_signing_key` under `TCS_DATA_DIR`, and print new QR codes once QR issuance exists.
+### Backup warnings on Admin home
+
+Admin home (`/admin`) shows a red **Backup warning** box when backups are not safely on the second disk. The server checks at start-up and after every automatic backup. The state is kept in memory, so it resets when the server restarts and is re-checked at once.
+
+| Warning | Meaning | What to do |
+|---|---|---|
+| `TCS_BACKUP_DIR` is unset (local mode only) | Backups exist only on the laptop; losing the laptop loses them. | Set `TCS_BACKUP_DIR` to the second disk and restart. |
+| `TCS_BACKUP_DIR` is missing | The folder does not exist (USB not plugged in or not mounted). The app does not create it. | Plug in and mount the drive, then wait for the next backup (up to 15 minutes) or run `npm run backup`. |
+| Secondary backup copy failed | The copy to the second disk raised an error (full, read-only, permissions). | Read the message, fix the disk, then back up again. |
+| `TCS_BACKUP_DIR` is on the same disk as `TCS_DATA_DIR` | Both copies would be lost together. | Use a different physical disk. |
+| Automatic backup failed | Even the local snapshot failed. | Check free space and the server log. |
+| Could not read backup status | Admin home could not ask the server. | Reload; check the server is running. |
+
+The warning clears after the next backup that reaches the second disk. Automatic backups only run while a meeting is open, so a warning can stay until then or until you run `npm run backup` by hand. Treat any warning as a stop-and-fix before race day.
+
+### Restore drill on a spare laptop
+
+Run this at the dry run, before race day, with the real spare laptop and the real second disk. Use synthetic or test meeting data only.
+
+1. On the main laptop, open Admin home and confirm there is no backup warning. Make a small change, then run `npm run backup` (Docker: `docker compose exec tcs npm run backup`).
+2. Unplug the second disk and plug it into the spare laptop. Confirm the newest bundle folder (a UTC timestamp) holds `tcs.sqlite`, `qr_signing_key`, `session_secret` and `manifest.json`.
+3. On the spare, install the app as in Option 2 below, with the **same `TCS_PUBLIC_URL`** (the same address and port) and the local CA already trusted on the phones. Start it once so `/data` exists, then stop it.
+4. Restore the bundle: `npm run restore -- <path-to-bundle>` (Docker: mount the disk, then `docker compose exec tcs npm run restore -- /backup/<timestamp>`).
+5. Start the server and check:
+   - Meetings, entries and start lists match the last backup (at most 15 minutes older than the failure).
+   - The restore printed the list of active tokens. Check it against the officials you expect and revoke anyone who should no longer have access.
+   - Previously revoked tokens are still revoked.
+   - Old browser sessions are ended; officials sign in again.
+   - Signing key: an official re-scans an **existing printed QR code** on their phone and gets in. This works only because the bundle carries `qr_signing_key` and the address is unchanged. If `TCS_PUBLIC_URL` differs, print new QR codes instead.
+6. Record the date, the bundle used, and anything that failed. Fix it before race day.
+
+### Lost or stolen laptop
+
+The old signing key may be in someone else's hands, so no old QR code can be trusted (SPEC.md 2.4). Restore the data, but with a **new** signing key, and re-issue every QR code.
+
+There is no single restore command for this yet, so do it by hand:
+
+1. Prepare the replacement laptop as in the restore drill, but do not start it yet.
+2. Restore the latest bundle from the second disk (`npm run restore -- <bundle>`). If the server is stopped, restore runs immediately.
+3. With the server **stopped**, delete `qr_signing_key` and `session_secret` from `TCS_DATA_DIR` (`/data` in Docker). Start the server; it creates new ones. Every old QR code now fails signature checks and every session is invalid.
+4. Sign in as System Admin, issue a new QR code for every official, and print them. Hand out the new codes and destroy the old paper.
+5. Change `TCS_ADMIN_PASSWORD` if the stolen laptop held it.
+6. Take a fresh backup (`npm run backup`) so the second disk holds the new keys.
 
 ### Second-disk (USB) backups with Docker
 
@@ -115,7 +157,7 @@ If the laptop was lost or stolen, SPEC.md 2.4 requires restore with a **new** si
 - [ ] Create the meeting, add the first official (normally the Race Secretary) and generate their QR code. They do the rest: the System Admin only creates the meeting and first official; the Race Secretary continues the setup (entries, programme, start lists) from their own login.
 - [ ] On step 3, "Hand out the login", pick whichever suits: **Print** the QR code, **Copy link** (a "Copied" note confirms) to send the login link, or **Open on this device** to open the link in a new tab. Printing is optional; the QR and link are already on screen.
 
-**Warning:** "Open on this device" signs this browser in as that official. Use a private window if you want to stay signed in as System Admin. The same two buttons appear on each card of the Officials printable QR sheet (they do not print).
+**Warning:** "Open on this device" signs this browser in as that official. Use a private window if you want to stay signed in as System Admin. The same two buttons appear on each card of the Officials printable QR sheet, with this warning shown once above the cards (neither the buttons nor the warning print).
 
 ### When something fails
 
@@ -125,13 +167,26 @@ Errors on forms (admin sign-in, the officials editor, QR actions and the printab
 
 Phone cameras need a secure context to scan QR codes in-app (SPEC.md 2.5).
 
-`compose.yaml` does **not** include Caddy yet. The app listens on HTTP port `8080`. Put TLS in front of that port on the host until compose ships a Caddy sidecar (SPEC.md 9.4 expects optional Caddy).
+`compose.yaml` includes an optional **Caddy** sidecar (profile `https`, config in `deploy/Caddyfile`). It terminates TLS with Caddy's local CA (`tls internal`) and proxies to the app on the compose network. Caddy's CA and certificate keys live on their own volume (`tcs-caddy-data`), not on `tcs-data`; the app never reads them. No keys or certificates are committed to the repo.
 
-1. At home: create a local CA with **mkcert**, or run **Caddy** on the host with `tls internal`.
-2. Issue a certificate for the server's LAN name and IP (for example `tcs.local` and `192.168.10.1`). Reverse-proxy HTTPS to `127.0.0.1:8080`.
-3. Install the local CA on each official's phone once (Android: Settings → Security → Install certificate; iPhone: install profile, then enable full trust). Do this at home or briefing. Never rely on mid-race install.
-4. Cloud pilots use the provider's normal HTTPS certificate; no phone CA install needed.
-5. Fallback: the phone's built-in camera app opens the QR login link; the certificate must still be trusted for a clean login.
+1. At home, set in `.env`:
+   ```
+   TCS_HTTPS_HOSTS=tcs.local, 192.168.10.1   # laptop LAN name and IP
+   TCS_PUBLIC_URL=https://tcs.local          # address encoded in the QR codes
+   ```
+   Give the laptop a fixed LAN IP (or DHCP reservation) so the certificate stays valid.
+2. Start with `docker compose --profile https up -d`. Caddy listens on 443 (port 80 redirects to HTTPS). Check `https://tcs.local/api/v1/health` from the laptop.
+3. Export the local root certificate: `docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt ./tcs-root.crt`. This is the **public** certificate only; share it by USB or a local file share. Never copy `root.key`.
+4. Install `tcs-root.crt` on each official's phone once, at home or the briefing, never mid-race:
+   - **Android:** Settings → Security (or Security & privacy) → More security settings → Encryption & credentials → Install a certificate → **CA certificate** → choose the file (accept the warning).
+   - **iPhone:** open the file (AirDrop/Files/local link) → Settings → "Profile Downloaded" → Install. Then Settings → General → About → Certificate Trust Settings → enable full trust for the Caddy local CA.
+5. Name resolution: `tcs.local` needs mDNS on the venue LAN (iPhones support it; some Android versions do not). If it fails, use the IP address in `TCS_HTTPS_HOSTS` and `TCS_PUBLIC_URL` instead.
+6. Cloud pilots use the provider's normal HTTPS certificate; no phone CA install needed, and the `https` profile is not used.
+7. Fallback: the phone's built-in camera app opens the QR login link; the certificate must still be trusted for a clean login.
+8. `TCS_TRUST_PROXY` is optional: forwarded client IPs are only trusted if you set it to Caddy's address on the compose network. Leave it empty if unsure.
+9. If the laptop IP or name changes, update `TCS_HTTPS_HOSTS` and `TCS_PUBLIC_URL`, restart, and print new QR codes.
+
+Without the `https` profile the app serves plain HTTP on port `8080`. If the venue provides a real domain with a publicly trusted certificate, use that in place of the local CA (no phone setup).
 
 Until TLS is in front of the app, phones can still reach `http://<lan-ip>:8080` for a dry-run of health and page load. In-app camera QR scan needs HTTPS. Plain HTTP on an isolated LAN also needs `TCS_COOKIE_SECURE=false` (or the local-HTTP default) so session cookies stick; prefer finishing local HTTPS instead (see Session cookies above).
 
@@ -200,22 +255,23 @@ cp .env.example .env
 # Set at least:
 #   TCS_MODE=local
 #   TCS_ADMIN_PASSWORD=...
-#   TCS_PUBLIC_URL=https://tcs.local   # or https://<laptop-lan-ip>, after TLS is in front of 8080
+#   TCS_PUBLIC_URL=https://tcs.local   # or https://<laptop-lan-ip>
+#   TCS_HTTPS_HOSTS=tcs.local, 192.168.10.1
 #   TCS_BACKUP_HOST_DIR=/mnt/usb-backup
 #   TCS_BACKUP_DIR=/backup
 #   TCS_DEMO_MODE=false
 
-docker compose up --build -d
+docker compose --profile https up --build -d
 curl -sS http://127.0.0.1:8080/api/v1/health
 ```
 
-1. Put TLS in front of port 8080 (see Local HTTPS above). Compose does not ship Caddy yet.
+1. Local HTTPS is the Caddy `https` profile above.
 2. Connect the laptop to venue Wi-Fi (or run an access point). Phones join the same LAN.
 3. Install the local CA on officials' phones before race day.
 4. Confirm health at the dry run. QR login API is available (`POST /api/v1/auth/qr`); the phone login screen still lands with later UI work.
 5. Keep a spare USB with recent backup bundles for the failure plan (SPEC.md 2.4).
 
-Race-day failure: restore the latest bundle from `TCS_BACKUP_DIR` onto a spare laptop. Officials re-scan existing QR codes if `TCS_PUBLIC_URL` is unchanged; otherwise print new ones.
+Race-day failure: restore the latest bundle from `TCS_BACKUP_DIR` onto a spare laptop (see [Restore drill on a spare laptop](#restore-drill-on-a-spare-laptop)). Officials re-scan existing QR codes if `TCS_PUBLIC_URL` is unchanged; otherwise print new ones.
 
 ### Option 3: Portable Raspberry Pi + power bank + travel router (Docker / Compose)
 

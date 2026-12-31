@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CANONICAL_CATEGORIES, EntryOfficialResponseSchema } from "@tcs/shared";
 import { EntryRiderForm } from "./EntryRiderForm";
 
@@ -40,6 +40,55 @@ const lockedEntry = EntryOfficialResponseSchema.parse({
   version: 2,
   riderVersion: 1,
   csaId: null,
+});
+
+beforeEach(() => {
+  localStorage.clear();
+});
+
+describe("EntryRiderForm drafts", () => {
+  const base = {
+    categories: [...CANONICAL_CATEGORIES],
+    races: [],
+    roles: ["race_secretary" as const],
+    showCsaIdField: false,
+    pending: false,
+    formError: null,
+    onSubmit: () => undefined,
+    onCancel: () => undefined,
+  };
+
+  it("shows Not saved and stores a draft once the form is edited", () => {
+    render(<EntryRiderForm {...base} mode="edit" initial={lockedEntry} draftKey="tcs:draft:t1" />);
+    expect(screen.queryByTestId("entry-draft-marker")).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/Province or club/i), { target: { value: "Draft" } });
+    expect(screen.getByTestId("entry-draft-marker")).toHaveTextContent("Not saved");
+    expect(localStorage.getItem("tcs:draft:t1")).toContain("Draft");
+  });
+
+  it("offers server copy beside a draft that started from an older version", () => {
+    localStorage.setItem(
+      "tcs:draft:t2",
+      JSON.stringify({
+        values: { provinceOrClub: "Mine" },
+        baseVersion: 1,
+        savedAt: "2026-01-01T00:00:00.000Z",
+      }),
+    );
+    render(<EntryRiderForm {...base} mode="edit" initial={lockedEntry} draftKey="tcs:draft:t2" />);
+    expect(screen.getByLabelText(/Province or club/i)).toHaveValue("Mine");
+    expect(screen.getByTestId("entry-draft-stale")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("entry-draft-use-server"));
+    expect(screen.getByLabelText(/Province or club/i)).toHaveValue("Sample Club");
+    expect(localStorage.getItem("tcs:draft:t2")).toBeNull();
+  });
+
+  it("deletes the draft on discard", () => {
+    render(<EntryRiderForm {...base} mode="edit" initial={lockedEntry} draftKey="tcs:draft:t3" />);
+    fireEvent.change(screen.getByLabelText(/Province or club/i), { target: { value: "X" } });
+    fireEvent.click(screen.getByRole("button", { name: "Discard draft" }));
+    expect(localStorage.getItem("tcs:draft:t3")).toBeNull();
+  });
 });
 
 describe("EntryRiderForm", () => {
@@ -160,6 +209,115 @@ describe("EntryRiderForm", () => {
     fireEvent.change(screen.getByLabelText(/Gender/i), { target: { value: "M" } });
     fireEvent.submit(screen.getByTestId("entry-rider-form"));
     expect(onSubmit).toHaveBeenCalled();
+  });
+
+  const baseProps = {
+    categories: [...CANONICAL_CATEGORIES],
+    roles: ["race_secretary"] as const,
+    showCsaIdField: false,
+    pending: false,
+    formError: null,
+    onSubmit: () => undefined,
+    onCancel: () => undefined,
+  };
+  const openRace = (discipline: "points" | "scratch" | "1500m", categories: string[]) => ({
+    ...races[0]!,
+    status: "scheduled" as const,
+    discipline,
+    categories,
+  });
+
+  it("explains the programme-first order when no programme exists", () => {
+    render(<EntryRiderForm mode="create" races={[]} meetingId="m1" {...baseProps} />);
+    expect(screen.getByTestId("entry-events-no-programme")).toBeInTheDocument();
+    expect(screen.getByLabelText("Points Race")).toBeChecked();
+    expect(screen.getByLabelText("Scratch Race")).toBeInTheDocument();
+    expect(screen.getByLabelText("1500")).toBeInTheDocument();
+  });
+
+  it("offers only disciplines with a race for the category and avoids default Points", () => {
+    render(
+      <EntryRiderForm mode="create" races={[openRace("scratch", ["elite-men"])]} {...baseProps} />,
+    );
+    expect(screen.queryByLabelText("Points Race")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Scratch Race")).toBeChecked();
+    expect(screen.queryByTestId("entry-events-no-programme")).not.toBeInTheDocument();
+  });
+
+  it("updates event choices when the category changes", () => {
+    render(
+      <EntryRiderForm
+        mode="create"
+        races={[openRace("points", ["elite-men"]), openRace("1500m", ["elite-women"])]}
+        {...baseProps}
+      />,
+    );
+    expect(screen.getByLabelText("Points Race")).toBeChecked();
+    fireEvent.change(screen.getByLabelText(/Gender/i), { target: { value: "W" } });
+    expect(screen.queryByLabelText("Points Race")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("1500")).toBeChecked();
+  });
+
+  it("keeps and marks a stored discipline with no matching race when editing", () => {
+    render(
+      <EntryRiderForm
+        mode="edit"
+        races={[openRace("scratch", ["elite-men"])]}
+        initial={lockedEntry}
+        {...baseProps}
+      />,
+    );
+    expect(screen.getByLabelText(/Points Race/)).toBeChecked();
+    expect(screen.getByTestId("entry-event-unmatched-points")).toBeInTheDocument();
+    expect(screen.getByLabelText("Scratch Race")).not.toBeChecked();
+  });
+
+  it("shows general server errors beside the submit button, not on a field", () => {
+    render(
+      <EntryRiderForm
+        mode="create"
+        categories={[...CANONICAL_CATEGORIES]}
+        races={[]}
+        roles={["race_secretary"]}
+        showCsaIdField={false}
+        pending={false}
+        formError="Save failed"
+        onSubmit={vi.fn()}
+        onCancel={() => undefined}
+      />,
+    );
+    const error = screen.getByTestId("entry-form-error");
+    const submit = screen.getByRole("button", { name: "Add entry" });
+    expect(screen.getByLabelText("Race number")).not.toHaveAttribute("aria-invalid");
+    expect(error.compareDocumentPosition(submit) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("keeps aria-invalid off the Events fieldset but describes and focuses it", () => {
+    const onSubmit = vi.fn();
+    // The UI cannot untick the last event, so an entry with no events is the way to reach the error.
+    const noEvents = { ...lockedEntry, events: [] };
+    render(
+      <EntryRiderForm
+        mode="edit"
+        categories={[...CANONICAL_CATEGORIES]}
+        races={[]}
+        roles={["race_secretary"]}
+        initial={noEvents}
+        showCsaIdField={false}
+        pending={false}
+        formError={null}
+        onSubmit={onSubmit}
+        onCancel={() => undefined}
+      />,
+    );
+    fireEvent.submit(screen.getByTestId("entry-rider-form"));
+
+    const group = screen.getByRole("group", { name: "Events" });
+    const error = screen.getByTestId("entry-form-error");
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(group).not.toHaveAttribute("aria-invalid");
+    expect(group).toHaveAttribute("aria-describedby", error.id);
+    expect(group).toHaveFocus();
   });
 
   describe("race number check (#289)", () => {

@@ -3,10 +3,26 @@ import { OFFICIAL_ROLES, SYSTEM_ADMIN_ROLE } from "../permissions.js";
 
 const OfficialRoleSchema = z.enum(OFFICIAL_ROLES);
 
+/**
+ * Public half of the device key the browser creates at scan time (WebCrypto
+ * ECDSA P-256, non-extractable private key). Registered when a single-use
+ * code is claimed (SPEC.md 5.1).
+ */
+export const DevicePublicKeySchema = z.object({
+  kty: z.literal("EC"),
+  crv: z.literal("P-256"),
+  x: z.string().min(1).max(100),
+  y: z.string().min(1).max(100),
+});
+
+export type DevicePublicKey = z.infer<typeof DevicePublicKeySchema>;
+
 /** POST /api/v1/auth/qr body (SPEC.md 6.2). */
 export const QrLoginRequestSchema = z.object({
   token: z.string().min(1).max(8192),
   deviceLabel: z.string().min(1).max(200).optional(),
+  /** Required for single-use slot codes; ignored for other tokens. */
+  devicePublicKey: DevicePublicKeySchema.optional(),
 });
 
 export type QrLoginRequest = z.infer<typeof QrLoginRequestSchema>;

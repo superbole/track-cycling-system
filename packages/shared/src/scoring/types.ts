@@ -135,7 +135,8 @@ export type ScoringIssueCode =
   | "records_not_checked_distance"
   | "records_not_checked_combined"
   | "rel_missing_place"
-  | "rel_place_clamped";
+  | "rel_place_clamped"
+  | "rel_place_conflict";
 
 export type ScoringIssue = {
   code: ScoringIssueCode;

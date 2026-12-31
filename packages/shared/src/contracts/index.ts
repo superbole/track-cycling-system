@@ -29,6 +29,8 @@ export {
   DemoSwitchRoleRequestSchema,
   LogoutResponseSchema,
   QrLoginRequestSchema,
+  DevicePublicKeySchema,
+  type DevicePublicKey,
   type AdminLoginRequest,
   type AuthMeResponse,
   type DemoSwitchRoleRequest,
@@ -60,6 +62,15 @@ export {
   type MeetingsListResponse,
   type OfficialResponse,
 } from "./admin.js";
+
+export {
+  BackupStatusResponseSchema,
+  BackupWarningCodeSchema,
+  BackupWarningSchema,
+  type BackupStatusResponse,
+  type BackupWarning,
+  type BackupWarningCode,
+} from "./backup.js";
 
 export {
   CANONICAL_CATEGORIES,
@@ -187,7 +198,12 @@ export {
 } from "./start-list.js";
 
 export {
+  CREATE_RACES_BATCH_MAX,
   CreateRaceInputSchema,
+  CreateRacesBatchInputSchema,
+  CreateRacesBatchResponseSchema,
+  type CreateRacesBatchInput,
+  type CreateRacesBatchResponse,
   DistanceUnitSchema,
   RACE_STATUSES,
   RACE_STATUS_API_SETTABLE,
@@ -214,6 +230,14 @@ export {
 
 export {
   OfficialsListResponseSchema,
+  MAX_SLOT_CODES_PER_MINT,
+  SLOT_CODE_LABEL_HINT,
+  MintSlotCodesBodySchema,
+  MintSlotCodesResponseSchema,
+  SlotCodeResponseSchema,
+  type MintSlotCodesBody,
+  type MintSlotCodesResponse,
+  type SlotCodeResponse,
   OfficialIdParamsSchema,
   OfficialListItemSchema,
   OfficialTokenSummarySchema,
@@ -281,3 +305,45 @@ export {
   type ProgrammeImportResponse,
   type ProgrammeImportRowError,
 } from "./programme-import.js";
+
+export {
+  RECORD_CHECK_STATUSES,
+  RECORD_FLAGS,
+  RaceResultRowSchema,
+  RaceResultsCategorySchema,
+  RaceResultsResponseSchema,
+  RaceResultsSubClassificationSchema,
+  RecordCheckSchema,
+  RecordFlagSchema,
+  RecordSignOffResponseSchema,
+  type RaceResultRow,
+  type RaceResultsCategory,
+  type RaceResultsResponse,
+  type RecordCheck,
+  type RecordSignOffResponse,
+} from "./results.js";
+
+export {
+  CreateLapEventInputSchema,
+  FinalLapOrderSchema,
+  FinalLapOrderWriteResponseSchema,
+  LapEventParamsSchema,
+  LapEventSchema,
+  LapEventWriteResponseSchema,
+  PointsRaceEntryResponseSchema,
+  PutFinalLapOrderInputSchema,
+  PutSprintInputSchema,
+  SprintNoParamsSchema,
+  SprintResultSchema,
+  SprintWriteResponseSchema,
+  type CreateLapEventInput,
+  type FinalLapOrder,
+  type FinalLapOrderWriteResponse,
+  type LapEvent,
+  type LapEventWriteResponse,
+  type PointsRaceEntryResponse,
+  type PutFinalLapOrderInput,
+  type PutSprintInput,
+  type SprintResult,
+  type SprintWriteResponse,
+} from "./points-race.js";

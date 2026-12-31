@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   computeLaps,
   defaultSprintIntervalLaps,
+  recordEligibility,
   scoreRace,
   sprintLapNumbers,
   type ScoreRaceInput,
@@ -251,6 +252,21 @@ describe("SPEC.md 8.6 example 2 — Combined Points Race Elite & U23", () => {
     expect(byId["u2"]?.overallPlace).toBe(4);
     expect(byId["u2"]?.categoryPlace).toBe(4);
     expect(byId["u2"]?.subClassificationPlace).toBe(2);
+  });
+});
+
+describe("recordEligibility", () => {
+  it("returns the exact on-screen messages, combined first", () => {
+    expect(recordEligibility({ categoryIds: ["a"], riddenDistanceM: 1500 })).toEqual({
+      status: "checked",
+      message: null,
+    });
+    expect(recordEligibility({ categoryIds: ["a"], riddenDistanceM: 1371 }).message).toBe(
+      "Not checked against records: distance ridden 1371 m",
+    );
+    expect(recordEligibility({ categoryIds: ["a", "b"], riddenDistanceM: 1371 }).status).toBe(
+      "not_checked_combined",
+    );
   });
 });
 
@@ -857,9 +873,9 @@ describe("review fixes — REL edge cases", () => {
     expect(byId["2"]?.overallPlace).toBe(3);
   });
 
-  it("applies multiple RELs in place order, not start-list order", () => {
-    // Start list lists rider 3 before rider 2, but places are 1,2,3,4,5.
-    // Both REL down: 2→4 and 3→5. Applied by place order (2 then 3).
+  it("gives each of several RELs their own rel_to_place, whatever the start-list order", () => {
+    // Places are 1,2,3,4,5. Both REL down: 2→4 and 3→5. Each ends exactly
+    // where the commissaires put them; one REL does not undo the other.
     const input = baseInput({
       race: { discipline: "scratch", sprintIntervalLaps: null },
       startList: [
@@ -880,10 +896,9 @@ describe("review fixes — REL edge cases", () => {
     const { results } = scoreRace(input);
     const byId = Object.fromEntries(results.map((r) => [r.entryId, r]));
     expect(byId["1"]?.overallPlace).toBe(1);
-    // After moving 2→4: 1,3,4,2,5 then moving 3→5: 1,4,2,5,3
     expect(byId["4"]?.overallPlace).toBe(2);
-    expect(byId["2"]?.overallPlace).toBe(3);
-    expect(byId["5"]?.overallPlace).toBe(4);
+    expect(byId["5"]?.overallPlace).toBe(3);
+    expect(byId["2"]?.overallPlace).toBe(4);
     expect(byId["3"]?.overallPlace).toBe(5);
   });
 });

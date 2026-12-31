@@ -5,6 +5,14 @@ import { OfficialsPage } from "./OfficialsPage";
 
 const meetingId = "00000000-0000-4000-8000-000000000001";
 
+// Fixture dates are relative to now (AGENTS.md rule 7) so calendar rollovers cannot break CI.
+const DAY_MS = 86_400_000;
+const daysFromNow = (days: number) => new Date(Date.now() + days * DAY_MS);
+const isoDate = (date: Date) => date.toISOString().slice(0, 10);
+const issuedAtFixture = daysFromNow(-1).toISOString();
+const expiresAtFixture = daysFromNow(30).toISOString();
+const revokedAtFixture = daysFromNow(0).toISOString();
+
 const judge: OfficialListItem = {
   id: "00000000-0000-4000-8000-000000000010",
   meetingId,
@@ -13,8 +21,8 @@ const judge: OfficialListItem = {
   isLiveScreen: false,
   token: {
     tokenId: "00000000-0000-4000-8000-000000000020",
-    issuedAt: "2026-01-01T00:00:00.000Z",
-    expiresAt: "2026-12-01T00:00:00.000Z",
+    issuedAt: issuedAtFixture,
+    expiresAt: expiresAtFixture,
     revokedAt: null,
     activeSessionCount: 1,
     lastSeenAt: null,
@@ -50,8 +58,8 @@ describe("OfficialsPage confirmations", () => {
     vi.mocked(api.fetchMeeting).mockResolvedValue({
       id: meetingId,
       name: "Synthetic Meeting",
-      startDate: "2026-06-01",
-      endDate: "2026-06-02",
+      startDate: isoDate(daysFromNow(30)),
+      endDate: isoDate(daysFromNow(31)),
       venue: "Track",
       trackLengthM: 250,
       level: "national",
@@ -64,7 +72,7 @@ describe("OfficialsPage confirmations", () => {
     vi.mocked(api.fetchOfficials).mockResolvedValue({ officials: [judge] });
     vi.mocked(api.revokeOfficialToken).mockResolvedValue({
       tokenId: judge.token!.tokenId,
-      revokedAt: "2026-01-01T00:00:00.000Z",
+      revokedAt: revokedAtFixture,
       reissued: null,
     });
   });
@@ -95,15 +103,15 @@ describe("OfficialsPage confirmations", () => {
   it("asks for confirmation before re-issue", async () => {
     vi.mocked(api.revokeOfficialToken).mockResolvedValue({
       tokenId: judge.token!.tokenId,
-      revokedAt: "2026-01-01T00:00:00.000Z",
+      revokedAt: revokedAtFixture,
       reissued: {
         id: "00000000-0000-4000-8000-000000000021",
         officialId: judge.id,
         meetingId,
         loginUrl: "https://example.test/login#t=x",
         qrSvg: "<svg></svg>",
-        issuedAt: "2026-01-01T00:00:00.000Z",
-        expiresAt: "2026-12-01T00:00:00.000Z",
+        issuedAt: issuedAtFixture,
+        expiresAt: expiresAtFixture,
         roles: ["judge"],
         name: judge.personName,
       },
@@ -180,14 +188,36 @@ describe("OfficialsPage confirmations", () => {
             name: judge.personName,
           },
         },
+        {
+          officialId: "00000000-0000-4000-8000-0000000000a2",
+          personName: "Synthetic Referee",
+          roles: ["judge_referee"],
+          isLiveScreen: false,
+          token: {
+            id: "00000000-0000-4000-8000-0000000000b2",
+            officialId: "00000000-0000-4000-8000-0000000000a2",
+            meetingId,
+            issuedAt: new Date(Date.now() - 86_400_000).toISOString(),
+            loginUrl: "https://tcs.example.test/login?t=synthetic2",
+            qrSvg: "<svg xmlns='http://www.w3.org/2000/svg'/>",
+            expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
+            roles: ["judge_referee"],
+            name: "Synthetic Referee",
+          },
+        },
       ],
     });
     render(<OfficialsPage meetingId={meetingId} />);
     await screen.findByTestId("officials-list");
     fireEvent.click(screen.getByTestId("open-print-sheet"));
     await screen.findByTestId("qr-sheet");
-    expect(screen.getByTestId("qr-copy-link")).toBeInTheDocument();
-    expect(screen.getByTestId("qr-open-here")).toHaveAttribute(
+    expect(screen.getAllByTestId("qr-sheet-warning")).toHaveLength(1);
+    expect(screen.queryByTestId("qr-sign-in-warning")).not.toBeInTheDocument();
+    expect(screen.getAllByTestId("qr-copy-link")).toHaveLength(2);
+    expect(screen.getAllByTestId("qr-open-here")).toHaveLength(2);
+    expect(screen.getByLabelText("Copy link for Synthetic Judge")).toBeInTheDocument();
+    expect(screen.getByLabelText("Copy link for Synthetic Referee")).toBeInTheDocument();
+    expect(screen.getAllByTestId("qr-open-here")[0]).toHaveAttribute(
       "href",
       "https://tcs.example.test/login?t=synthetic",
     );

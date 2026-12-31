@@ -169,10 +169,33 @@ export async function registerEntryRoutes(
     },
   );
 
+  // Run auth, permission and meeting scope before Fastify buffers the body (#264),
+  // so an unauthenticated or unauthorised caller cannot make the server read up to
+  // ENTRIES_IMPORT_BODY_LIMIT_BYTES. The same guards still run in preHandler.
+  const rejectBeforeBodyRead = async (
+    request: FastifyRequest,
+    reply: FastifyReply,
+    payload: unknown,
+  ): Promise<unknown> => {
+    const steps = [
+      attachAuth,
+      guards.requirePermission("import_entries_or_records"),
+      guards.requireMeetingScope,
+    ] as const;
+    for (const step of steps) {
+      await (step as (req: FastifyRequest, rep: FastifyReply) => Promise<unknown>)(request, reply);
+      if (reply.sent) {
+        return reply;
+      }
+    }
+    return payload;
+  };
+
   app.post(
     "/api/v1/meetings/:meetingId/entries/import",
     {
       bodyLimit: ENTRIES_IMPORT_BODY_LIMIT_BYTES,
+      preParsing: [rejectBeforeBodyRead as never],
       preHandler: [
         attachAuth,
         guards.requirePermission("import_entries_or_records"),
