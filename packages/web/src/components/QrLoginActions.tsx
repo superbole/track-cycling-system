@@ -46,6 +46,7 @@ export function QrLoginActions({ loginUrl, who }: QrLoginActionsProps) {
           className="button button--secondary"
           type="button"
           onClick={() => void onCopy()}
+          aria-label={`Copy login link for ${who}`}
           data-testid="qr-copy-link"
         >
           Copy link
@@ -55,6 +56,7 @@ export function QrLoginActions({ loginUrl, who }: QrLoginActionsProps) {
           href={loginUrl}
           target="_blank"
           rel="noopener noreferrer"
+          aria-label={`Open login link for ${who} on this device (new tab)`}
           data-testid="qr-open-here"
         >
           Open on this device
