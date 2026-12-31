@@ -217,6 +217,7 @@ body {
   display: flex;
   gap: 0.5rem;
   align-items: center;
+  min-height: 2.75rem;
   margin: 0.35rem 0;
   color: var(--ink);
 }
@@ -327,7 +328,15 @@ body {
   display: flex;
   gap: 0.5rem;
   align-items: center;
+  min-height: 2.75rem;
   margin: 0.25rem 0;
+}
+
+/** Inline link inside body text that still gets a 44px tap target. */
+.link-target {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
 }
 
 .programme-status-select {

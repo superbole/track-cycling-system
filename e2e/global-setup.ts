@@ -5,7 +5,14 @@ import { request, type APIRequestContext, type FullConfig } from "@playwright/te
 export const AUTH_STATE_PATH = "e2e-results/.auth/state.json";
 export const SEED_PATH = "e2e-results/.auth/seed.json";
 
-export type SeedData = { meetingId: string };
+export type SeedData = {
+  /** Meeting with records, entries and officials but no programme. */
+  meetingId: string;
+  /** Draft meeting with a programme and a rider whose stored event has no matching race. */
+  programmeMeetingId: string;
+  /** Login URL (with `#t=` token) for a real Race Secretary session on `meetingId`. */
+  officialLoginUrl: string;
+};
 
 const ADMIN_PASSWORD = "e2e-only-admin-password";
 
@@ -64,6 +71,21 @@ export default async function globalSetup(config: FullConfig) {
   );
   const meetingId = String(meeting.id);
 
+  // Created before switching to the demo role (creating meetings is a System Admin action).
+  const programmeMeeting = await expectOk(
+    await api.post("/api/v1/meetings", {
+      data: {
+        name: "E2E Programme Meeting",
+        startDate: futureDate(40),
+        endDate: futureDate(41),
+        venue: "Synthetic Velodrome",
+        trackLengthM: 250,
+        level: "national",
+      },
+    }),
+    "create programme meeting",
+  );
+
   // Demo mode: act as Race Secretary for the rest of the seed and the browser run.
   await expectOk(
     await api.post("/api/v1/admin/demo/switch-role", { data: { role: "race_secretary" } }),
@@ -115,19 +137,82 @@ export default async function globalSetup(config: FullConfig) {
     await api.get(`/api/v1/meetings/${meetingId}/officials`),
     "list officials",
   );
+  let officialLoginUrl = "";
   for (const official of officials.officials as { officialId?: string; id?: string }[]) {
     const officialId = official.officialId ?? official.id;
-    await expectOk(
+    const issued = await expectOk(
       await api.post(`/api/v1/meetings/${meetingId}/tokens/generate`, {
         headers: { "Idempotency-Key": key() },
         data: { officialId },
       }),
       "generate token",
     );
+    officialLoginUrl = String(issued.loginUrl);
   }
+
+  // Second draft meeting with a programme (track 250 m):
+  //  event 1 Points Race, Elite Men, 10 km          -> "10 km · 40 laps"
+  //  event 2 1500m, Elite Men, entered in laps      -> "6 laps"
+  //  event 3 1500m, Junior Men, ridden 1480 m       -> "1500 m · 6 laps" + ridden-distance note
+  // No Scratch race and no Elite Women race, so the rider form shows its programme hints.
+  const programmeMeetingId = String(programmeMeeting.id);
+  const races = [
+    {
+      eventNo: 1,
+      discipline: "points",
+      raceGroup: "Elite Men Points",
+      categories: ["elite-men"],
+      distanceValue: 10,
+      distanceUnit: "km",
+    },
+    {
+      eventNo: 2,
+      discipline: "1500m",
+      raceGroup: "Elite Men 1500m",
+      categories: ["elite-men"],
+      distanceValue: 6,
+      distanceUnit: "laps",
+    },
+    {
+      eventNo: 3,
+      discipline: "1500m",
+      raceGroup: "Junior Men 1500m",
+      categories: ["junior-men"],
+      distanceValue: 1500,
+      distanceUnit: "m",
+      riddenDistanceM: 1480,
+    },
+  ];
+  for (const race of races) {
+    await expectOk(
+      await api.post(`/api/v1/meetings/${programmeMeetingId}/races`, {
+        headers: { "Idempotency-Key": key() },
+        data: race,
+      }),
+      `create race ${race.eventNo}`,
+    );
+  }
+  // Scratch has no race in the programme, so editing this rider marks it "(no matching race ...)".
+  await expectOk(
+    await api.post(`/api/v1/meetings/${programmeMeetingId}/entries`, {
+      headers: { "Idempotency-Key": key() },
+      data: {
+        raceNumber: "7",
+        firstName: "Pat",
+        lastName: "Pace",
+        gender: "M",
+        categoryId: "elite-men",
+        events: ["points", "scratch"],
+      },
+    }),
+    "create programme entry",
+  );
 
   mkdirSync(path.dirname(AUTH_STATE_PATH), { recursive: true });
   await api.storageState({ path: AUTH_STATE_PATH });
-  writeFileSync(SEED_PATH, JSON.stringify({ meetingId } satisfies SeedData));
+  writeFileSync(
+    SEED_PATH,
+    JSON.stringify({ meetingId, programmeMeetingId, officialLoginUrl } satisfies SeedData),
+  );
   await api.dispose();
 }

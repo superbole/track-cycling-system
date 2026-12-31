@@ -21,10 +21,15 @@ export function trackConsoleErrors(page: Page): string[] {
 export type PageCheckOptions = {
   /** Short slug used for the screenshot filename. */
   name: string;
-  /** Controls that must be visible, and at least 44px tall at 375px. */
+  /** Controls that must be visible; every match is at least 44px tall at 375px. */
   keyControls: Locator[];
   /** Console errors collected by trackConsoleErrors. */
   errors: string[];
+  /**
+   * Console messages a test provokes on purpose (for example the browser's
+   * "Failed to load resource" line for a mocked 4xx/5xx API reply).
+   */
+  allowedConsoleErrors?: RegExp[];
 };
 
 /**
@@ -51,11 +56,15 @@ export async function checkPage(page: Page, testInfo: TestInfo, options: PageChe
 
   if (viewportWidth <= 375) {
     for (const control of options.keyControls) {
-      const box = await control.first().boundingBox();
-      expect(box, "key control has a layout box").not.toBeNull();
-      expect(box?.height ?? 0, `tap target height for ${String(control)}`).toBeGreaterThanOrEqual(
-        MIN_TAP_TARGET_PX,
-      );
+      const count = await control.count();
+      for (let index = 0; index < count; index += 1) {
+        const box = await control.nth(index).boundingBox();
+        const label = `${String(control)} match ${index + 1} of ${count}`;
+        expect(box, `key control has a layout box: ${label}`).not.toBeNull();
+        expect(box?.height ?? 0, `tap target height for ${label}`).toBeGreaterThanOrEqual(
+          MIN_TAP_TARGET_PX,
+        );
+      }
     }
   }
 
@@ -70,5 +79,9 @@ export async function checkPage(page: Page, testInfo: TestInfo, options: PageChe
     "axe serious/critical violations",
   ).toEqual([]);
 
-  expect(options.errors, "console errors").toEqual([]);
+  const allowed = options.allowedConsoleErrors ?? [];
+  expect(
+    options.errors.filter((message) => !allowed.some((pattern) => pattern.test(message))),
+    "console errors",
+  ).toEqual([]);
 }
