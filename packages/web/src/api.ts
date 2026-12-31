@@ -31,6 +31,7 @@ import {
   UpdateMeetingInputSchema,
   UpdateRaceStatusInputSchema,
   PutStartListInputSchema,
+  RaceResultsResponseSchema,
   StartListResponseSchema,
   StartListVersionConflictResponseSchema,
   UpdateStartListRiderStatusInputSchema,
@@ -68,6 +69,7 @@ import {
   type ShortenRaceInput,
   type UpdateRaceStatusInput,
   type PutStartListInput,
+  type RaceResultsResponse,
   type StartListResponse,
   type UpdateStartListRiderStatusInput,
   SYSTEM_ADMIN_ROLE,
@@ -531,6 +533,12 @@ export async function fetchRaces(meetingId: string) {
 export async function fetchRace(raceId: string): Promise<RaceResponse> {
   return requestJson(`/api/v1/races/${raceId}`, { method: "GET" }, (data) =>
     RaceResponseSchema.parse(data),
+  );
+}
+
+export async function fetchRaceResults(raceId: string): Promise<RaceResultsResponse> {
+  return requestJson(`/api/v1/races/${raceId}/results`, { method: "GET" }, (data) =>
+    RaceResultsResponseSchema.parse(data),
   );
 }
 
