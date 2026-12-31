@@ -41,6 +41,12 @@ Larger features can be split into sub-issues.
 - Each milestone is tagged as a GitHub Release with release notes and the Docker image on GHCR.
 - Channels: `stable` for organisers, `beta` for testing.
 
+## Dependency overrides
+
+`package.json` pins `glob` to `^15.0.14` for `@fastify/static` only (npm `overrides`). `@fastify/static` 11 depends on `glob` ^14, and no patched 14.x exists, so `npm audit --omit=dev` fails on GHSA-ph72-6qx5-m2gq and GHSA-w4g8-mp59-hhc3 without it. Do not take the `npm audit fix --force` suggestion; it downgrades `@fastify/static` to 7.
+
+**Remove the override** when a `@fastify/static` release depends on a `glob` version at or above 15.0.14. Then run `npm update @fastify/static`, confirm `npm ls glob` and `npm audit --omit=dev` are clean, and run the server tests.
+
 ## Data and privacy
 
 - Use synthetic test data only. Never commit real rider names or CSA IDs.
