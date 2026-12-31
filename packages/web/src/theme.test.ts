@@ -59,6 +59,7 @@ describe("theme tokens", () => {
     ["--text-danger", "--surface-danger-soft"],
     ["--text-danger-strong", "--surface-danger"],
     ["--text-info", "--surface-info"],
+      ["--text-warn", "--warn-bg"],
     ["--error", "--surface-solid"],
     ["--ok", "--surface-solid"],
     ["--live-ink", "--live-bg"],
