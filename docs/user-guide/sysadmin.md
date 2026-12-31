@@ -141,7 +141,7 @@ Until TLS is in front of the app, phones can still reach `http://<lan-ip>:8080` 
 
 Laptop wipe (API only for now; the button in the admin screen is not built yet):
 
-- [x] Only System Admin can wipe: `POST /api/v1/admin/wipe` with body `{ "confirm": "WIPE THIS LAPTOP" }`. Every other role gets **403**, signed-out callers **401**, and a missing or different phrase gets **400** with nothing removed.
+- [x] Only System Admin can wipe: `POST /api/v1/admin/wipe` with body `{ "confirm": "WIPE THIS LAPTOP", "password": "<admin password>" }`. You must re-enter the System Admin password even though you are signed in, so an unattended unlocked session cannot wipe the laptop. A wrong password gets **403** (`invalid_password`), is written to the audit log as `admin.wipe_failed`, counts toward the admin-login failure limit (429 after 10 in a minute), and removes nothing. Every other role gets **403**, signed-out callers **401**, and a missing or different phrase, or a missing password, gets **400** with nothing removed.
 - [x] The wipe removes the database including the audit log, `/data/backups`, all sessions and the signing keys (QR signing key and session secret). Every QR code issued before the wipe stops working and everyone, including you, is signed out.
 - [x] The new audit log starts with one `admin.wipe` entry.
 - [x] The reply lists what the app cannot reach, which you must wipe yourself: the copies in `TCS_BACKUP_DIR` (the USB or second disk) and any cloud copy.
@@ -153,7 +153,7 @@ Example (use your own session cookie):
 ```bash
 curl -X POST http://localhost:8080/api/v1/admin/wipe \
   -H "Content-Type: application/json" -H "Cookie: tcs_session=<your session>" \
-  -d '{"confirm":"WIPE THIS LAPTOP"}'
+  -d '{"confirm":"WIPE THIS LAPTOP","password":"<TCS_ADMIN_PASSWORD>"}'
 ```
 
 `docker compose down -v` also removes the named volume, but it does not tell you about other copies.

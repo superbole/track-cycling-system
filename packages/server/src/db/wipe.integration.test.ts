@@ -24,6 +24,7 @@ import {
 import { createBackup, initDatabase, resolveDataPaths, type SqliteDatabase } from "./index.js";
 
 const SECRET = "wipe-test-secret";
+const ADMIN_PASSWORD = "synthetic-admin-password";
 const PUBLIC_URL = "https://tcs.example.local";
 const tempDirs: string[] = [];
 
@@ -60,6 +61,7 @@ async function setup(options: { secondary?: boolean } = {}) {
     db,
     resolveAuth: createResolveAuth({ getDb: () => db, sessionSecret: SECRET }),
     sessionSecret: SECRET,
+    adminPassword: ADMIN_PASSWORD,
     qrPublicKey: keys.publicKey,
     qrPrivateKey: keys.privateKey,
     cookieSecure: false,
@@ -113,7 +115,7 @@ describe("POST /api/v1/admin/wipe permissions", () => {
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/admin/wipe",
-        payload: { confirm: WIPE_CONFIRMATION_PHRASE },
+        payload: { confirm: WIPE_CONFIRMATION_PHRASE, password: ADMIN_PASSWORD },
       });
       expect(response.statusCode).toBe(401);
       expect(ApiErrorResponseSchema.safeParse(response.json()).success).toBe(true);
@@ -155,7 +157,7 @@ describe("POST /api/v1/admin/wipe permissions", () => {
         method: "POST",
         url: "/api/v1/admin/wipe",
         headers: { cookie: cookie(session.id) },
-        payload: { confirm: WIPE_CONFIRMATION_PHRASE },
+        payload: { confirm: WIPE_CONFIRMATION_PHRASE, password: ADMIN_PASSWORD },
       });
       expect(response.statusCode).toBe(403);
       expect(ApiErrorResponseSchema.parse(response.json()).error.code).toBe("forbidden");
@@ -193,6 +195,8 @@ describe("POST /api/v1/admin/wipe confirmation", () => {
     ["wrong phrase", { confirm: "yes" }],
     ["lower-case phrase", { confirm: WIPE_CONFIRMATION_PHRASE.toLowerCase() }],
     ["boolean", { confirm: true }],
+    ["no password", { confirm: WIPE_CONFIRMATION_PHRASE }],
+    ["empty password", { confirm: WIPE_CONFIRMATION_PHRASE, password: "" }],
   ])("returns 400 and wipes nothing with %s", async (_label, payload) => {
     const { db, app, keys, paths, onWiped } = await setup();
     try {
@@ -211,6 +215,74 @@ describe("POST /api/v1/admin/wipe confirmation", () => {
       expect(db.prepare("SELECT COUNT(*) AS n FROM Meeting").get()).toEqual({ n: 1 });
       expect(existsSync(paths.backupsDir)).toBe(true);
       expect(existsSync(paths.qrSigningKeyPath)).toBe(true);
+      expect(onWiped).not.toHaveBeenCalled();
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+});
+
+describe("POST /api/v1/admin/wipe password re-entry", () => {
+  it("rejects a wrong password, audit-logs it and wipes nothing", async () => {
+    const { db, app, keys, paths, onWiped } = await setup();
+    try {
+      await seed(db, keys);
+      await createBackup({ paths, db });
+      const admin = createSystemAdminSession(db);
+      const auditBefore = listAuditEntries(db, {}).total;
+
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/v1/admin/wipe",
+        headers: { cookie: cookie(admin.id) },
+        payload: { confirm: WIPE_CONFIRMATION_PHRASE, password: "wrong-password" },
+      });
+      expect(response.statusCode).toBe(403);
+      expect(ApiErrorResponseSchema.parse(response.json()).error.code).toBe("invalid_password");
+      expect(db.prepare("SELECT COUNT(*) AS n FROM Meeting").get()).toEqual({ n: 1 });
+      expect(existsSync(paths.backupsDir)).toBe(true);
+      expect(existsSync(paths.qrSigningKeyPath)).toBe(true);
+      expect(onWiped).not.toHaveBeenCalled();
+
+      const audit = listAuditEntries(db, { action: "admin.wipe_failed" });
+      expect(audit.total).toBe(1);
+      expect(audit.entries[0]).toMatchObject({ actorRole: "system_admin" });
+      expect(listAuditEntries(db, {}).total).toBe(auditBefore + 1);
+      expect(JSON.stringify(audit.entries)).not.toContain("wrong-password");
+
+      // The session still works and a correct password then wipes.
+      const ok = await app.inject({
+        method: "POST",
+        url: "/api/v1/admin/wipe",
+        headers: { cookie: cookie(admin.id) },
+        payload: { confirm: WIPE_CONFIRMATION_PHRASE, password: ADMIN_PASSWORD },
+      });
+      expect(ok.statusCode).toBe(200);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("slows repeated wrong passwords with 429 and still wipes nothing", async () => {
+    const { db, app, keys, onWiped } = await setup();
+    try {
+      await seed(db, keys);
+      const admin = createSystemAdminSession(db);
+      const codes: number[] = [];
+      for (let i = 0; i < 11; i += 1) {
+        const response = await app.inject({
+          method: "POST",
+          url: "/api/v1/admin/wipe",
+          headers: { cookie: cookie(admin.id) },
+          payload: { confirm: WIPE_CONFIRMATION_PHRASE, password: `wrong-${i}` },
+        });
+        codes.push(response.statusCode);
+      }
+      expect(codes.slice(0, 10).every((c) => c === 403)).toBe(true);
+      expect(codes[10]).toBe(429);
+      expect(db.prepare("SELECT COUNT(*) AS n FROM Meeting").get()).toEqual({ n: 1 });
       expect(onWiped).not.toHaveBeenCalled();
     } finally {
       await app.close();
@@ -238,7 +310,7 @@ describe("POST /api/v1/admin/wipe", () => {
         method: "POST",
         url: "/api/v1/admin/wipe",
         headers: { cookie: cookie(admin.id) },
-        payload: { confirm: WIPE_CONFIRMATION_PHRASE },
+        payload: { confirm: WIPE_CONFIRMATION_PHRASE, password: ADMIN_PASSWORD },
       });
       expect(response.statusCode).toBe(200);
       const body = WipeResponseSchema.parse(response.json());
@@ -313,7 +385,7 @@ describe("POST /api/v1/admin/wipe", () => {
         method: "POST",
         url: "/api/v1/admin/wipe",
         headers: { cookie: cookie(admin.id) },
-        payload: { confirm: WIPE_CONFIRMATION_PHRASE },
+        payload: { confirm: WIPE_CONFIRMATION_PHRASE, password: ADMIN_PASSWORD },
       });
       expect(response.statusCode).toBe(200);
       const body = WipeResponseSchema.parse(response.json());

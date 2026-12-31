@@ -123,6 +123,8 @@ export const WIPE_CONFIRMATION_PHRASE = "WIPE THIS LAPTOP";
 /** POST /api/v1/admin/wipe request body. */
 export const WipeRequestSchema = z.object({
   confirm: z.literal(WIPE_CONFIRMATION_PHRASE),
+  /** System Admin password, re-entered so an unattended unlocked session cannot wipe (SPEC.md 5.6). */
+  password: z.string().min(1).max(1024),
 });
 
 export type WipeRequest = z.infer<typeof WipeRequestSchema>;

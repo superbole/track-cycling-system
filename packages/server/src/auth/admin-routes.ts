@@ -11,6 +11,7 @@ import {
 } from "@tcs/shared";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { KeyObject } from "node:crypto";
+import { writeAuditEntry } from "../audit/write.js";
 import type { SqliteDatabase } from "../db/open.js";
 import type { DataPaths } from "../db/paths.js";
 import { wipeLaptop } from "../db/wipe.js";
@@ -368,7 +369,7 @@ export async function registerAdminRoutes(
     }
   });
 
-  // SPEC.md 5.6, 6.2, 8.3: System Admin only; the body must carry the confirmation phrase.
+  // SPEC.md 5.6, 6.2, 8.3: System Admin only; the body must carry the confirmation phrase and the admin password.
   app.post("/api/v1/admin/wipe", async (request, reply) => {
     if (!(await attachAuth(request, reply, options.resolveAuth))) {
       return;
@@ -383,9 +384,48 @@ export async function registerAdminRoutes(
       return parsed.response;
     }
 
-    if (!options.dataPaths) {
+    if (!options.dataPaths || !verifyAdminPassword) {
       return sendApiError(reply, 503, "wipe_unavailable", "Wipe is not available on this server");
     }
+
+    // SPEC.md 5.6: re-enter the System Admin password. Failures share the login
+    // failure budget (by IP) and are audit-logged; nothing is wiped.
+    const ip = clientIp(request);
+    if (adminLoginLimiter.isLimited(ip)) {
+      return sendApiError(
+        reply,
+        429,
+        "rate_limited",
+        "Too many failed password attempts; try again shortly",
+      );
+    }
+    let passwordOk: boolean;
+    try {
+      passwordOk = await verifyOnce(parsed.data.password);
+    } catch (error) {
+      if (error instanceof AdminLoginBusyError) {
+        return sendApiError(
+          reply,
+          429,
+          "rate_limited",
+          "Too many failed password attempts; try again shortly",
+        );
+      }
+      throw error;
+    }
+    if (!passwordOk) {
+      adminLoginLimiter.recordFailure(ip);
+      writeAuditEntry(options.getDb(), {
+        meetingId: null,
+        actor: { role: "system_admin" },
+        action: "admin.wipe_failed",
+        entity: "database",
+        entityId: "wipe",
+        after: { code: "invalid_password" },
+      });
+      return sendApiError(reply, 403, "invalid_password", "Password is incorrect; nothing was wiped");
+    }
+    adminLoginLimiter.clear(ip);
 
     let result;
     try {
