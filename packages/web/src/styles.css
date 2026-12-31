@@ -1218,7 +1218,7 @@ body {
 }
 
 .connection-indicator--reconnecting {
-  color: var(--warn-line);
+  color: var(--text-warn);
 }
 
 .connection-indicator--offline {
