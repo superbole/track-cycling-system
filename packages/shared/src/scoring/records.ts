@@ -18,6 +18,34 @@ export function isCombinedRace(categoryIds: string[]): boolean {
   return categoryIds.length > 1;
 }
 
+export type RecordEligibility =
+  | { status: "checked"; message: null }
+  | { status: "not_checked_combined"; message: string }
+  | { status: "not_checked_distance"; message: string };
+
+/**
+ * Whether a 1500m winner's time is checked against records, and the exact
+ * on-screen message when it is not (SPEC.md 4.4). Combined is tested first.
+ */
+export function recordEligibility(args: {
+  categoryIds: string[];
+  riddenDistanceM: number;
+}): RecordEligibility {
+  if (isCombinedRace(args.categoryIds)) {
+    return {
+      status: "not_checked_combined",
+      message: "Not checked against records: combined race",
+    };
+  }
+  if (!isFull1500mDistance(args.riddenDistanceM)) {
+    return {
+      status: "not_checked_distance",
+      message: `Not checked against records: distance ridden ${args.riddenDistanceM} m`,
+    };
+  }
+  return { status: "checked", message: null };
+}
+
 type RecordMatch = {
   flag: RecordFlag;
   scope: "national" | "provincial";

@@ -1131,3 +1131,15 @@ body {
   font-size: 0.85rem;
   color: var(--muted);
 }
+
+.status--warning {
+  border: 2px solid var(--error);
+  border-radius: 0.5rem;
+  padding: 0.75rem 1rem;
+  margin-bottom: 1rem;
+}
+
+.status--warning ul {
+  margin: 0 0 0.5rem;
+  padding-left: 1.25rem;
+}

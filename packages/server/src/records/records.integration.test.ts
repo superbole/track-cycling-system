@@ -190,6 +190,62 @@ describe("national records import", () => {
     }
   });
 
+  it("keeps record mapping gender-specific (men's bands cannot map to women's categories and vice versa)", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = createNationalMeeting(db, "Gender mapping");
+      const cookie = await officialCookie(db, paths, sessionSecret, meeting.id, ["race_secretary"]);
+      for (const [key, name, csv, sheetGender] of [
+        ["gm-men", "synthetic-men.csv", syntheticMenCsv(), "M"],
+        ["gm-women", "synthetic-women.csv", syntheticWomenCsv(), "W"],
+      ] as const) {
+        const res = await app.inject({
+          method: "POST",
+          url: `/api/v1/meetings/${meeting.id}/records/import`,
+          headers: { cookie, [IDEMPOTENCY_KEY_HEADER]: key },
+          payload: {
+            fileName: name,
+            fileBase64: Buffer.from(csv, "utf8").toString("base64"),
+            scope: "national",
+            sheetGender,
+          },
+        });
+        expect(res.statusCode).toBe(200);
+      }
+      const get = await app.inject({
+        method: "GET",
+        url: `/api/v1/meetings/${meeting.id}/records/mapping`,
+        headers: { cookie },
+      });
+      const body = RecordsMappingResponseSchema.parse(JSON.parse(get.body));
+      expect(body.availableRecordCategories.M).toContain("Elite");
+      expect(body.availableRecordCategories.M).not.toContain("Open Masters");
+      expect(body.availableRecordCategories.W).toContain("Open Masters");
+      expect(body.availableRecordCategories.W).not.toContain("Elite");
+
+      const put = (categoryId: string, recordCategory: string, key: string, version: number) =>
+        app.inject({
+          method: "PUT",
+          url: `/api/v1/meetings/${meeting.id}/records/mapping`,
+          headers: { cookie, [IDEMPOTENCY_KEY_HEADER]: key },
+          payload: { version, mappings: [{ categoryId, recordCategory }] },
+        });
+
+      expect((await put("masters-women-open", "Elite", "gm-1", body.version)).statusCode).toBe(400);
+      expect((await put("elite-men", "Open Masters", "gm-2", body.version)).statusCode).toBe(400);
+      const ok = await put("elite-men", "Elite", "gm-3", body.version);
+      expect(ok.statusCode).toBe(200);
+      const okBody = RecordsMappingResponseSchema.parse(JSON.parse(ok.body));
+      expect(okBody.mappings.find((m) => m.categoryId === "elite-men")?.recordCategory).toBe(
+        "Elite",
+      );
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
   it("imports CSV with dry run, mapping, lock, mapping freeze, and locked re-import guard", async () => {
     const { db, paths, sessionSecret } = await openTestDb();
     const app = await buildTestApp(db, paths, sessionSecret);

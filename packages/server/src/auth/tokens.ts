@@ -7,6 +7,7 @@ import { writeAuditEntry } from "../audit/write.js";
 import type { SqliteDatabase } from "../db/open.js";
 import { utcNowIso } from "../db/time.js";
 import { loadOfficialRoles } from "../rbac/load-roles.js";
+import { createOfficialWithRoles } from "./meetings.js";
 import { buildQrLoginUrl } from "./qr-url.js";
 import { endSessionsForToken } from "./sessions.js";
 import { signQrToken } from "./token-crypto.js";
@@ -24,6 +25,8 @@ export type QrTokenRecord = {
   loginUrl: string;
   roles: OfficialRole[];
   name: string | null;
+  singleUse?: boolean;
+  label?: string | null;
 };
 
 export type IssueQrTokenInput = {
@@ -33,6 +36,10 @@ export type IssueQrTokenInput = {
   publicUrl: string;
   actor: AuditActor;
   tokenId?: string;
+  /** Single-use slot code: first scan claims it and binds the device (SPEC.md 5.1). */
+  singleUse?: boolean;
+  /** Optional slot label (initials, number); never required. */
+  label?: string | null;
 };
 
 export type RevokeQrTokenInput = {
@@ -60,6 +67,9 @@ type TokenRow = {
   revoked_at: string | null;
   revoked_by: string | null;
   replaced_by: string | null;
+  single_use: number;
+  label: string | null;
+  claimed_at: string | null;
 };
 
 function defaultExpiryFromMeetingEnd(endDate: string): Date {
@@ -90,7 +100,7 @@ function readTokenRow(db: SqliteDatabase, tokenId: string): TokenRow | undefined
   return db
     .prepare(
       `SELECT id, official_id, meeting_id, issued_at, expires_at,
-              revoked_at, revoked_by, replaced_by
+              revoked_at, revoked_by, replaced_by, single_use, label, claimed_at
        FROM QrToken WHERE id = ?`,
     )
     .get(tokenId) as TokenRow | undefined;
@@ -107,6 +117,8 @@ type PreparedQrIssue = {
   roles: OfficialRole[];
   name: string | null;
   actor: AuditActor;
+  singleUse: boolean;
+  label: string | null;
 };
 
 /**
@@ -168,6 +180,8 @@ async function prepareQrIssue(
     roles,
     name: official.person_name,
     actor: input.actor,
+    singleUse: input.singleUse === true,
+    label: input.label ?? null,
   };
 }
 
@@ -175,8 +189,9 @@ function persistIssuedToken(db: SqliteDatabase, prepared: PreparedQrIssue): QrTo
   db.prepare(
     `INSERT INTO QrToken (
       id, official_id, meeting_id, issued_at, expires_at,
-      revoked_at, revoked_by, replaced_by, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, NULL, NULL, NULL, ?, ?)`,
+      revoked_at, revoked_by, replaced_by, created_at, updated_at,
+      single_use, label
+    ) VALUES (?, ?, ?, ?, ?, NULL, NULL, NULL, ?, ?, ?, ?)`,
   ).run(
     prepared.tokenId,
     prepared.officialId,
@@ -185,6 +200,8 @@ function persistIssuedToken(db: SqliteDatabase, prepared: PreparedQrIssue): QrTo
     prepared.expiresAt,
     prepared.issuedAt,
     prepared.issuedAt,
+    prepared.singleUse ? 1 : 0,
+    prepared.label,
   );
 
   writeAuditEntry(db, {
@@ -197,6 +214,7 @@ function persistIssuedToken(db: SqliteDatabase, prepared: PreparedQrIssue): QrTo
       officialId: prepared.officialId,
       roles: prepared.roles,
       expiresAt: prepared.expiresAt,
+      ...(prepared.singleUse ? { singleUse: true, label: prepared.label } : {}),
       // Never store the compact token in the audit log.
     },
   });
@@ -214,6 +232,8 @@ function persistIssuedToken(db: SqliteDatabase, prepared: PreparedQrIssue): QrTo
     loginUrl: prepared.loginUrl,
     roles: prepared.roles,
     name: prepared.name,
+    singleUse: prepared.singleUse,
+    label: prepared.label,
   };
 }
 
@@ -349,7 +369,12 @@ export async function reissueQrTokenWithAfterPersist(
   afterReissue?: (result: ReissueQrTokenResult) => void,
 ): Promise<ReissueQrTokenResult> {
   const replacementId = randomUUID();
+  // A re-issued slot code stays a single-use slot code with the same label;
+  // the old code and its device binding are revoked below.
+  const previous = input.revokeTokenId ? readTokenRow(db, input.revokeTokenId) : undefined;
+  const inheritSingleUse = previous?.single_use === 1;
   const prepared = await prepareQrIssue(db, privateKey, {
+    ...(inheritSingleUse ? { singleUse: true, label: previous?.label ?? null } : {}),
     officialId: input.officialId,
     publicUrl: input.publicUrl,
     actor: input.actor,
@@ -423,12 +448,18 @@ export async function materializeActiveQrToken(
   if (!row || !isQrTokenUsable(row)) {
     return null;
   }
+  // A claimed single-use code is dead and must never be shown again.
+  if (row.single_use === 1 && row.claimed_at) {
+    return null;
+  }
   const prepared = await prepareQrIssue(db, privateKey, {
     officialId: row.official_id,
     publicUrl,
     actor: { role: "system_admin" },
     tokenId: row.id,
     expiresAt: row.expires_at,
+    singleUse: row.single_use === 1,
+    label: row.label,
   });
   return {
     id: row.id,
@@ -443,6 +474,8 @@ export async function materializeActiveQrToken(
     loginUrl: prepared.loginUrl,
     roles: prepared.roles,
     name: prepared.name,
+    singleUse: row.single_use === 1,
+    label: row.label,
   };
 }
 
@@ -453,4 +486,73 @@ export function displayRolesFromClaims(roles: unknown): OfficialRole[] {
   return roles.filter(
     (role): role is OfficialRole => typeof role === "string" && isOfficialRole(role),
   );
+}
+
+export type MintSlotCodesInput = {
+  meetingId: string;
+  role: OfficialRole;
+  slots: number;
+  /** One optional label per slot (index-aligned). */
+  labels?: ReadonlyArray<string | null | undefined>;
+  publicUrl: string;
+  actor: AuditActor;
+};
+
+/**
+ * Mint one single-use code per slot for a role (SPEC.md 5.1).
+ * Each slot is an anonymous Official row with the role assigned and no person
+ * data; the optional label lives on the token. Device binding happens at scan.
+ * `afterPersist` runs in the same transaction as the token inserts.
+ */
+export async function mintSlotCodes(
+  db: SqliteDatabase,
+  privateKey: KeyObject,
+  input: MintSlotCodesInput,
+  afterPersist?: (records: QrTokenRecord[]) => void,
+): Promise<QrTokenRecord[]> {
+  if (input.role === "live_screen") {
+    throw new HttpClientError(
+      "bad_request",
+      400,
+      "The live screen keeps its own anonymous read-only token",
+    );
+  }
+  const officialIds: string[] = [];
+  try {
+    const prepared: PreparedQrIssue[] = [];
+    for (let slot = 0; slot < input.slots; slot += 1) {
+      const official = createOfficialWithRoles(
+        db,
+        { meetingId: input.meetingId, roles: [input.role], personName: null },
+        { actor: input.actor, audit: true },
+      );
+      officialIds.push(official.id);
+      prepared.push(
+        await prepareQrIssue(db, privateKey, {
+          officialId: official.id,
+          publicUrl: input.publicUrl,
+          actor: input.actor,
+          singleUse: true,
+          label: input.labels?.[slot] ?? null,
+        }),
+      );
+    }
+    return db.transaction(() => {
+      const records = prepared.map((entry) => persistIssuedToken(db, entry));
+      afterPersist?.(records);
+      return records;
+    })();
+  } catch (error) {
+    // Drop slot officials that never received a code.
+    db.transaction(() => {
+      for (const id of officialIds) {
+        const hasToken = db.prepare(`SELECT 1 AS ok FROM QrToken WHERE official_id = ?`).get(id);
+        if (!hasToken) {
+          db.prepare(`DELETE FROM OfficialAssignment WHERE official_id = ?`).run(id);
+          db.prepare(`DELETE FROM Official WHERE id = ?`).run(id);
+        }
+      }
+    })();
+    throw error;
+  }
 }
