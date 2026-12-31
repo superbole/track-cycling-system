@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CANONICAL_CATEGORIES, EntryOfficialResponseSchema } from "@tcs/shared";
 import { EntryRiderForm } from "./EntryRiderForm";
 
@@ -40,6 +40,55 @@ const lockedEntry = EntryOfficialResponseSchema.parse({
   version: 2,
   riderVersion: 1,
   csaId: null,
+});
+
+beforeEach(() => {
+  localStorage.clear();
+});
+
+describe("EntryRiderForm drafts", () => {
+  const base = {
+    categories: [...CANONICAL_CATEGORIES],
+    races: [],
+    roles: ["race_secretary" as const],
+    showCsaIdField: false,
+    pending: false,
+    formError: null,
+    onSubmit: () => undefined,
+    onCancel: () => undefined,
+  };
+
+  it("shows Not saved and stores a draft once the form is edited", () => {
+    render(<EntryRiderForm {...base} mode="edit" initial={lockedEntry} draftKey="tcs:draft:t1" />);
+    expect(screen.queryByTestId("entry-draft-marker")).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/Province or club/i), { target: { value: "Draft" } });
+    expect(screen.getByTestId("entry-draft-marker")).toHaveTextContent("Not saved");
+    expect(localStorage.getItem("tcs:draft:t1")).toContain("Draft");
+  });
+
+  it("offers server copy beside a draft that started from an older version", () => {
+    localStorage.setItem(
+      "tcs:draft:t2",
+      JSON.stringify({
+        values: { provinceOrClub: "Mine" },
+        baseVersion: 1,
+        savedAt: "2026-01-01T00:00:00.000Z",
+      }),
+    );
+    render(<EntryRiderForm {...base} mode="edit" initial={lockedEntry} draftKey="tcs:draft:t2" />);
+    expect(screen.getByLabelText(/Province or club/i)).toHaveValue("Mine");
+    expect(screen.getByTestId("entry-draft-stale")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("entry-draft-use-server"));
+    expect(screen.getByLabelText(/Province or club/i)).toHaveValue("Sample Club");
+    expect(localStorage.getItem("tcs:draft:t2")).toBeNull();
+  });
+
+  it("deletes the draft on discard", () => {
+    render(<EntryRiderForm {...base} mode="edit" initial={lockedEntry} draftKey="tcs:draft:t3" />);
+    fireEvent.change(screen.getByLabelText(/Province or club/i), { target: { value: "X" } });
+    fireEvent.click(screen.getByRole("button", { name: "Discard draft" }));
+    expect(localStorage.getItem("tcs:draft:t3")).toBeNull();
+  });
 });
 
 describe("EntryRiderForm", () => {

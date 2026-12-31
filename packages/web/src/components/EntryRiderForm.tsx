@@ -9,7 +9,8 @@ import {
   type RaceResponse,
   type Role,
 } from "@tcs/shared";
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { deleteDraft, loadDraft, saveDraft } from "../lib/drafts";
 import {
   canChangeEntryCategory,
   canChangeEntryProgramme,
@@ -55,8 +56,12 @@ export type EntryRiderFormProps = {
   entries?: readonly EntryOfficialResponse[];
   /** Server `race_number_taken` message, shown under the Race number field. */
   raceNumberServerError?: string | null;
+  /** localStorage key for the phone draft (SPEC.md 6.4). */
+  draftKey?: string;
   onSubmit: (payload: SubmitPayload) => void;
   onCancel: () => void;
+  /** Called when the official picks the server copy over their draft. */
+  onUseServerCopy?: () => void;
 };
 
 function valuesFromEntry(entry?: EntryOfficialResponse): EntryFormValues {
@@ -125,10 +130,39 @@ export function EntryRiderForm({
   formError,
   entries = [],
   raceNumberServerError = null,
+  draftKey = "tcs:draft:entry:default",
   onSubmit,
   onCancel,
+  onUseServerCopy,
 }: EntryRiderFormProps) {
-  const [values, setValues] = useState<EntryFormValues>(() => valuesFromEntry(initial));
+  const [restored] = useState(() => loadDraft<EntryFormValues>(draftKey));
+  const [values, setValues] = useState<EntryFormValues>(() => ({
+    ...valuesFromEntry(initial),
+    ...(restored?.values ?? {}),
+  }));
+  const [draftBase, setDraftBase] = useState<number>(
+    restored?.baseVersion ?? initial?.version ?? 0,
+  );
+  const serverValues = useMemo(() => valuesFromEntry(initial), [initial]);
+  const dirty = JSON.stringify(values) !== JSON.stringify(serverValues);
+  // The draft was started from an older server copy (a reload, a live update or a 409 happened).
+  const draftIsStale = dirty && initial !== undefined && draftBase !== initial.version;
+
+  // Keep the half-entered form on the phone as a draft until it is saved or discarded.
+  useEffect(() => {
+    if (dirty) {
+      saveDraft(draftKey, values, draftBase);
+    } else {
+      deleteDraft(draftKey);
+    }
+  }, [dirty, draftBase, draftKey, values]);
+
+  const useServerCopy = () => {
+    deleteDraft(draftKey);
+    setValues(serverValues);
+    setDraftBase(initial?.version ?? 0);
+    onUseServerCopy?.();
+  };
   const [localError, setLocalError] = useState<string | null>(null);
   const [submittedRaceNumber, setSubmittedRaceNumber] = useState<string | null>(null);
 
@@ -243,6 +277,42 @@ export function EntryRiderForm({
       onSubmit={(event) => onFormSubmit(event)}
     >
       <h3 className="status__heading">{mode === "create" ? "Add day entry" : "Edit rider"}</h3>
+
+      {dirty ? (
+        <p className="status__body" role="status" data-testid="entry-draft-marker">
+          <strong>Not saved</strong> — kept on this phone as a draft until you save or discard it.
+        </p>
+      ) : null}
+
+      {draftIsStale && initial ? (
+        <section className="conflict" data-testid="entry-draft-stale" role="alert">
+          <p className="status__body">
+            This entry changed on the server since you started this draft. Server copy:{" "}
+            <span data-testid="entry-draft-stale-server">
+              race {initial.raceNumber}, {initial.firstName} {initial.lastName}
+            </span>
+            . Choose which to keep.
+          </p>
+          <div className="form__actions">
+            <button
+              className="button"
+              type="button"
+              data-testid="entry-draft-keep"
+              onClick={() => setDraftBase(initial.version)}
+            >
+              Keep my draft
+            </button>
+            <button
+              className="button button--secondary"
+              type="button"
+              data-testid="entry-draft-use-server"
+              onClick={useServerCopy}
+            >
+              Use server copy
+            </button>
+          </div>
+        </section>
+      ) : null}
 
       {displayError ? (
         <p className="status__body status__body--error" data-testid="entry-form-error">
@@ -451,9 +521,12 @@ export function EntryRiderForm({
           className="button button--secondary"
           type="button"
           disabled={pending}
-          onClick={onCancel}
+          onClick={() => {
+            deleteDraft(draftKey);
+            onCancel();
+          }}
         >
-          Cancel
+          {dirty ? "Discard draft" : "Cancel"}
         </button>
       </div>
     </form>

@@ -1,6 +1,6 @@
 import { CANONICAL_CATEGORIES, EntryOfficialResponseSchema } from "@tcs/shared";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EntriesPage } from "./EntriesPage";
 
 const meetingId = "00000000-0000-4000-8000-000000000001";
@@ -86,6 +86,10 @@ function mockEntriesPageLoads() {
   vi.mocked(api.fetchEntries).mockResolvedValue({ entries: [sampleEntry] });
   vi.mocked(api.fetchRaces).mockResolvedValue({ races: [] });
 }
+
+beforeEach(() => {
+  localStorage.clear();
+});
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -258,7 +262,7 @@ describe("EntriesPage", () => {
     });
     expect(screen.getByLabelText(/First name/i)).toHaveValue("Draft Kept");
 
-    fireEvent.click(screen.getByRole("button", { name: /Reload entry from server/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Keep my draft/i }));
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
 
     await waitFor(() => {
@@ -270,5 +274,74 @@ describe("EntriesPage", () => {
         2,
       );
     });
+  });
+
+  it("keeps a half-entered edit as a 'Not saved' draft through a reload (SPEC 6.4)", async () => {
+    vi.mocked(api.fetchAuthMe).mockResolvedValue(officialMe);
+    mockEntriesPageLoads();
+
+    const first = render(<EntriesPage meetingId={meetingId} />);
+    await waitFor(() => expect(screen.getByTestId("entries-table")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByLabelText(/Province or club/i), { target: { value: "Half" } });
+    expect(screen.getByTestId("entry-draft-marker")).toHaveTextContent("Not saved");
+    first.unmount();
+
+    render(<EntriesPage meetingId={meetingId} />);
+    await waitFor(() => {
+      expect(screen.getByLabelText(/Province or club/i)).toHaveValue("Half");
+    });
+    expect(screen.getByTestId("entry-draft-marker")).toBeInTheDocument();
+    expect(api.updateEntry).not.toHaveBeenCalled();
+  });
+
+  it("lets the official choose the server copy after a 409 and deletes the draft", async () => {
+    vi.mocked(api.fetchAuthMe).mockResolvedValue(officialMe);
+    mockEntriesPageLoads();
+    const serverCopy = { ...sampleEntry, version: 2, provinceOrClub: "Server Club" };
+    vi.mocked(api.updateEntry).mockRejectedValueOnce({
+      status: 409,
+      code: "version_conflict",
+      message: "Changed elsewhere",
+      current: serverCopy,
+    });
+
+    render(<EntriesPage meetingId={meetingId} />);
+    await waitFor(() => expect(screen.getByTestId("entries-table")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByLabelText(/Province or club/i), { target: { value: "Mine" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(screen.getByTestId("entry-conflict")).toBeInTheDocument());
+    expect(localStorage.length).toBe(1);
+
+    fireEvent.click(screen.getByTestId("entry-conflict-use-server"));
+    await waitFor(() => {
+      expect(screen.getByLabelText(/Province or club/i)).toHaveValue("Server Club");
+    });
+    expect(screen.queryByTestId("entry-draft-marker")).not.toBeInTheDocument();
+    expect(localStorage.length).toBe(0);
+  });
+
+  it("shows 'Not confirmed' when a save gets no answer and retries with the same key", async () => {
+    vi.mocked(api.fetchAuthMe).mockResolvedValue(officialMe);
+    mockEntriesPageLoads();
+    vi.mocked(api.updateEntry)
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValueOnce({ ...sampleEntry, provinceOrClub: "Retry", version: 1 });
+
+    render(<EntriesPage meetingId={meetingId} />);
+    await waitFor(() => expect(screen.getByTestId("entries-table")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByLabelText(/Province or club/i), { target: { value: "Retry" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => expect(screen.getByTestId("entry-not-confirmed")).toBeInTheDocument());
+    expect(screen.getByTestId("entry-draft-marker")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("entry-retry"));
+    await waitFor(() => expect(api.updateEntry).toHaveBeenCalledTimes(2));
+    const keys = vi.mocked(api.updateEntry).mock.calls.map((call) => call[3]);
+    expect(keys[0]).toBe(keys[1]);
+    await waitFor(() => expect(localStorage.length).toBe(0));
   });
 });
