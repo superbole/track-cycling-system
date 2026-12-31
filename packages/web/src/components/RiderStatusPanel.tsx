@@ -47,7 +47,9 @@ function RiderStatusRow({
         disabled={pending}
         onChange={(event) => setStatus(event.target.value as RiderStatusCode | "")}
       >
-        <option value="">{canClear || row.status === null ? "No status" : "—"}</option>
+        <option value="" disabled={!canClear && row.status !== null}>
+          {canClear || row.status === null ? "No status" : "—"}
+        </option>
         {RIDER_STATUS_CODES.map((code) => (
           <option key={code} value={code} disabled={!options.includes(code) && code !== row.status}>
             {code}

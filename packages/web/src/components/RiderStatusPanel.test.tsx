@@ -46,6 +46,37 @@ describe("RiderStatusPanel", () => {
     });
   });
 
+  it("clears a status and sends a null note", async () => {
+    const user = userEvent.setup();
+    const onApply = vi.fn();
+    const withStatus = { ...row, status: "DNF", statusNote: "Crash" } as unknown as StartListEntryOfficial;
+    render(
+      <RiderStatusPanel
+        rows={[withStatus]}
+        pending={false}
+        canChange={() => true}
+        onApply={onApply}
+      />,
+    );
+    await user.selectOptions(screen.getByLabelText("Status for rider 7"), "");
+    await user.click(screen.getByRole("button", { name: "Apply" }));
+    expect(onApply).toHaveBeenCalledWith(withStatus, { status: null, statusNote: null });
+  });
+
+  it("does not offer clearing when the role cannot clear", () => {
+    const withStatus = { ...row, status: "DNF" } as unknown as StartListEntryOfficial;
+    render(
+      <RiderStatusPanel
+        rows={[withStatus]}
+        pending={false}
+        canChange={(_from, to) => to !== null}
+        onApply={vi.fn()}
+      />,
+    );
+    const empty = screen.getAllByRole("option").find((o) => (o as HTMLOptionElement).value === "");
+    expect((empty as HTMLOptionElement).disabled).toBe(true);
+  });
+
   it("hides riders whose status the role cannot change", () => {
     render(
       <RiderStatusPanel rows={[row]} pending={false} canChange={() => false} onApply={vi.fn()} />,
