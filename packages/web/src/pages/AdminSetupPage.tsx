@@ -10,6 +10,7 @@ import {
 } from "../api";
 import { newIdempotencyKey } from "../lib/idempotency";
 import { DemoRoleBanner } from "../components/DemoRoleBanner";
+import { QrLoginActions } from "../components/QrLoginActions";
 
 type Step = "loading" | "meeting" | "official" | "qr" | "denied" | "error";
 
@@ -204,8 +205,12 @@ export function AdminSetupPage() {
         <p className="shell__eyebrow">System Admin</p>
         <h1 className="shell__title">First-run setup</h1>
         <p className="shell__lede">
-          Create the meeting, add the first official (normally the Race Secretary), and print their
-          QR code.
+          Create the meeting, add the first official (normally the Race Secretary), and hand out
+          their login.
+        </p>
+        <p className="status__body" data-testid="setup-handoff-hint">
+          The System Admin only creates the meeting and the first official. The Race Secretary
+          continues the setup (entries, programme, start lists) from their own login.
         </p>
         <p className="shell__nav">
           <a href="/admin">Admin home</a>
@@ -374,7 +379,7 @@ export function AdminSetupPage() {
 
       {step === "qr" ? (
         <section className="status">
-          <h2 className="status__heading">3. Print QR code</h2>
+          <h2 className="status__heading">3. Hand out the login</h2>
           {!token ? (
             <button
               className="button"
@@ -397,9 +402,14 @@ export function AdminSetupPage() {
                 {token.roles.map((role) => ROLE_LABELS[role]).join(", ")}
               </p>
               <p className="qr-print__url">{token.loginUrl}</p>
+              <p className="status__body">
+                Hand it out by any of these: print the QR code, copy the link to send it, or open it
+                on this device.
+              </p>
               <button className="button" type="button" onClick={() => window.print()}>
                 Print
               </button>
+              <QrLoginActions loginUrl={token.loginUrl} who={token.name ?? "this official"} />
             </div>
           )}
         </section>

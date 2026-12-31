@@ -1,3 +1,4 @@
+import { disciplineLabel, raceStatusLabel } from "../lib/disciplineLabel";
 import {
   RACE_STATUSES,
   RACE_STATUS_API_SETTABLE,
@@ -11,6 +12,8 @@ import {
   type RaceResponse,
 } from "@tcs/shared";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { InlineError } from "../components/InlineError";
+import { describedBy, focusFirstError, nextFreeEventNo } from "../lib/formErrors";
 import {
   createRace,
   fetchAuthMe,
@@ -60,6 +63,10 @@ type PageState =
   | { kind: "error"; message: string };
 
 type EditorState = { kind: "closed" } | { kind: "create" } | { kind: "edit"; race: RaceResponse };
+
+type RaceFieldKey = "eventNo" | "categories" | "raceGroup" | "distance" | "sprint";
+type RaceFieldErrors = Partial<Record<RaceFieldKey, string>>;
+type RowError = { raceId: string; message: string };
 
 type RaceFormState = {
   eventNo: string;
@@ -118,7 +125,14 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
   const [page, setPage] = useState<PageState>({ kind: "loading" });
   const [editor, setEditor] = useState<EditorState>({ kind: "closed" });
   const [form, setForm] = useState<RaceFormState>(emptyForm());
-  const [formError, setFormError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<RaceFieldErrors>({});
+  const [editorError, setEditorError] = useState<string | null>(null);
+  const [publishError, setPublishError] = useState<string | null>(null);
+  const [reorderError, setReorderError] = useState<string | null>(null);
+  const [railError, setRailError] = useState<string | null>(null);
+  const [rowError, setRowError] = useState<RowError | null>(null);
+  const [cancelError, setCancelError] = useState<string | null>(null);
+  const [focusRequest, setFocusRequest] = useState<{ tick: number; scope: string } | null>(null);
   const [pending, setPending] = useState(false);
   const [cancelReason, setCancelReason] = useState("");
   const [statusRaceId, setStatusRaceId] = useState<string | null>(null);
@@ -187,6 +201,26 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
     };
   }, [load]);
 
+  useEffect(() => {
+    if (!focusRequest) {
+      return;
+    }
+    focusFirstError(document.querySelector(`[data-error-scope="${focusRequest.scope}"]`));
+  }, [focusRequest]);
+
+  const requestFocus = (scope: string) =>
+    setFocusRequest((current) => ({ tick: (current?.tick ?? 0) + 1, scope }));
+
+  const clearAllErrors = () => {
+    setFieldErrors({});
+    setEditorError(null);
+    setPublishError(null);
+    setRailError(null);
+    setRowError(null);
+    setCancelError(null);
+    setShortenError(null);
+  };
+
   const computedPreview = useMemo(() => {
     if (page.kind !== "ok") {
       return null;
@@ -230,15 +264,18 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
 
   const openCreate = () => {
     idempotencyBindingRef.current = clearIdempotentWriteBinding();
-    setForm(emptyForm());
-    setFormError(null);
+    clearAllErrors();
+    setForm({
+      ...emptyForm(),
+      eventNo: page.kind === "ok" ? String(nextFreeEventNo(page.races)) : "",
+    });
     setEditor({ kind: "create" });
   };
 
   const openEdit = (race: RaceResponse) => {
     idempotencyBindingRef.current = clearIdempotentWriteBinding();
+    clearAllErrors();
     setForm(formFromRace(race));
-    setFormError(null);
     setEditor({ kind: "edit", race });
   };
 
@@ -260,20 +297,26 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
     }
     const eventNo = Number(form.eventNo);
     const distanceValue = Number(form.distanceValue);
+    const editingId = editor.kind === "edit" ? editor.race.id : null;
+    const errors: RaceFieldErrors = {};
     if (!Number.isInteger(eventNo) || eventNo <= 0) {
-      setFormError("Event number must be a positive integer.");
-      return;
+      errors.eventNo = "Event number must be a positive integer.";
+    } else if (page.races.some((race) => race.eventNo === eventNo && race.id !== editingId)) {
+      errors.eventNo = `Event number ${eventNo} is already used in this meeting. Choose another.`;
     }
     if (form.categoryIds.length === 0) {
-      setFormError("Select at least one category.");
-      return;
+      errors.categories = "Select at least one category.";
     }
     if (!form.raceGroup.trim()) {
-      setFormError("Group name is required.");
-      return;
+      errors.raceGroup = "Group name is required.";
     }
     if (!Number.isFinite(distanceValue) || distanceValue <= 0) {
-      setFormError("Distance must be a positive number.");
+      errors.distance = "Distance must be a positive number.";
+    }
+    clearAllErrors();
+    if (Object.keys(errors).length > 0) {
+      setFieldErrors(errors);
+      requestFocus("editor");
       return;
     }
 
@@ -297,7 +340,6 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
     idempotencyBindingRef.current = binding;
 
     setPending(true);
-    setFormError(null);
     try {
       if (editor.kind === "create") {
         await createRace(page.meeting.id, payload, binding.key);
@@ -308,12 +350,16 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
       await load();
     } catch (error) {
       if (isRaceVersionConflict(error)) {
-        setFormError("Someone else saved this race. Reload and try again.");
+        setEditorError("Someone else saved this race. Reload and try again.");
         await load();
+      } else if (isApiError(error) && error.code === "event_no_taken") {
+        setFieldErrors({ eventNo: error.message });
+        idempotencyBindingRef.current = clearIdempotentWriteBinding();
       } else {
-        setFormError(isApiError(error) ? error.message : "Save failed");
+        setEditorError(isApiError(error) ? error.message : "Save failed");
         idempotencyBindingRef.current = clearIdempotentWriteBinding();
       }
+      requestFocus("editor");
     } finally {
       setPending(false);
     }
@@ -325,18 +371,19 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
     setShortenDistanceValue(String(race.distanceValue));
     setShortenDistanceUnit(race.distanceUnit);
     setShortenReason("");
-    setShortenError(null);
-    setFormError(null);
+    clearAllErrors();
   };
 
   const handleShorten = async (race: RaceResponse) => {
     const distanceValue = Number(shortenDistanceValue);
     if (!shortenReason.trim()) {
       setShortenError("A reason is required to shorten a race.");
+      requestFocus("shorten");
       return;
     }
     if (!Number.isFinite(distanceValue) || distanceValue <= 0) {
       setShortenError("New distance must be a positive number.");
+      requestFocus("shorten");
       return;
     }
     const binding = resolveIdempotencyKey(
@@ -345,7 +392,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
     );
     idempotencyBindingRef.current = binding;
     setPending(true);
-    setShortenError(null);
+    clearAllErrors();
     try {
       await shortenRace(
         race.id,
@@ -368,6 +415,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
         setShortenError(isApiError(error) ? error.message : "Shorten failed");
         idempotencyBindingRef.current = clearIdempotentWriteBinding();
       }
+      requestFocus("shorten");
     } finally {
       setPending(false);
     }
@@ -390,7 +438,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
     );
     idempotencyBindingRef.current = binding;
     setPending(true);
-    setFormError(null);
+    setReorderError(null);
     setFocusHandleRaceId(movedId);
     try {
       const result = await reorderRaces(page.meeting.id, payload, binding.key);
@@ -399,7 +447,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
     } catch (error) {
       idempotencyBindingRef.current = clearIdempotentWriteBinding();
       const conflict = isApiError(error) && error.code === "programme_conflict";
-      setFormError(
+      setReorderError(
         conflict
           ? "The programme changed while you were reordering. It has been reloaded; nothing was moved."
           : isApiError(error)
@@ -446,11 +494,13 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
     );
     idempotencyBindingRef.current = binding;
     setPending(true);
+    clearAllErrors();
     try {
       await publishMeeting(page.meeting.id, binding.key, page.meeting.version);
       await load();
     } catch (error) {
-      setFormError(isApiError(error) ? error.message : "Publish failed");
+      setPublishError(isApiError(error) ? error.message : "Publish failed");
+      requestFocus("toolbar");
     } finally {
       setPending(false);
     }
@@ -464,6 +514,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
       return;
     }
     if (status === "cancelled") {
+      clearAllErrors();
       setStatusRaceId(race.id);
       setCancelReason(race.cancelReason ?? "");
       return;
@@ -474,11 +525,16 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
     );
     idempotencyBindingRef.current = binding;
     setPending(true);
+    clearAllErrors();
     try {
       await updateRaceStatus(race.id, { status }, binding.key, race.version);
       await load();
     } catch (error) {
-      setFormError(isApiError(error) ? error.message : "Status update failed");
+      setRowError({
+        raceId: race.id,
+        message: isApiError(error) ? error.message : "Status update failed",
+      });
+      requestFocus(`row-${race.id}`);
     } finally {
       setPending(false);
     }
@@ -494,7 +550,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
     );
     idempotencyBindingRef.current = binding;
     setPending(true);
-    setFormError(null);
+    clearAllErrors();
     try {
       const meeting = await patchMeeting(
         page.meeting.id,
@@ -505,16 +561,22 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
       setPage({ ...page, meeting });
       idempotencyBindingRef.current = clearIdempotentWriteBinding();
     } catch (error) {
-      setFormError(isApiError(error) ? error.message : "Could not update start list setting");
+      setRailError(isApiError(error) ? error.message : "Could not update start list setting");
       idempotencyBindingRef.current = clearIdempotentWriteBinding();
+      requestFocus("toolbar");
     } finally {
       setPending(false);
     }
   };
 
   const confirmCancel = async () => {
-    if (page.kind !== "ok" || !statusRaceId || !cancelReason.trim()) {
-      setFormError("Cancel reason is required.");
+    if (page.kind !== "ok" || !statusRaceId) {
+      return;
+    }
+    if (!cancelReason.trim()) {
+      clearAllErrors();
+      setCancelError("Cancel reason is required.");
+      requestFocus("cancel");
       return;
     }
     const race = page.races.find((item) => item.id === statusRaceId);
@@ -524,6 +586,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
     const binding = resolveIdempotencyKey(idempotencyBindingRef.current, `cancel-${race.id}`);
     idempotencyBindingRef.current = binding;
     setPending(true);
+    clearAllErrors();
     try {
       await updateRaceStatus(
         race.id,
@@ -535,7 +598,8 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
       setCancelReason("");
       await load();
     } catch (error) {
-      setFormError(isApiError(error) ? error.message : "Cancel failed");
+      setCancelError(isApiError(error) ? error.message : "Cancel failed");
+      requestFocus("cancel");
     } finally {
       setPending(false);
     }
@@ -600,13 +664,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
         )}
       </header>
 
-      {formError && !shortenRaceId ? (
-        <p className="status__body status__body--error" role="alert">
-          {formError}
-        </p>
-      ) : null}
-
-      <section className="status">
+      <section className="status" data-error-scope="toolbar">
         {canToggleStartListSides ? (
           <div className="programme-start-list-sides-wrap">
             <label className="programme-start-list-sides" data-testid="start-list-rail-sides">
@@ -614,10 +672,13 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                 type="checkbox"
                 checked={page.meeting.startListUseRailSides}
                 disabled={pending || startListSidesLocked}
+                aria-invalid={railError ? true : undefined}
+                aria-describedby={describedBy(railError && "rail-sides-error")}
                 onChange={(event) => void toggleStartListSides(event.target.checked)}
               />
               Use rail and blue band on start lists
             </label>
+            <InlineError id="rail-sides-error" message={railError} testId="rail-sides-error" />
             {startListSidesLocked ? (
               <p className="status__body status__body--compact">
                 Locked after the first race has started. Turning the setting off only hides sides;
@@ -636,6 +697,14 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
               Add race
             </button>
           ) : null}
+          {canEdit ? (
+            <a
+              className="button button--secondary"
+              href={`/meetings/${page.meeting.id}/programme/import`}
+            >
+              Import programme
+            </a>
+          ) : null}
           {canPublish ? (
             <button
               type="button"
@@ -647,6 +716,8 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
             </button>
           ) : null}
         </div>
+        <InlineError id="publish-error" message={publishError} testId="publish-error" />
+        <InlineError id="reorder-error" message={reorderError} testId="reorder-error" />
 
         {page.races.length === 0 ? (
           <p className="status__body">No races yet.</p>
@@ -733,7 +804,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                         {race.categories.map((id) => categoryLabel(page.categories, id)).join(", ")}
                       </small>
                     </td>
-                    <td data-label="Discipline">{race.discipline}</td>
+                    <td data-label="Discipline">{disciplineLabel(race.discipline)}</td>
                     <td data-label="Distance">{formatDistance(race)}</td>
                     <td data-label="Status">
                       <select
@@ -753,6 +824,10 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                           }
                         }}
                         aria-label={`Status for event ${race.eventNo}`}
+                        aria-invalid={rowError?.raceId === race.id ? true : undefined}
+                        aria-describedby={describedBy(
+                          rowError?.raceId === race.id && `race-row-error-${race.id}`,
+                        )}
                       >
                         {RACE_STATUSES.map((status) => (
                           <option
@@ -763,11 +838,18 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                               status === race.status
                             }
                           >
-                            {status}
+                            {raceStatusLabel(status)}
                           </option>
                         ))}
                       </select>
                       {race.cancelReason ? <small>{race.cancelReason}</small> : null}
+                      <div data-error-scope={`row-${race.id}`}>
+                        <InlineError
+                          id={`race-row-error-${race.id}`}
+                          message={rowError?.raceId === race.id ? rowError.message : null}
+                          testId={`race-row-error-${race.eventNo}`}
+                        />
+                      </div>
                     </td>
                     <td className="programme-col-actions" data-label="Actions">
                       {canEdit && !isRaceSetupLocked(race) ? (
@@ -801,7 +883,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
       </section>
 
       {editor.kind !== "closed" ? (
-        <section className="form-panel" data-testid="race-editor">
+        <section className="form-panel" data-testid="race-editor" data-error-scope="editor">
           <h2 className="status__heading">{editor.kind === "create" ? "Add race" : "Edit race"}</h2>
           <label className="field">
             <span>Event number</span>
@@ -809,9 +891,16 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
               className="input"
               inputMode="numeric"
               value={form.eventNo}
+              aria-invalid={fieldErrors.eventNo ? true : undefined}
+              aria-describedby={describedBy(fieldErrors.eventNo && "race-event-no-error")}
               onChange={(event) => setForm({ ...form, eventNo: event.target.value })}
             />
           </label>
+          <InlineError
+            id="race-event-no-error"
+            message={fieldErrors.eventNo}
+            testId="race-event-no-error"
+          />
           <label className="field">
             <span>Discipline</span>
             <select
@@ -824,9 +913,9 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                 })
               }
             >
-              <option value="points">Points Race</option>
-              <option value="scratch">Scratch Race</option>
-              <option value="1500m">1500m</option>
+              <option value="points">{disciplineLabel("points")}</option>
+              <option value="scratch">{disciplineLabel("scratch")}</option>
+              <option value="1500m">{disciplineLabel("1500m")}</option>
             </select>
           </label>
           <label className="field">
@@ -834,10 +923,22 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
             <input
               className="input"
               value={form.raceGroup}
+              aria-invalid={fieldErrors.raceGroup ? true : undefined}
+              aria-describedby={describedBy(fieldErrors.raceGroup && "race-group-error")}
               onChange={(event) => setForm({ ...form, raceGroup: event.target.value })}
             />
           </label>
-          <fieldset className="field">
+          <InlineError
+            id="race-group-error"
+            message={fieldErrors.raceGroup}
+            testId="race-group-error"
+          />
+          <fieldset
+            className="field"
+            aria-invalid={fieldErrors.categories ? true : undefined}
+            aria-describedby={describedBy(fieldErrors.categories && "race-categories-error")}
+            tabIndex={fieldErrors.categories ? -1 : undefined}
+          >
             <legend>Categories</legend>
             {page.categories.map((category) => (
               <label key={category.id} className="checkbox-row">
@@ -849,6 +950,11 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                 {category.name}
               </label>
             ))}
+            <InlineError
+              id="race-categories-error"
+              message={fieldErrors.categories}
+              testId="race-categories-error"
+            />
           </fieldset>
           {distanceHint ? (
             <p className="status__body">
@@ -865,6 +971,8 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                 className="input"
                 inputMode="decimal"
                 value={form.distanceValue}
+                aria-invalid={fieldErrors.distance ? true : undefined}
+                aria-describedby={describedBy(fieldErrors.distance && "race-distance-error")}
                 onChange={(event) => setForm({ ...form, distanceValue: event.target.value })}
               />
             </label>
@@ -886,6 +994,11 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
               </select>
             </label>
           </div>
+          <InlineError
+            id="race-distance-error"
+            message={fieldErrors.distance}
+            testId="race-distance-error"
+          />
           {computedPreview ? (
             <p className="status__body">
               Preview: {computedPreview.laps} laps, {computedPreview.ridden} m ridden
@@ -910,6 +1023,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
               />
             </label>
           ) : null}
+          <InlineError id="race-editor-error" message={editorError} testId="race-editor-error" />
           <div className="entries-toolbar">
             <button
               type="button"
@@ -931,7 +1045,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
       ) : null}
 
       {shortenRaceId && page.kind === "ok" ? (
-        <section className="form-panel" data-testid="shorten-race-panel">
+        <section className="form-panel" data-testid="shorten-race-panel" data-error-scope="shorten">
           <h2 className="status__heading">Shorten published race (PC)</h2>
           <p className="status__body status__body--compact">
             Before the race starts only. The reason is written to the audit log.
@@ -967,15 +1081,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
               onChange={(event) => setShortenReason(event.target.value)}
             />
           </label>
-          {shortenError ? (
-            <p
-              className="status__body status__body--error"
-              role="alert"
-              data-testid="shorten-error"
-            >
-              {shortenError}
-            </p>
-          ) : null}
+          <InlineError id="shorten-error" message={shortenError} testId="shorten-error" />
           <div className="entries-toolbar">
             <button
               type="button"
@@ -1006,7 +1112,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
       ) : null}
 
       {statusRaceId ? (
-        <section className="form-panel" data-testid="cancel-dialog">
+        <section className="form-panel" data-testid="cancel-dialog" data-error-scope="cancel">
           <h2 className="status__heading">Cancel race</h2>
           <label className="field">
             <span>Reason (required)</span>
@@ -1014,9 +1120,12 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
               className="input"
               rows={3}
               value={cancelReason}
+              aria-invalid={cancelError === "Cancel reason is required." ? true : undefined}
+              aria-describedby={describedBy(cancelError && "cancel-error")}
               onChange={(event) => setCancelReason(event.target.value)}
             />
           </label>
+          <InlineError id="cancel-error" message={cancelError} testId="cancel-error" />
           <div className="entries-toolbar">
             <button
               type="button"

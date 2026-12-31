@@ -142,6 +142,7 @@ export {
   MeetingEntryParamsSchema,
   MeetingRiderParamsSchema,
   RaceNumberSchema,
+  normalizeRaceNumber,
   RiderOfficialResponseSchema,
   RiderPublicResponseSchema,
   RidersListResponseSchema,
@@ -260,3 +261,25 @@ export {
   type UpdateMeetingInput,
   type VersionConflictResponse,
 } from "./safe-write.js";
+
+export {
+  PROGRAMME_IMPORT_BODY_LIMIT_BYTES,
+  PROGRAMME_IMPORT_MAX_FILE_BYTES,
+  PROGRAMME_IMPORT_MAX_ROWS,
+  PROGRAMME_IMPORT_XLSX_MAX_UNCOMPRESSED_BYTES,
+  ProgrammeImportBodySchema,
+  ProgrammeImportCommitResponseSchema,
+  ProgrammeImportDryRunResponseSchema,
+  ProgrammeImportPreviewRaceSchema,
+  ProgrammeImportQuerySchema,
+  ProgrammeImportResponseSchema,
+  ProgrammeImportRowErrorSchema,
+  isProgrammeImportDryRun,
+  type ProgrammeImportBody,
+  type ProgrammeImportCommitResponse,
+  type ProgrammeImportDryRunResponse,
+  type ProgrammeImportPreviewRace,
+  type ProgrammeImportQuery,
+  type ProgrammeImportResponse,
+  type ProgrammeImportRowError,
+} from "./programme-import.js";

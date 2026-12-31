@@ -287,4 +287,19 @@ describe("StartListPage", () => {
     const body = vi.mocked(api.putStartList).mock.calls[0]![1];
     expect(body.entries.every((row) => !("startSide" in row))).toBe(true);
   });
+
+  it("shows a status-change error under the rider row, not at the top of the page", async () => {
+    mockPage(["race_secretary"], "2030-01-01T12:00:00.000Z");
+    vi.mocked(api.updateStartListRiderStatus).mockRejectedValue({
+      status: 409,
+      code: "invalid_status",
+      message: "Status change not allowed",
+    });
+    render(<StartListPage meetingId={meetingId} raceId={raceId} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Withdrawn" }));
+    const error = await screen.findByTestId("start-list-row-error");
+    expect(error).toHaveTextContent("Status change not allowed");
+    expect(error.closest("li")).toHaveAttribute("data-entry-id");
+    expect(screen.queryByTestId("start-list-error")).not.toBeInTheDocument();
+  });
 });

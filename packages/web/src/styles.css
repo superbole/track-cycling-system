@@ -1006,6 +1006,7 @@ body {
 
   .shell__nav,
   .demo-banner,
+  .qr-actions,
   .button {
     display: none !important;
   }
@@ -1052,4 +1053,49 @@ body {
 .programme-move-button {
   min-width: 2.75rem;
   min-height: 2.75rem;
+}
+
+.field-error {
+  margin: 0.25rem 0 0.5rem;
+  font-weight: 600;
+  scroll-margin: 6rem 0;
+}
+
+.field-error:focus {
+  outline: none;
+}
+
+.input[aria-invalid="true"],
+.form__input[aria-invalid="true"] {
+  border-color: var(--error);
+  box-shadow: 0 0 0 1px var(--error);
+}
+
+.qr-actions {
+  display: grid;
+  gap: 0.5rem;
+  justify-items: start;
+}
+
+.qr-actions__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.qr-actions__buttons a.button {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
+.qr-actions__status {
+  min-height: 1.25rem;
+  margin: 0;
+}
+
+.qr-actions__warning {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--muted);
 }
