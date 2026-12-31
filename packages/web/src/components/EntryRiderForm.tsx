@@ -15,8 +15,13 @@ import {
   entryCategoryOrGenderLocked,
   entryProgrammeStructuralLocked,
 } from "../lib/entryPermissions";
-
-const ENTRY_DISCIPLINES: EntryDiscipline[] = ["points", "scratch", "1500m"];
+import {
+  availableDisciplines,
+  defaultEventsForCategory,
+  disciplineLabel,
+  eventsAfterCategoryChange,
+  hasProgramme,
+} from "../lib/entryEventOptions";
 
 export type EntryFormGender = EntryRiderGender | "";
 
@@ -45,6 +50,7 @@ export type EntryRiderFormProps = {
   mode: "create" | "edit";
   categories: CategoryResponse[];
   races: RaceResponse[];
+  meetingId?: string;
   roles: readonly Role[];
   initial?: EntryOfficialResponse | undefined;
   showCsaIdField: boolean;
@@ -54,7 +60,10 @@ export type EntryRiderFormProps = {
   onCancel: () => void;
 };
 
-function valuesFromEntry(entry?: EntryOfficialResponse): EntryFormValues {
+function valuesFromEntry(
+  entry: EntryOfficialResponse | undefined,
+  races: readonly RaceResponse[],
+): EntryFormValues {
   const storedGender = entry?.gender;
   const gender: EntryFormGender = storedGender === "W" ? "W" : storedGender === "M" ? "M" : "";
   return {
@@ -65,7 +74,7 @@ function valuesFromEntry(entry?: EntryOfficialResponse): EntryFormValues {
     categoryId: entry?.categoryId ?? "elite-men",
     provinceOrClub: entry?.provinceOrClub ?? "",
     csaId: entry && "csaId" in entry ? (entry.csaId ?? "") : "",
-    events: entry?.events ?? ["points"],
+    events: entry?.events ?? defaultEventsForCategory(races, "elite-men"),
   };
 }
 
@@ -102,6 +111,7 @@ export function EntryRiderForm({
   mode,
   categories,
   races,
+  meetingId = "",
   roles,
   initial,
   showCsaIdField,
@@ -110,7 +120,7 @@ export function EntryRiderForm({
   onSubmit,
   onCancel,
 }: EntryRiderFormProps) {
-  const [values, setValues] = useState<EntryFormValues>(() => valuesFromEntry(initial));
+  const [values, setValues] = useState<EntryFormValues>(() => valuesFromEntry(initial, races));
   const [localError, setLocalError] = useState<string | null>(null);
 
   const filteredCategories = useMemo(
@@ -137,6 +147,19 @@ export function EntryRiderForm({
   );
   const canEditCategory = canChangeEntryCategory(roles, categoryLocked);
   const canEditProgramme = canChangeEntryProgramme(roles, programmeLocked);
+
+  const programmeExists = hasProgramme(races);
+  const offered = availableDisciplines(races, values.categoryId);
+  // Never silently drop a stored selection: keep it listed, marked as having no matching race.
+  const listedDisciplines = [
+    ...offered,
+    ...values.events.filter((discipline) => !offered.includes(discipline)),
+  ];
+
+  const setCategory = (next: EntryFormValues, categoryId: string): EntryFormValues =>
+    mode === "create"
+      ? { ...next, categoryId, events: eventsAfterCategoryChange(races, categoryId, next.events) }
+      : { ...next, categoryId };
 
   const toggleEvent = (discipline: EntryDiscipline) => {
     if (!canEditProgramme) {
@@ -270,7 +293,7 @@ export function EntryRiderForm({
             const nextCategory = stillValid
               ? values.categoryId
               : (options[0]?.id ?? values.categoryId);
-            setValues({ ...values, gender, categoryId: nextCategory });
+            setValues(setCategory({ ...values, gender }, nextCategory));
             return;
           }
           setValues({ ...values, gender });
@@ -297,7 +320,7 @@ export function EntryRiderForm({
         required
         disabled={pending || !canEditCategory}
         value={values.categoryId}
-        onChange={(event) => setValues({ ...values, categoryId: event.target.value })}
+        onChange={(event) => setValues(setCategory(values, event.target.value))}
       >
         {filteredCategories.map((category) => (
           <option key={category.id} value={category.id}>
@@ -358,21 +381,38 @@ export function EntryRiderForm({
             may change events.
           </p>
         ) : null}
-        {ENTRY_DISCIPLINES.map((discipline) => (
-          <label key={discipline} className="form__check">
-            <input
-              type="checkbox"
-              disabled={pending || !canEditProgramme}
-              checked={values.events.includes(discipline)}
-              onChange={() => toggleEvent(discipline)}
-            />
-            {discipline === "1500m"
-              ? "1500 m"
-              : discipline === "points"
-                ? "Points Race"
-                : "Scratch"}
-          </label>
-        ))}
+        {!programmeExists ? (
+          <p className="form__hint" data-testid="entry-events-no-programme">
+            No programme yet. Build the programme first, then take entries. Events chosen now only
+            show riders as eligible once matching races exist.{" "}
+            <a href={`/meetings/${races[0]?.meetingId ?? meetingId}/programme`}>Open Programme</a>
+          </p>
+        ) : offered.length === 0 ? (
+          <p className="form__hint" data-testid="entry-events-none-for-category">
+            The programme has no race for this category yet. Add one on the Programme page, or pick
+            another category.
+          </p>
+        ) : null}
+        {listedDisciplines.map((discipline) => {
+          const unmatched = programmeExists && !offered.includes(discipline);
+          return (
+            <label key={discipline} className="form__check">
+              <input
+                type="checkbox"
+                disabled={pending || !canEditProgramme}
+                checked={values.events.includes(discipline)}
+                onChange={() => toggleEvent(discipline)}
+              />
+              {disciplineLabel(discipline)}
+              {unmatched ? (
+                <span className="form__hint" data-testid={`entry-event-unmatched-${discipline}`}>
+                  {" "}
+                  (no matching race in the programme)
+                </span>
+              ) : null}
+            </label>
+          );
+        })}
       </fieldset>
 
       <div className="form__actions">
