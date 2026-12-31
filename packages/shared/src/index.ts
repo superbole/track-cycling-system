@@ -101,6 +101,14 @@ export {
   MeetingVersionConflictResponseSchema,
   OfficialResponseSchema,
   OfficialsListResponseSchema,
+  MAX_SLOT_CODES_PER_MINT,
+  SLOT_CODE_LABEL_HINT,
+  MintSlotCodesBodySchema,
+  MintSlotCodesResponseSchema,
+  SlotCodeResponseSchema,
+  type MintSlotCodesBody,
+  type MintSlotCodesResponse,
+  type SlotCodeResponse,
   OfficialIdParamsSchema,
   OfficialListItemSchema,
   OfficialTokenSummarySchema,
@@ -110,6 +118,8 @@ export {
   TokenIdParamsSchema,
   UpdateOfficialBodySchema,
   QrLoginRequestSchema,
+  DevicePublicKeySchema,
+  type DevicePublicKey,
   RaceNumberSchema,
   normalizeRaceNumber,
   RACE_STATUSES,
@@ -346,6 +356,7 @@ export {
   permissionForRiderStatus,
   RIDER_STATUS_PERMISSION_ACTIONS,
 } from "./rider-status-permission.js";
+export { RIDER_STATUS_LEGEND, type RiderStatusLegendItem } from "./rider-status-legend.js";
 export {
   FINAL_SPRINT_POINTS,
   FULL_1500M_TARGET_M,

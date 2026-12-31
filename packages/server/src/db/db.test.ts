@@ -219,6 +219,7 @@ describe("migrations", () => {
         "012_backfill_live_screen_official.sql",
         "013_v03_race_results.sql",
         "014_v03_points_race_entry.sql",
+        "015_single_use_slot_codes.sql",
       ]);
       expect(migrateResult.backedUp).toBe(false);
 

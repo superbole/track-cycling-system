@@ -10,6 +10,7 @@ import {
   scoreRace,
   type RaceResponse,
 } from "@tcs/shared";
+import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildApp } from "../app.js";
 import {
@@ -116,13 +117,14 @@ async function createRace(
   app: Awaited<ReturnType<typeof buildTestApp>>,
   meetingId: string,
   cookie: string,
+  eventNo = 1,
 ): Promise<RaceResponse> {
   const response = await app.inject({
     method: "POST",
     url: `/api/v1/meetings/${meetingId}/races`,
-    headers: { cookie, [IDEMPOTENCY_KEY_HEADER]: `race-${Math.random()}` },
+    headers: { cookie, [IDEMPOTENCY_KEY_HEADER]: `race-${eventNo}-${Math.random()}` },
     payload: {
-      eventNo: 1,
+      eventNo,
       discipline: "points",
       raceGroup: "Elite & U23 Men",
       categories: ["elite-men", "u23-men"],
@@ -158,6 +160,43 @@ async function createEntry(
   });
   expect(response.statusCode).toBe(201);
   return EntryOfficialResponseSchema.parse(response.json());
+}
+
+function putOnStartList(db: SqliteDatabase, raceId: string, entryIds: string[]) {
+  const now = new Date().toISOString();
+  entryIds.forEach((entryId, index) => {
+    db.prepare(
+      `INSERT INTO StartListEntry (
+         id, race_id, entry_id, start_position, start_side,
+         status, status_note, rel_to_place, version, created_at, updated_at
+       ) VALUES (?, ?, ?, ?, NULL, NULL, NULL, NULL, 1, ?, ?)`,
+    ).run(randomUUID(), raceId, entryId, index + 1, now, now);
+  });
+}
+
+function resultFor(entryId: string, place: number | null) {
+  return {
+    entryId,
+    overallPlace: place,
+    categoryPlace: place,
+    subClassificationPlace: null,
+    totalPoints: null,
+    finishOrderFinalLap: null,
+    winnerTimeMs: null,
+    recordFlag: "none" as const,
+    recordSignedOff: false,
+    status: null,
+  };
+}
+
+function resultsState(db: SqliteDatabase, raceId: string) {
+  const rows = db
+    .prepare(`SELECT entry_id AS entryId FROM RaceResult WHERE race_id = ? ORDER BY sort_order`)
+    .all(raceId) as { entryId: string }[];
+  const version = (
+    db.prepare(`SELECT results_version AS v FROM Race WHERE id = ?`).get(raceId) as { v: number }
+  ).v;
+  return { entryIds: rows.map((r) => r.entryId), version };
 }
 
 function newMeeting(db: SqliteDatabase, name: string) {
@@ -244,6 +283,7 @@ describe("GET /api/v1/races/:raceId/results (issue #36)", () => {
         winnerTimeMs: null,
         records: [],
       });
+      putOnStartList(db, race.id, [e1.id, u1.id, e2.id, u2.id, dnf.id]);
       replaceRaceResults(db, race.id, scored.results);
 
       const response = await app.inject({
@@ -348,6 +388,69 @@ describe("GET /api/v1/races/:raceId/results (issue #36)", () => {
     }
   });
 
+  it("replaces the stored rows on re-scoring and bumps results_version each time", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = newMeeting(db, "Rescore Meeting");
+      const cookie = await officialCookie(db, paths, sessionSecret, meeting.id, ["pc"], "PC");
+      const race = await createRace(app, meeting.id, cookie);
+      const a = await createEntry(app, meeting.id, cookie, "201", "elite-men");
+      const b = await createEntry(app, meeting.id, cookie, "202", "elite-men");
+      const c = await createEntry(app, meeting.id, cookie, "203", "elite-men");
+      putOnStartList(db, race.id, [a.id, b.id, c.id]);
+
+      const before = resultsState(db, race.id).version;
+      replaceRaceResults(db, race.id, [resultFor(a.id, 1), resultFor(b.id, 2)]);
+      const first = resultsState(db, race.id);
+      expect(first.version).toBeGreaterThan(before);
+      expect(first.entryIds).toEqual([a.id, b.id]);
+
+      replaceRaceResults(db, race.id, [resultFor(c.id, 1)]);
+      const second = resultsState(db, race.id);
+      expect(second.version).toBeGreaterThan(first.version);
+      expect(second.entryIds).toEqual([c.id]);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("rejects entries not on the race start list without touching stored results", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = newMeeting(db, "Guard Meeting");
+      const cookie = await officialCookie(db, paths, sessionSecret, meeting.id, ["pc"], "PC");
+      const race = await createRace(app, meeting.id, cookie);
+      const otherRace = await createRace(app, meeting.id, cookie, 2);
+      const onRace = await createEntry(app, meeting.id, cookie, "301", "elite-men");
+      const onOtherRace = await createEntry(app, meeting.id, cookie, "302", "elite-men");
+      const onNoRace = await createEntry(app, meeting.id, cookie, "303", "elite-men");
+      putOnStartList(db, race.id, [onRace.id]);
+
+      // A second race in the same meeting, carrying its own entry.
+      putOnStartList(db, otherRace.id, [onOtherRace.id]);
+
+      replaceRaceResults(db, race.id, [resultFor(onRace.id, 1)]);
+      const stored = resultsState(db, race.id);
+
+      for (const bad of [onOtherRace.id, onNoRace.id]) {
+        expect(() =>
+          replaceRaceResults(db, race.id, [resultFor(onRace.id, 1), resultFor(bad, 2)]),
+        ).toThrow(/start list/);
+        expect(resultsState(db, race.id)).toEqual(stored);
+      }
+
+      // A valid run whose entries are all on the start list still stores.
+      replaceRaceResults(db, race.id, [resultFor(onRace.id, 1)]);
+      expect(resultsState(db, race.id).version).toBe(stored.version + 1);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
   describe("1500m record flag sign-off (issue #37)", () => {
     const RECORD_MS = 110_000; // 1:50.00, synthetic
 
@@ -380,6 +483,7 @@ describe("GET /api/v1/races/:raceId/results (issue #36)", () => {
       expect(created.statusCode).toBe(201);
       const race = RaceResponseSchema.parse(created.json());
       const rider = await createEntry(app, meeting.id, pc, "201", "elite-men");
+      putOnStartList(db, race.id, [rider.id]);
       db.prepare(`UPDATE Race SET status = 'provisional' WHERE id = ?`).run(race.id);
 
       const score = (timeMs: number) =>

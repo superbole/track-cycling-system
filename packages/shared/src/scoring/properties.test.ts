@@ -111,29 +111,57 @@ function pointsScenario(allowed: (RiderStatusCode | null)[]): fc.Arbitrary<Scena
   );
 }
 
-type FinishScenario = { input: ScoreRaceInput; leadIds: string[]; lappedIds: string[] };
+type FinishScenario = {
+  input: ScoreRaceInput;
+  leadIds: string[];
+  lappedIds: string[];
+  /** Oracle places: competition ranking (1, 2, 2, 4), lapped riders continue after the lead lap. */
+  expectedPlaces: Map<string, number>;
+  hasDraw: boolean;
+};
 
-/** Scratch / 1500m with unique lead-lap positions and a lapped tail. */
+/**
+ * Scratch / 1500m lead-lap positions plus a lapped tail. With `draws`, adjacent lead-lap
+ * riders may share a place and the next place is skipped (same numbering as the golden
+ * fixtures). Without it, lead-lap places are unique and gap-free.
+ */
 function finishScenario(
   discipline: "scratch" | "1500m",
   combined: boolean,
+  draws = false,
 ): fc.Arbitrary<FinishScenario> {
   return fc.integer({ min: 2, max: 14 }).chain((n) =>
     fc
       .record({
         order: permutation(n),
         lead: fc.integer({ min: 1, max: n }),
+        shares: fc.array(fc.boolean(), { minLength: n, maxLength: n }),
         cats: fc.array(fc.constantFrom("elite-men", "u23-men", "junior-men"), {
           minLength: n,
           maxLength: n,
         }),
       })
-      .map(({ order, lead, cats }) => {
+      .map(({ order, lead, shares, cats }) => {
         const startList = order.map((i) =>
           rider(id(i), combined ? (cats[i] ?? "elite-men") : "elite-men"),
         );
         const leadIds = order.slice(0, lead).map(id);
         const lappedIds = order.slice(lead).map(id);
+        const leadPlaces: number[] = [];
+        leadIds.forEach((_, i) => {
+          const sharesPrev = draws && i > 0 && shares[i] === true;
+          leadPlaces.push(sharesPrev ? (leadPlaces[i - 1] ?? i + 1) : i + 1);
+        });
+        const finishOrder = leadIds.map((entryId, i) => ({
+          entryId,
+          position: leadPlaces[i] ?? i + 1,
+          isDraw: leadPlaces[i - 1] === leadPlaces[i] || leadPlaces[i + 1] === leadPlaces[i],
+        }));
+        const expectedPlaces = new Map<string, number>([
+          ...finishOrder.map((r): [string, number] => [r.entryId, r.position]),
+          // Lapped riders continue after the lead lap: last lead place N held by K riders -> N + K.
+          ...lappedIds.map((e, i): [string, number] => [e, lead + i + 1]),
+        ]);
         const input = emptyInput({
           race: {
             discipline,
@@ -146,12 +174,18 @@ function finishScenario(
             meetingProvince: null,
           },
           startList,
-          finishOrder: leadIds.map((entryId, i) => ({ entryId, position: i + 1, isDraw: false })),
+          finishOrder,
           // First listed = lapped last = highest sequence = best of the lapped riders.
           lappedOrder: lappedIds.map((entryId, i) => ({ entryId, sequence: lappedIds.length - i })),
           winnerTimeMs: discipline === "1500m" ? 119_000 : null,
         });
-        return { input, leadIds, lappedIds };
+        return {
+          input,
+          leadIds,
+          lappedIds,
+          expectedPlaces,
+          hasDraw: finishOrder.some((r) => r.isDraw),
+        };
       }),
   );
 }
@@ -179,7 +213,7 @@ describe("property: determinism", () => {
 
   it.each(["scratch", "1500m"] as const)("%s ranking is deterministic", (discipline) => {
     fc.assert(
-      fc.property(finishScenario(discipline, false), ({ input }) => {
+      fc.property(finishScenario(discipline, false, true), ({ input }) => {
         expect(scoreRace(input)).toEqual(scoreRace(input));
         const reversed = { ...input, startList: [...input.startList].reverse() };
         expect(placesOf(reversed)).toEqual(placesOf(input));
@@ -266,6 +300,37 @@ describe("property: Scratch Race and 1500m finishing order", () => {
     },
   );
 
+  it.each(["scratch", "1500m"] as const)(
+    "%s: draws share a place and the next place is skipped (1, 2, 2, 4)",
+    (discipline) => {
+      fc.assert(
+        fc.property(finishScenario(discipline, false, true), ({ input, expectedPlaces }) => {
+          const places = placesOf(input);
+          for (const [entryId, place] of expectedPlaces) expect(places.get(entryId)).toBe(place);
+        }),
+        RUNS,
+      );
+    },
+  );
+
+  it("draw generator really produces shared places (guards against a silent no-op)", async () => {
+    const samples = await fc.sample(finishScenario("scratch", false, true), {
+      numRuns: 100,
+      seed: 1,
+    });
+    expect(samples.some((s) => s.hasDraw)).toBe(true);
+    expect(samples.some((s) => !s.hasDraw)).toBe(true);
+    for (const s of samples) {
+      const positions = s.input.finishOrder.map((r) => r.position);
+      // Competition ranking: a shared place is followed by a skip, never by a duplicate-free gap.
+      positions.forEach((pos, i) => {
+        const first = positions.indexOf(pos);
+        expect(pos).toBe(first + 1);
+        expect(s.input.finishOrder[i]?.isDraw).toBe(positions.filter((p) => p === pos).length > 1);
+      });
+    }
+  });
+
   it("1500m: winner time lands on the winner only, and records compare correctly", () => {
     fc.assert(
       fc.property(
@@ -320,7 +385,7 @@ describe("property: combined-category subdivision (SPEC.md 4.6)", () => {
     "%s: category and U23 places preserve overall relative order",
     (discipline) => {
       fc.assert(
-        fc.property(finishScenario(discipline, true), ({ input }) => {
+        fc.property(finishScenario(discipline, true, true), ({ input }) => {
           const out = scoreRace(input);
           const catOf = new Map(input.startList.map((e) => [e.entryId, e.categoryId]));
           const root = (c: string | undefined): string =>
@@ -331,10 +396,11 @@ describe("property: combined-category subdivision (SPEC.md 4.6)", () => {
             members: typeof placed,
             pick: (r: (typeof placed)[number]) => number | null,
           ): void => {
-            const sorted = [...members].sort(
-              (a, b) => (a.overallPlace ?? 0) - (b.overallPlace ?? 0),
-            );
-            sorted.forEach((r, i) => expect(pick(r)).toBe(i + 1));
+            // Competition ranking inside the subset: 1 + riders strictly ahead (so draws give 1, 2, 2, 4).
+            for (const r of members) {
+              const ahead = members.filter((m) => (m.overallPlace ?? 0) < (r.overallPlace ?? 0));
+              expect(pick(r)).toBe(ahead.length + 1);
+            }
           };
           for (const g of ["elite-men", "junior-men"]) {
             check(
