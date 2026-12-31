@@ -117,4 +117,38 @@ describe("OfficialsPage confirmations", () => {
     fireEvent.click(screen.getByTestId("officials-confirm-cancel"));
     expect(api.revokeOfficialToken).not.toHaveBeenCalled();
   });
+  it("shows copy link and open on this device on each printable sheet card", async () => {
+    vi.mocked(api.fetchPrintableQrSheet).mockResolvedValue({
+      meetingId,
+      meetingName: "Synthetic Meeting",
+      items: [
+        {
+          officialId: judge.id,
+          personName: judge.personName,
+          roles: ["judge"],
+          isLiveScreen: false,
+          token: {
+            id: judge.token!.tokenId,
+            officialId: judge.id,
+            meetingId,
+            issuedAt: "2026-01-01T00:00:00.000Z",
+            loginUrl: "https://tcs.example.test/login?t=synthetic",
+            qrSvg: "<svg xmlns='http://www.w3.org/2000/svg'/>",
+            expiresAt: "2026-12-01T00:00:00.000Z",
+            roles: ["judge"],
+            name: judge.personName,
+          },
+        },
+      ],
+    });
+    render(<OfficialsPage meetingId={meetingId} />);
+    await screen.findByTestId("officials-list");
+    fireEvent.click(screen.getByTestId("open-print-sheet"));
+    await screen.findByTestId("qr-sheet");
+    expect(screen.getByTestId("qr-copy-link")).toBeInTheDocument();
+    expect(screen.getByTestId("qr-open-here")).toHaveAttribute(
+      "href",
+      "https://tcs.example.test/login?t=synthetic",
+    );
+  });
 });
