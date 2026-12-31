@@ -14,7 +14,7 @@ import type { SqliteDatabase } from "../db/open.js";
 import { utcNowIso } from "../db/time.js";
 import { getMeetingById, type MeetingRow } from "../auth/meetings.js";
 import { getCategoryById, listCategories } from "../entries/store.js";
-import { assertReadyForProvisional } from "../results/store.js";
+import { assertReadyForProvisional } from "../results/finish-order-store.js";
 import { RaceWriteError, isSqliteUniqueConstraint } from "./errors.js";
 
 type RaceRow = {
