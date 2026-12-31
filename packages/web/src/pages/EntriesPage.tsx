@@ -7,7 +7,7 @@ import {
   type RaceResponse,
 } from "@tcs/shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { deleteDraft, draftKey, isNoAnswerError, loadDraft, saveDraft } from "../lib/drafts";
+import { deleteDraft, draftKey, isNoAnswerError, loadDraft, saveDraft, withSaveTimeout } from "../lib/drafts";
 import {
   createEntry,
   fetchAuthMe,
@@ -247,7 +247,7 @@ export function EntriesPage({ meetingId }: EntriesPageProps) {
 
     try {
       if (payload.mode === "create") {
-        await createEntry(meetingId, payload.body, binding.key);
+        await withSaveTimeout(createEntry(meetingId, payload.body, binding.key));
         resetWriteState();
         deleteDraft(currentDraftKey(editor));
         setEditor({ kind: "closed" });
@@ -276,7 +276,9 @@ export function EntriesPage({ meetingId }: EntriesPageProps) {
         patch.riderVersion = editVersionOverride?.riderVersion ?? payload.riderVersion;
       }
 
-      await updateEntry(meetingId, payload.entryId, patch, binding.key, expectedVersion);
+      await withSaveTimeout(
+        updateEntry(meetingId, payload.entryId, patch, binding.key, expectedVersion),
+      );
       resetWriteState();
       deleteDraft(currentDraftKey(editor));
       setEditor({ kind: "closed" });
