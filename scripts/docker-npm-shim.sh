@@ -4,6 +4,8 @@
 #   npm run backup [-- args]
 #   npm run restore [-- args]
 set -eu
+# Same default the real `npm run` scripts apply (packages/server/package.json).
+export TCS_DATA_DIR="${TCS_DATA_DIR:-/data}"
 if [ "${1:-}" = "run" ] && { [ "${2:-}" = "backup" ] || [ "${2:-}" = "restore" ]; }; then
   cmd="$2"
   shift 2
