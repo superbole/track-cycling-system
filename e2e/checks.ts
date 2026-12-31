@@ -85,3 +85,19 @@ export async function checkPage(page: Page, testInfo: TestInfo, options: PageChe
     "console errors",
   ).toEqual([]);
 }
+
+/** The document itself must not scroll sideways (inner tables may). */
+export async function expectNoSidewaysScroll(page: Page) {
+  const viewportWidth = page.viewportSize()?.width ?? 0;
+  const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+  expect(scrollWidth, "document must not scroll horizontally").toBeLessThanOrEqual(viewportWidth);
+}
+
+/** The element sits fully inside the viewport's width (no clipping at either edge). */
+export async function expectWithinViewportWidth(page: Page, locator: Locator) {
+  const viewportWidth = page.viewportSize()?.width ?? 0;
+  const box = await locator.first().boundingBox();
+  expect(box, "element has a layout box").not.toBeNull();
+  expect(box?.x ?? -1, "left edge").toBeGreaterThanOrEqual(0);
+  expect((box?.x ?? 0) + (box?.width ?? 0), "right edge").toBeLessThanOrEqual(viewportWidth);
+}

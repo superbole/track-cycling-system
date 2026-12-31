@@ -6,9 +6,11 @@ import {
   EntryOfficialResponseSchema,
   RaceResponseSchema,
   RaceResultsResponseSchema,
+  RecordSignOffResponseSchema,
   scoreRace,
   type RaceResponse,
 } from "@tcs/shared";
+import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildApp } from "../app.js";
 import {
@@ -115,13 +117,14 @@ async function createRace(
   app: Awaited<ReturnType<typeof buildTestApp>>,
   meetingId: string,
   cookie: string,
+  eventNo = 1,
 ): Promise<RaceResponse> {
   const response = await app.inject({
     method: "POST",
     url: `/api/v1/meetings/${meetingId}/races`,
-    headers: { cookie, [IDEMPOTENCY_KEY_HEADER]: `race-${Math.random()}` },
+    headers: { cookie, [IDEMPOTENCY_KEY_HEADER]: `race-${eventNo}-${Math.random()}` },
     payload: {
-      eventNo: 1,
+      eventNo,
       discipline: "points",
       raceGroup: "Elite & U23 Men",
       categories: ["elite-men", "u23-men"],
@@ -157,6 +160,43 @@ async function createEntry(
   });
   expect(response.statusCode).toBe(201);
   return EntryOfficialResponseSchema.parse(response.json());
+}
+
+function putOnStartList(db: SqliteDatabase, raceId: string, entryIds: string[]) {
+  const now = new Date().toISOString();
+  entryIds.forEach((entryId, index) => {
+    db.prepare(
+      `INSERT INTO StartListEntry (
+         id, race_id, entry_id, start_position, start_side,
+         status, status_note, rel_to_place, version, created_at, updated_at
+       ) VALUES (?, ?, ?, ?, NULL, NULL, NULL, NULL, 1, ?, ?)`,
+    ).run(randomUUID(), raceId, entryId, index + 1, now, now);
+  });
+}
+
+function resultFor(entryId: string, place: number | null) {
+  return {
+    entryId,
+    overallPlace: place,
+    categoryPlace: place,
+    subClassificationPlace: null,
+    totalPoints: null,
+    finishOrderFinalLap: null,
+    winnerTimeMs: null,
+    recordFlag: "none" as const,
+    recordSignedOff: false,
+    status: null,
+  };
+}
+
+function resultsState(db: SqliteDatabase, raceId: string) {
+  const rows = db
+    .prepare(`SELECT entry_id AS entryId FROM RaceResult WHERE race_id = ? ORDER BY sort_order`)
+    .all(raceId) as { entryId: string }[];
+  const version = (
+    db.prepare(`SELECT results_version AS v FROM Race WHERE id = ?`).get(raceId) as { v: number }
+  ).v;
+  return { entryIds: rows.map((r) => r.entryId), version };
 }
 
 function newMeeting(db: SqliteDatabase, name: string) {
@@ -243,6 +283,7 @@ describe("GET /api/v1/races/:raceId/results (issue #36)", () => {
         winnerTimeMs: null,
         records: [],
       });
+      putOnStartList(db, race.id, [e1.id, u1.id, e2.id, u2.id, dnf.id]);
       replaceRaceResults(db, race.id, scored.results);
 
       const response = await app.inject({
@@ -345,5 +386,279 @@ describe("GET /api/v1/races/:raceId/results (issue #36)", () => {
       await app.close();
       db.close();
     }
+  });
+
+  it("replaces the stored rows on re-scoring and bumps results_version each time", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = newMeeting(db, "Rescore Meeting");
+      const cookie = await officialCookie(db, paths, sessionSecret, meeting.id, ["pc"], "PC");
+      const race = await createRace(app, meeting.id, cookie);
+      const a = await createEntry(app, meeting.id, cookie, "201", "elite-men");
+      const b = await createEntry(app, meeting.id, cookie, "202", "elite-men");
+      const c = await createEntry(app, meeting.id, cookie, "203", "elite-men");
+      putOnStartList(db, race.id, [a.id, b.id, c.id]);
+
+      const before = resultsState(db, race.id).version;
+      replaceRaceResults(db, race.id, [resultFor(a.id, 1), resultFor(b.id, 2)]);
+      const first = resultsState(db, race.id);
+      expect(first.version).toBeGreaterThan(before);
+      expect(first.entryIds).toEqual([a.id, b.id]);
+
+      replaceRaceResults(db, race.id, [resultFor(c.id, 1)]);
+      const second = resultsState(db, race.id);
+      expect(second.version).toBeGreaterThan(first.version);
+      expect(second.entryIds).toEqual([c.id]);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("rejects entries not on the race start list without touching stored results", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = newMeeting(db, "Guard Meeting");
+      const cookie = await officialCookie(db, paths, sessionSecret, meeting.id, ["pc"], "PC");
+      const race = await createRace(app, meeting.id, cookie);
+      const otherRace = await createRace(app, meeting.id, cookie, 2);
+      const onRace = await createEntry(app, meeting.id, cookie, "301", "elite-men");
+      const onOtherRace = await createEntry(app, meeting.id, cookie, "302", "elite-men");
+      const onNoRace = await createEntry(app, meeting.id, cookie, "303", "elite-men");
+      putOnStartList(db, race.id, [onRace.id]);
+
+      // A second race in the same meeting, carrying its own entry.
+      putOnStartList(db, otherRace.id, [onOtherRace.id]);
+
+      replaceRaceResults(db, race.id, [resultFor(onRace.id, 1)]);
+      const stored = resultsState(db, race.id);
+
+      for (const bad of [onOtherRace.id, onNoRace.id]) {
+        expect(() =>
+          replaceRaceResults(db, race.id, [resultFor(onRace.id, 1), resultFor(bad, 2)]),
+        ).toThrow(/start list/);
+        expect(resultsState(db, race.id)).toEqual(stored);
+      }
+
+      // A valid run whose entries are all on the start list still stores.
+      replaceRaceResults(db, race.id, [resultFor(onRace.id, 1)]);
+      expect(resultsState(db, race.id).version).toBe(stored.version + 1);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  describe("1500m record flag sign-off (issue #37)", () => {
+    const RECORD_MS = 110_000; // 1:50.00, synthetic
+
+    async function setup1500m() {
+      const { db, paths, sessionSecret } = await openTestDb();
+      const app = await buildTestApp(db, paths, sessionSecret);
+      const meeting = newMeeting(db, "Record Meeting");
+      const pc = await officialCookie(db, paths, sessionSecret, meeting.id, ["pc"], "Synthetic PC");
+      const judge = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["judge"],
+        "Synthetic Judge",
+      );
+      const created = await app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meeting.id}/races`,
+        headers: { cookie: pc, [IDEMPOTENCY_KEY_HEADER]: "race-1500" },
+        payload: {
+          eventNo: 1,
+          discipline: "1500m",
+          raceGroup: "Elite Men",
+          categories: ["elite-men"],
+          distanceValue: 1500,
+          distanceUnit: "m",
+        },
+      });
+      expect(created.statusCode).toBe(201);
+      const race = RaceResponseSchema.parse(created.json());
+      const rider = await createEntry(app, meeting.id, pc, "201", "elite-men");
+      putOnStartList(db, race.id, [rider.id]);
+      db.prepare(`UPDATE Race SET status = 'provisional' WHERE id = ?`).run(race.id);
+
+      const score = (timeMs: number) =>
+        scoreRace({
+          race: {
+            discipline: "1500m",
+            categoryIds: ["elite-men"],
+            laps: race.laps,
+            trackLengthM: 250,
+            riddenDistanceM: race.riddenDistanceM,
+            sprintIntervalLaps: null,
+            meetingLevel: "national",
+            meetingProvince: null,
+          },
+          categories: [
+            {
+              id: "elite-men",
+              parentCategoryId: null,
+              isSubClassification: false,
+              recordCategory: "Elite",
+              gender: "M",
+            },
+          ],
+          startList: [
+            {
+              entryId: rider.id,
+              categoryId: "elite-men",
+              status: null,
+              relToPlace: null,
+              wbcSequence: null,
+            },
+          ],
+          sprints: [],
+          lapEvents: [],
+          finalLapOrder: [],
+          finishOrder: [{ entryId: rider.id, position: 1 }],
+          lappedOrder: [],
+          winnerTimeMs: timeMs,
+          records: [
+            {
+              scope: "national",
+              province: null,
+              gender: "M",
+              recordCategory: "Elite",
+              discipline: "1500m",
+              timeMs: RECORD_MS,
+            },
+          ],
+        }).results;
+
+      const get = async () =>
+        RaceResultsResponseSchema.parse(
+          (
+            await app.inject({
+              method: "GET",
+              url: `/api/v1/races/${race.id}/results`,
+              headers: { cookie: pc },
+            })
+          ).json(),
+        );
+      const signOff = (cookie: string, key: string) =>
+        app.inject({
+          method: "POST",
+          url: `/api/v1/races/${race.id}/record-sign-off`,
+          headers: { cookie, [IDEMPOTENCY_KEY_HEADER]: key },
+        });
+      return { db, app, race, pc, judge, score, get, signOff };
+    }
+
+    it("keeps a broken record pending until the PC signs it off, and survives an identical rescore", async () => {
+      const { db, app, race, score, get, signOff, pc, judge } = await setup1500m();
+      try {
+        replaceRaceResults(db, race.id, score(109_800));
+        const pending = await get();
+        expect(pending.recordCheck).toEqual({
+          status: "checked",
+          message: null,
+          pendingSignOff: true,
+        });
+        expect(pending.overall[0]).toMatchObject({
+          recordFlag: "national_broken",
+          recordSignedOff: false,
+          winnerTimeMs: 109_800,
+        });
+
+        const denied = await signOff(judge, "so-judge");
+        expect(denied.statusCode).toBe(403);
+        expect((await get()).overall[0]?.recordSignedOff).toBe(false);
+
+        const ok = await signOff(pc, "so-pc");
+        expect(ok.statusCode).toBe(200);
+        expect(RecordSignOffResponseSchema.parse(ok.json()).signedOffCount).toBe(1);
+        const done = await get();
+        expect(done.recordCheck.pendingSignOff).toBe(false);
+        expect(done.overall[0]?.recordSignedOff).toBe(true);
+
+        const again = await signOff(pc, "so-pc-2");
+        expect(RecordSignOffResponseSchema.parse(again.json()).signedOffCount).toBe(0);
+
+        replaceRaceResults(db, race.id, score(109_800));
+        expect((await get()).overall[0]?.recordSignedOff).toBe(true);
+
+        // A different time is a different claim: confirmation resets.
+        replaceRaceResults(db, race.id, score(109_700));
+        const changed = await get();
+        expect(changed.overall[0]?.recordSignedOff).toBe(false);
+        expect(changed.recordCheck.pendingSignOff).toBe(true);
+      } finally {
+        await app.close();
+        db.close();
+      }
+    });
+
+    it("flags an equalled record and leaves a slower time unflagged", async () => {
+      const { db, app, race, score, get, signOff, pc } = await setup1500m();
+      try {
+        replaceRaceResults(db, race.id, score(RECORD_MS));
+        expect((await get()).overall[0]?.recordFlag).toBe("national_equalled");
+        replaceRaceResults(db, race.id, score(RECORD_MS + 10));
+        const slower = await get();
+        expect(slower.overall[0]?.recordFlag).toBe("none");
+        expect(slower.recordCheck.pendingSignOff).toBe(false);
+        const none = await signOff(pc, "so-none");
+        expect(none.statusCode).toBe(409);
+        expect(none.json()).toMatchObject({ error: { code: "no_record_flags" } });
+      } finally {
+        await app.close();
+        db.close();
+      }
+    });
+
+    it("refuses sign-off before the race is provisional", async () => {
+      const { db, app, race, score, signOff, pc } = await setup1500m();
+      try {
+        replaceRaceResults(db, race.id, score(109_800));
+        db.prepare(`UPDATE Race SET status = 'racing' WHERE id = ?`).run(race.id);
+        const response = await signOff(pc, "so-racing");
+        expect(response.statusCode).toBe(409);
+        expect(response.json()).toMatchObject({ error: { code: "record_sign_off_not_allowed" } });
+      } finally {
+        await app.close();
+        db.close();
+      }
+    });
+
+    it("reports why a short distance is not checked against records", async () => {
+      const { db, app, race, get } = await setup1500m();
+      try {
+        db.prepare(`UPDATE Race SET ridden_distance_m = 1371 WHERE id = ?`).run(race.id);
+        const body = await get();
+        expect(body.recordCheck).toEqual({
+          status: "not_checked_distance",
+          message: "Not checked against records: distance ridden 1371 m",
+          pendingSignOff: false,
+        });
+      } finally {
+        await app.close();
+        db.close();
+      }
+    });
+
+    it("reports a combined 1500m as not checked", async () => {
+      const { db, app, race, get } = await setup1500m();
+      try {
+        db.prepare(`UPDATE Race SET categories = ? WHERE id = ?`).run(
+          JSON.stringify(["elite-men", "junior-men"]),
+          race.id,
+        );
+        const body = await get();
+        expect(body.recordCheck.status).toBe("not_checked_combined");
+        expect(body.recordCheck.message).toBe("Not checked against records: combined race");
+      } finally {
+        await app.close();
+        db.close();
+      }
+    });
   });
 });

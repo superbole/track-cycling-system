@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
 import {
+  recordEligibility,
   splitResultsByCategory,
   type ComputedRaceResult,
   type RaceResultRow,
   type RaceResultsResponse,
+  type RecordCheck,
   type RiderStatusCode,
   type ScoringCategory,
   type ScoringStartListEntry,
@@ -44,7 +46,8 @@ type CategoryDbRow = {
 
 /**
  * Replace a race's stored results with a fresh scoring run (rows keep the
- * engine's overall order). Bumps `results_version`.
+ * engine's overall order). Bumps `results_version`. Rejects (writing nothing) any
+ * result whose entry is not on this race's start list.
  */
 export function replaceRaceResults(
   db: SqliteDatabase,
@@ -53,6 +56,22 @@ export function replaceRaceResults(
 ): void {
   if (!getRaceById(db, raceId)) {
     throw new RaceWriteError("not_found", 404, "Race not found");
+  }
+  const onStartList = new Set(
+    (
+      db
+        .prepare(`SELECT entry_id AS entryId FROM StartListEntry WHERE race_id = ?`)
+        .all(raceId) as {
+        entryId: string;
+      }[]
+    ).map((row) => row.entryId),
+  );
+  if (results.some((r) => !onStartList.has(r.entryId))) {
+    throw new RaceWriteError(
+      "entry_not_on_race",
+      400,
+      "Result entry is not on this race's start list",
+    );
   }
   const now = utcNowIso();
   const insert = db.prepare(
@@ -63,8 +82,32 @@ export function replaceRaceResults(
      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
   );
   db.transaction(() => {
+    // A confirmation survives rescoring only while the flag and time it confirmed are unchanged.
+    const previous = new Map(
+      (
+        db
+          .prepare(
+            `SELECT entry_id AS entryId, record_flag AS flag, winner_time_ms AS timeMs,
+                    record_signed_off AS signedOff
+             FROM RaceResult WHERE race_id = ?`,
+          )
+          .all(raceId) as Array<{
+          entryId: string;
+          flag: string;
+          timeMs: number | null;
+          signedOff: number;
+        }>
+      ).map((p) => [p.entryId, p]),
+    );
     db.prepare(`DELETE FROM RaceResult WHERE race_id = ?`).run(raceId);
     results.forEach((r, index) => {
+      const prior = previous.get(r.entryId);
+      const keepSignOff =
+        r.recordFlag !== "none" &&
+        prior !== undefined &&
+        prior.signedOff === 1 &&
+        prior.flag === r.recordFlag &&
+        prior.timeMs === r.winnerTimeMs;
       insert.run(
         randomUUID(),
         raceId,
@@ -77,7 +120,7 @@ export function replaceRaceResults(
         r.finishOrderFinalLap,
         r.winnerTimeMs,
         r.recordFlag,
-        r.recordSignedOff ? 1 : 0,
+        keepSignOff ? 1 : 0,
         r.status,
         now,
         now,
@@ -87,6 +130,65 @@ export function replaceRaceResults(
       `UPDATE Race SET results_version = results_version + 1, updated_at = ? WHERE id = ?`,
     ).run(now, raceId);
   })();
+}
+
+/**
+ * Confirm every flagged, unconfirmed record row of a race (SPEC.md 4.4, 5.6).
+ * Only a provisional or corrected race can be signed off; a race with no flag
+ * has nothing to confirm. Returns the number of rows newly confirmed and
+ * bumps `results_version` when it is above zero.
+ */
+export function signOffRecordFlags(
+  db: SqliteDatabase,
+  raceId: string,
+): { signedOffCount: number; resultsVersion: number } {
+  const race = getRaceById(db, raceId);
+  if (!race) throw new RaceWriteError("not_found", 404, "Race not found");
+  if (race.status !== "provisional" && race.status !== "corrected") {
+    throw new RaceWriteError(
+      "record_sign_off_not_allowed",
+      409,
+      "Record flags can be signed off only while the race is provisional or corrected",
+    );
+  }
+  const flagged = db
+    .prepare(`SELECT COUNT(*) AS n FROM RaceResult WHERE race_id = ? AND record_flag != 'none'`)
+    .get(raceId) as { n: number };
+  if (flagged.n === 0) {
+    throw new RaceWriteError("no_record_flags", 409, "This race has no record flags to sign off");
+  }
+  const now = utcNowIso();
+  const changed = db
+    .prepare(
+      `UPDATE RaceResult SET record_signed_off = 1, version = version + 1, updated_at = ?
+       WHERE race_id = ? AND record_flag != 'none' AND record_signed_off = 0`,
+    )
+    .run(now, raceId).changes;
+  if (changed > 0) {
+    db.prepare(
+      `UPDATE Race SET results_version = results_version + 1, updated_at = ? WHERE id = ?`,
+    ).run(now, raceId);
+  }
+  const v = db.prepare(`SELECT results_version AS v FROM Race WHERE id = ?`).get(raceId) as {
+    v: number;
+  };
+  return { signedOffCount: changed, resultsVersion: v.v };
+}
+
+/** Record-check summary for the results screen (SPEC.md 4.4, 6.5 D). */
+export function buildRecordCheck(
+  race: { discipline: string; categories: string[]; riddenDistanceM: number },
+  rows: Array<{ recordFlag: string; recordSignedOff: boolean }>,
+): RecordCheck {
+  const pendingSignOff = rows.some((r) => r.recordFlag !== "none" && !r.recordSignedOff);
+  if (race.discipline !== "1500m") {
+    return { status: "not_applicable", message: null, pendingSignOff: false };
+  }
+  const eligibility = recordEligibility({
+    categoryIds: race.categories,
+    riddenDistanceM: race.riddenDistanceM,
+  });
+  return { ...eligibility, pendingSignOff };
 }
 
 /** Stored results for a race: whole field plus the split by original category. */
@@ -122,6 +224,8 @@ export function buildRaceResultsResponse(db: SqliteDatabase, raceId: string): Ra
     ...row,
     recordSignedOff: row.recordSignedOff === 1,
   }));
+  const raceResponse = toRaceResponse(race);
+  const recordCheck = buildRecordCheck(raceResponse, overall);
   const rowByEntry = new Map(overall.map((row) => [row.entryId, row]));
 
   const categoryRows = db
@@ -172,6 +276,7 @@ export function buildRaceResultsResponse(db: SqliteDatabase, raceId: string): Ra
   return {
     raceId,
     resultsVersion: versionRow?.v ?? 0,
+    recordCheck,
     overall,
     categories: groups.map((g) => ({
       categoryId: g.categoryId,

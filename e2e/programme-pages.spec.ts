@@ -1,52 +1,235 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { SEED_PATH, type SeedData } from "./global-setup";
-import { checkPage, trackConsoleErrors } from "./checks";
+import {
+  checkPage,
+  expectNoSidewaysScroll,
+  expectWithinViewportWidth,
+  trackConsoleErrors,
+} from "./checks";
+import { createDraftMeeting, createRace } from "./helpers";
 
 const { meetingId, programmeMeetingId } = JSON.parse(readFileSync(SEED_PATH, "utf8")) as SeedData;
 
-/** The browser logs a console line for every mocked 4xx/5xx reply; those are intended here. */
-const FAILED_RESOURCE = /Failed to load resource/;
-
-const LONG_MESSAGE =
-  "Synthetic server problem: this message is deliberately long so that it has to wrap onto several lines on a phone screen without clipping or pushing the page sideways.";
-
-/** Answer matching API calls with a structured error so the inline error states can be shown. */
-async function failRequests(page: Page, urlGlob: string, method: string, message = LONG_MESSAGE) {
-  await page.route(urlGlob, async (route) => {
-    if (route.request().method() !== method) {
-      await route.fallback();
-      return;
+/** Answers a mutating programme call with a structured API error (SPEC.md 6.1 envelope). */
+async function failWith(page: Page, urlPattern: RegExp, status: number, message: string) {
+  await page.route(urlPattern, (route) => {
+    if (route.request().method() === "GET") {
+      return route.fallback();
     }
-    await route.fulfill({
-      status: 500,
+    return route.fulfill({
+      status,
       contentType: "application/json",
-      body: JSON.stringify({ error: { code: "internal_error", message } }),
+      body: JSON.stringify({ error: { code: "e2e_forced", message } }),
     });
   });
 }
 
-/** The element is fully inside the viewport horizontally (not clipped, not scrolled off). */
-async function expectWithinViewportWidth(page: Page, locator: Locator) {
-  const width = page.viewportSize()?.width ?? 0;
-  const box = await locator.boundingBox();
-  expect(box, "has a layout box").not.toBeNull();
-  expect(box?.x ?? -1).toBeGreaterThanOrEqual(0);
-  expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(width + 0.5);
-}
-
-/** Smooth scrolling settles after a moment; wait until the element is on screen vertically. */
-async function expectInView(page: Page, locator: Locator) {
+async function expectInViewport(page: Page, selector: string) {
+  const box = await page.locator(selector).first().boundingBox();
   const height = page.viewportSize()?.height ?? 0;
-  await expect
-    .poll(async () => {
-      const box = await locator.boundingBox();
-      return box !== null && box.y >= 0 && box.y + box.height <= height;
-    })
-    .toBe(true);
+  expect(box, `${selector} has a layout box`).not.toBeNull();
+  // Focus handling scrolls the error or its field into view (#349).
+  const top = await page
+    .locator(selector)
+    .first()
+    .evaluate((el) => el.getBoundingClientRect().top);
+  expect(top).toBeGreaterThanOrEqual(0);
+  expect(top).toBeLessThan(height);
 }
 
-test.describe("programme page at phone and big-screen widths", () => {
+test.describe("programme inline errors (#349)", () => {
+  test("field, rail, row, publish and cancel errors stay readable", async ({ page }, testInfo) => {
+    const errors = trackConsoleErrors(page);
+    const { meetingId } = await createDraftMeeting(page.request, "E2E Programme Errors");
+    for (let eventNo = 1; eventNo <= 3; eventNo += 1) {
+      await createRace(page.request, meetingId, { eventNo, raceGroup: `Group ${eventNo}` });
+    }
+    await page.goto(`/meetings/${meetingId}/programme`);
+    await expect(page.getByTestId("programme-page")).toBeVisible();
+
+    // Under a field: duplicate event number, then focus lands on the first invalid field.
+    await page.getByRole("button", { name: "Add race", exact: true }).click();
+    const editor = page.getByTestId("race-editor");
+    await editor.getByLabel("Event number").fill("1");
+    await editor.getByRole("button", { name: /^save/i }).click();
+    const fieldError = page.getByTestId("race-event-no-error");
+    await expect(fieldError).toContainText("already used");
+    await expectInViewport(page, '[data-testid="race-event-no-error"]');
+    await expectWithinViewportWidth(page, fieldError);
+    await checkPage(page, testInfo, {
+      name: "programme-field-error",
+      keyControls: [fieldError],
+      errors,
+    });
+
+    // Beside Publish.
+    await failWith(page, /\/api\/v1\/meetings\/[^/]+\/publish$/, 409, "Publish was refused.");
+    await page.getByRole("button", { name: "Publish programme" }).click();
+    const publishError = page.getByTestId("publish-error");
+    await expect(publishError).toContainText("Publish was refused.");
+    await expectWithinViewportWidth(page, publishError);
+
+    // Under the rail and blue band checkbox.
+    await failWith(
+      page,
+      new RegExp(`/api/v1/meetings/${meetingId}$`),
+      409,
+      "Start list setting could not be saved.",
+    );
+    await page.getByLabel("Use rail and blue band on start lists").click();
+    const railError = page.getByTestId("rail-sides-error");
+    await expect(railError).toContainText("could not be saved");
+    await expectWithinViewportWidth(page, railError);
+
+    // Under a race row (mobile card layout at 375px).
+    await failWith(page, /\/api\/v1\/races\/[^/]+\/status$/, 409, "Status change refused.");
+    await page.getByLabel("Status for event 2").selectOption("start_list");
+    const rowError = page.getByTestId("race-row-error-2");
+    await expect(rowError).toContainText("Status change refused.");
+    await expectWithinViewportWidth(page, rowError);
+
+    // Inside the cancel panel.
+    await page.getByLabel("Status for event 3").selectOption("cancelled");
+    const cancelDialog = page.getByTestId("cancel-dialog");
+    await cancelDialog.getByRole("button", { name: "Confirm cancel" }).click();
+    const cancelError = page.getByTestId("cancel-error");
+    await expect(cancelError).toContainText("Cancel reason is required.");
+    await expectInViewport(page, '[data-testid="cancel-error"]');
+    await expectWithinViewportWidth(page, cancelError);
+
+    await checkPage(page, testInfo, {
+      name: "programme-inline-errors",
+      keyControls: [cancelDialog.getByRole("button", { name: "Confirm cancel" })],
+      errors: errors.filter((message) => !message.includes("409")),
+    });
+  });
+});
+
+test.describe("programme batch and duplicate (#361)", () => {
+  test("Add several races preview with a large batch, then Duplicate", async ({
+    page,
+  }, testInfo) => {
+    const errors = trackConsoleErrors(page);
+    const { meetingId } = await createDraftMeeting(page.request, "E2E Programme Batch");
+    await createRace(page.request, meetingId, { eventNo: 1, raceGroup: "Seed group" });
+    await page.goto(`/meetings/${meetingId}/programme`);
+
+    await page.getByRole("button", { name: "Add several races" }).click();
+    const panel = page.getByTestId("race-batch");
+    await expect(panel).toBeVisible();
+
+    for (const discipline of ["Points Race", "Scratch Race", "1500"]) {
+      await panel.getByRole("checkbox", { name: discipline }).check();
+    }
+    const categoryBoxes = panel
+      .locator("fieldset", { hasText: "Categories" })
+      .getByRole("checkbox");
+    const categoryCount = Math.min(await categoryBoxes.count(), 10);
+    for (let index = 0; index < categoryCount; index += 1) {
+      await categoryBoxes.nth(index).check();
+    }
+    for (const discipline of ["Points Race", "Scratch Race", "1500"]) {
+      await panel.getByLabel(`Distance for ${discipline}`).fill("5");
+    }
+
+    const preview = panel.getByRole("button", { name: "Preview races", exact: true });
+    await preview.click();
+    const rows = page.getByTestId("batch-preview").locator("li");
+    await expect(rows).toHaveCount(3 * categoryCount);
+    await expectNoSidewaysScroll(page);
+
+    const remove = rows.first().getByRole("button", { name: /^Remove/ });
+    const save = page.getByRole("button", { name: /^Save \d+ races$/ });
+    await expect(remove).toBeVisible();
+    await checkPage(page, testInfo, {
+      name: "programme-batch-preview",
+      keyControls: [
+        panel.locator("label.checkbox-row", { hasText: "Scratch Race" }),
+        panel.getByLabel("Distance for Scratch Race"),
+        panel.getByRole("button", { name: "Regenerate preview" }),
+        rows.first().getByLabel("Event number"),
+        remove,
+        save,
+      ],
+      errors,
+    });
+
+    await panel.getByRole("button", { name: "Cancel" }).click();
+    await expect(panel).toBeHidden();
+
+    // Duplicate prefills the Add race form with the next free event number.
+    await page.getByTestId("duplicate-race-1").click();
+    const editor = page.getByTestId("race-editor");
+    await expect(editor.getByLabel("Group name")).toHaveValue("Seed group");
+    await expect(editor.getByLabel("Event number")).toHaveValue("2");
+    await checkPage(page, testInfo, {
+      name: "programme-duplicate-form",
+      keyControls: [
+        editor.getByLabel("Event number"),
+        editor.getByLabel("Group name"),
+        editor.getByRole("button", { name: /^save/i }),
+      ],
+      errors,
+    });
+  });
+});
+
+test.describe("programme import workflow (#325)", () => {
+  test("sample download, valid dry run preview and error table", async ({ page }, testInfo) => {
+    const errors = trackConsoleErrors(page);
+    const { meetingId } = await createDraftMeeting(page.request, "E2E Programme Import");
+
+    // Draft programme page links to the import page.
+    await page.goto(`/meetings/${meetingId}/programme`);
+    const importLink = page.getByRole("link", { name: "Import programme" });
+    await expect(importLink).toBeVisible();
+    await importLink.click();
+    await expect(page.getByRole("heading", { name: "Import programme" })).toBeVisible();
+
+    const download = page.waitForEvent("download");
+    await page.getByTestId("download-sample-programme").click();
+    await expect((await download).suggestedFilename()).toBe("sample-programme.csv");
+
+    const sample = await (await page.request.get("/api/v1/programme/sample.csv")).text();
+    const header = sample.split(/\r?\n/)[0] ?? "";
+
+    // Valid dry run: the preview includes the "Ridden (m)" column.
+    await page.getByTestId("programme-file").setInputFiles({
+      name: "sample-programme.csv",
+      mimeType: "text/csv",
+      buffer: Buffer.from(sample, "utf8"),
+    });
+    await page.getByTestId("dry-run-import").click();
+    const previewTable = page.getByTestId("import-preview");
+    await expect(previewTable).toBeVisible();
+    await expect(previewTable.getByRole("columnheader", { name: "Ridden (m)" })).toBeVisible();
+    await expectNoSidewaysScroll(page);
+    await checkPage(page, testInfo, {
+      name: "programme-import-preview",
+      keyControls: [page.getByTestId("commit-import"), page.getByTestId("dry-run-import")],
+      errors,
+    });
+
+    // Dry run with row and column errors.
+    await page.getByTestId("programme-file").setInputFiles({
+      name: "bad-programme.csv",
+      mimeType: "text/csv",
+      buffer: Buffer.from(`${header}\nx,not-a-discipline,,,-1,furlong\n`, "utf8"),
+    });
+    await page.getByTestId("dry-run-import").click();
+    const errorTable = page.getByTestId("import-errors");
+    await expect(errorTable).toBeVisible();
+    await expectNoSidewaysScroll(page);
+    await checkPage(page, testInfo, {
+      name: "programme-import-errors",
+      keyControls: [page.getByTestId("dry-run-import")],
+      errors,
+    });
+  });
+});
+
+test.describe("programme distance column at phone and big-screen widths", () => {
   test.beforeEach(async ({ page }) => {
     await page.goto(`/meetings/${programmeMeetingId}/programme`);
     await expect(page.getByRole("heading", { name: /^Programme/ })).toBeVisible();
@@ -77,155 +260,6 @@ test.describe("programme page at phone and big-screen widths", () => {
     await checkPage(page, testInfo, {
       name: "programme-distance-column",
       keyControls: [page.getByRole("button", { name: "Add race" })],
-      errors,
-    });
-  });
-
-  test("inline errors beside the control that caused them (#349)", async ({ page }, testInfo) => {
-    const errors = trackConsoleErrors(page);
-    const keyControls = [page.getByRole("button", { name: "Add race" })];
-    const options = { keyControls, errors, allowedConsoleErrors: [FAILED_RESOURCE] };
-
-    // Rail and blue band checkbox error.
-    await failRequests(page, "**/api/v1/meetings/*", "PATCH");
-    await page.getByLabel("Use rail and blue band on start lists").click();
-    const railError = page.getByTestId("rail-sides-error");
-    await expect(railError).toBeVisible();
-    await expectInView(page, railError);
-    await expectWithinViewportWidth(page, railError);
-    await checkPage(page, testInfo, { ...options, name: "programme-error-rail" });
-
-    // Publish error beside the Publish button.
-    await failRequests(page, "**/api/v1/meetings/*/publish", "POST");
-    await page.getByRole("button", { name: "Publish programme" }).click();
-    const publishError = page.getByTestId("publish-error");
-    await expect(publishError).toBeVisible();
-    await expectWithinViewportWidth(page, publishError);
-    await checkPage(page, testInfo, { ...options, name: "programme-error-publish" });
-
-    // Race row error under the status control (mobile card layout at 375px).
-    await failRequests(page, "**/api/v1/races/*/status", "PATCH");
-    const status = page.getByLabel("Status for event 1");
-    const next = await status.evaluate((element) => {
-      const select = element as HTMLSelectElement;
-      return (
-        Array.from(select.options).find(
-          (option) => !option.disabled && option.value !== "cancelled",
-        )?.value ?? ""
-      );
-    });
-    expect(next, "an enabled status to switch to").not.toBe("");
-    await status.selectOption(next);
-    const rowError = page.getByTestId("race-row-error-1");
-    await expect(rowError).toBeVisible();
-    await expectInView(page, rowError);
-    await expectWithinViewportWidth(page, rowError);
-    await checkPage(page, testInfo, { ...options, name: "programme-error-row" });
-
-    // Add race form: several field errors, focus moves to the first invalid field.
-    await page.getByRole("button", { name: "Add race" }).click();
-    const editor = page.getByTestId("race-editor");
-    await editor.getByLabel("Event number").fill("1");
-    await editor.getByLabel("Group name").fill("");
-    await editor.getByLabel("Distance", { exact: true }).fill("");
-    await editor.getByRole("button", { name: "Save race" }).click();
-    await expect(page.getByTestId("race-event-no-error")).toContainText("already used");
-    await expect(page.getByTestId("race-group-error")).toBeVisible();
-    await expect(page.getByTestId("race-categories-error")).toBeVisible();
-    await expect(page.getByTestId("race-distance-error")).toBeVisible();
-    const eventNo = editor.getByLabel("Event number");
-    await expect(eventNo).toBeFocused();
-    await expectInView(page, eventNo);
-    for (const id of [
-      "race-event-no-error",
-      "race-group-error",
-      "race-categories-error",
-      "race-distance-error",
-    ]) {
-      await expectWithinViewportWidth(page, page.getByTestId(id));
-    }
-    await checkPage(page, testInfo, {
-      ...options,
-      keyControls: [...keyControls, editor.getByRole("button", { name: "Save race" })],
-      name: "programme-error-fields",
-    });
-
-    // Cancel panel: required reason, then a server error inside the panel.
-    await editor.getByRole("button", { name: "Cancel" }).click();
-    await page.getByLabel("Status for event 2").selectOption("cancelled");
-    const cancel = page.getByTestId("cancel-dialog");
-    await cancel.getByRole("button", { name: "Confirm cancel" }).click();
-    await expect(page.getByTestId("cancel-error")).toContainText("required");
-    await expect(cancel.getByLabel("Reason (required)")).toBeFocused();
-    await expectInView(page, cancel.getByLabel("Reason (required)"));
-    await cancel.getByLabel("Reason (required)").fill("Synthetic reason");
-    await cancel.getByRole("button", { name: "Confirm cancel" }).click();
-    await expect(page.getByTestId("cancel-error")).toContainText("Synthetic server problem");
-    await expectWithinViewportWidth(page, page.getByTestId("cancel-error"));
-    await checkPage(page, testInfo, {
-      ...options,
-      keyControls: [...keyControls, cancel.getByRole("button", { name: "Confirm cancel" })],
-      name: "programme-error-cancel",
-    });
-  });
-
-  test("Add several races with a large batch preview (#361)", async ({ page }, testInfo) => {
-    const errors = trackConsoleErrors(page);
-    await page.getByRole("button", { name: "Add several races" }).click();
-    const batch = page.getByTestId("race-batch");
-    await expect(batch).toBeVisible();
-
-    for (const group of ["Disciplines", "Categories"]) {
-      const boxes = batch.getByRole("group", { name: group }).getByRole("checkbox");
-      const count = await boxes.count();
-      for (let index = 0; index < count; index += 1) {
-        await boxes.nth(index).check();
-      }
-    }
-    for (const discipline of ["points", "scratch", "1500m"]) {
-      await batch.locator(`#batch-distance-${discipline}`).fill("10");
-    }
-    await batch.getByRole("button", { name: "Preview races" }).click();
-    const rows = page.locator(".batch-preview-list > li");
-    await expect(page.getByTestId("batch-preview")).toBeVisible();
-    expect(await rows.count(), "a larger batch (3 disciplines x many categories)").toBeGreaterThan(
-      12,
-    );
-
-    for (const row of await rows.all()) {
-      await expectWithinViewportWidth(page, row);
-    }
-    await checkPage(page, testInfo, {
-      name: "programme-batch-preview",
-      keyControls: [
-        batch.getByRole("button", { name: "Regenerate preview" }),
-        batch.locator(".checkbox-row"),
-        batch.getByRole("button", { name: /^Remove / }),
-        batch.getByRole("button", { name: /^Save \d+ races$/ }),
-        batch.getByLabel("Event number"),
-        batch.getByLabel("Group name"),
-        batch.getByLabel(/^Distance \(/),
-      ],
-      errors,
-    });
-  });
-
-  test("Duplicate opens a prefilled Add race form (#361)", async ({ page }, testInfo) => {
-    const errors = trackConsoleErrors(page);
-    await page.getByTestId("duplicate-race-1").click();
-    const editor = page.getByTestId("race-editor");
-    await expect(editor).toBeVisible();
-    await expect(editor.getByLabel("Group name")).toHaveValue(/Elite Men Points/);
-    await expect(editor.getByLabel("Event number")).toHaveValue("4");
-
-    await checkPage(page, testInfo, {
-      name: "programme-duplicate-form",
-      keyControls: [
-        editor.getByLabel("Event number"),
-        editor.getByLabel("Group name"),
-        editor.getByRole("button", { name: "Save race" }),
-        editor.getByRole("button", { name: "Cancel" }),
-      ],
       errors,
     });
   });

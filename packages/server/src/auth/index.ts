@@ -62,6 +62,7 @@ export {
   getQrToken,
   issueQrToken,
   materializeActiveQrToken,
+  mintSlotCodes,
   reissueQrToken,
   revokeQrToken,
   type QrTokenRecord,

@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CANONICAL_CATEGORIES, EntryOfficialResponseSchema } from "@tcs/shared";
 import { EntryRiderForm } from "./EntryRiderForm";
 
@@ -40,6 +40,55 @@ const lockedEntry = EntryOfficialResponseSchema.parse({
   version: 2,
   riderVersion: 1,
   csaId: null,
+});
+
+beforeEach(() => {
+  localStorage.clear();
+});
+
+describe("EntryRiderForm drafts", () => {
+  const base = {
+    categories: [...CANONICAL_CATEGORIES],
+    races: [],
+    roles: ["race_secretary" as const],
+    showCsaIdField: false,
+    pending: false,
+    formError: null,
+    onSubmit: () => undefined,
+    onCancel: () => undefined,
+  };
+
+  it("shows Not saved and stores a draft once the form is edited", () => {
+    render(<EntryRiderForm {...base} mode="edit" initial={lockedEntry} draftKey="tcs:draft:t1" />);
+    expect(screen.queryByTestId("entry-draft-marker")).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/Province or club/i), { target: { value: "Draft" } });
+    expect(screen.getByTestId("entry-draft-marker")).toHaveTextContent("Not saved");
+    expect(localStorage.getItem("tcs:draft:t1")).toContain("Draft");
+  });
+
+  it("offers server copy beside a draft that started from an older version", () => {
+    localStorage.setItem(
+      "tcs:draft:t2",
+      JSON.stringify({
+        values: { provinceOrClub: "Mine" },
+        baseVersion: 1,
+        savedAt: "2026-01-01T00:00:00.000Z",
+      }),
+    );
+    render(<EntryRiderForm {...base} mode="edit" initial={lockedEntry} draftKey="tcs:draft:t2" />);
+    expect(screen.getByLabelText(/Province or club/i)).toHaveValue("Mine");
+    expect(screen.getByTestId("entry-draft-stale")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("entry-draft-use-server"));
+    expect(screen.getByLabelText(/Province or club/i)).toHaveValue("Sample Club");
+    expect(localStorage.getItem("tcs:draft:t2")).toBeNull();
+  });
+
+  it("deletes the draft on discard", () => {
+    render(<EntryRiderForm {...base} mode="edit" initial={lockedEntry} draftKey="tcs:draft:t3" />);
+    fireEvent.change(screen.getByLabelText(/Province or club/i), { target: { value: "X" } });
+    fireEvent.click(screen.getByRole("button", { name: "Discard draft" }));
+    expect(localStorage.getItem("tcs:draft:t3")).toBeNull();
+  });
 });
 
 describe("EntryRiderForm", () => {
@@ -356,5 +405,49 @@ describe("EntryRiderForm", () => {
       fireEvent.change(screen.getByLabelText(/Race number/i), { target: { value: "6" } });
       expect(screen.queryByTestId("entry-race-number-error")).toBeNull();
     });
+  });
+});
+
+describe("EntryRiderForm offline write block (SPEC.md 6.4)", () => {
+  it("shows 'Offline — not saved', disables saving and keeps the draft", async () => {
+    const { LiveConnectionProvider } = await import("../live/LiveConnectionProvider");
+    class FakeEventSource {
+      onopen = null;
+      onerror = null;
+      addEventListener() {}
+      close() {}
+    }
+    vi.stubGlobal("EventSource", FakeEventSource);
+    const online = vi.spyOn(window.navigator, "onLine", "get").mockReturnValue(false);
+    const onSubmit = vi.fn();
+    try {
+      render(
+        <LiveConnectionProvider meetingId="m1">
+          <EntryRiderForm
+            mode="create"
+            categories={[...CANONICAL_CATEGORIES]}
+            races={[]}
+            roles={["race_secretary"]}
+            showCsaIdField
+            pending={false}
+            formError={null}
+            onSubmit={onSubmit}
+            onCancel={() => undefined}
+          />
+        </LiveConnectionProvider>,
+      );
+      fireEvent.change(screen.getByLabelText(/First name/i), { target: { value: "Alex" } });
+      expect(await screen.findByTestId("offline-not-saved")).toHaveTextContent(
+        "Offline — not saved",
+      );
+      expect(screen.getByRole("button", { name: /Add entry/i })).toBeDisabled();
+      fireEvent.submit(screen.getByTestId("entry-rider-form"));
+      expect(onSubmit).not.toHaveBeenCalled();
+      expect(screen.getByLabelText(/First name/i)).toHaveValue("Alex");
+      expect(screen.getByTestId("connection-indicator")).toHaveAttribute("data-status", "offline");
+    } finally {
+      online.mockRestore();
+      vi.unstubAllGlobals();
+    }
   });
 });

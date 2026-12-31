@@ -31,6 +31,13 @@ export function ensureQrSigningKey(paths: DataPaths): QrSigningKeyPair {
   return loadQrSigningKey(paths);
 }
 
+/** Replace the QR signing key with a freshly generated one (restore --new-key). */
+export function replaceQrSigningKey(paths: DataPaths): void {
+  const generated = generateKeyPairSync("ed25519");
+  const privateKeyPem = generated.privateKey.export({ type: "pkcs8", format: "pem" });
+  writeSecretFile(paths.qrSigningKeyPath, privateKeyPem);
+}
+
 /** Read an existing QR signing key; throws if missing or invalid. */
 export function loadQrSigningKey(paths: DataPaths): QrSigningKeyPair {
   const privateKeyPem = readFileSync(paths.qrSigningKeyPath, "utf8");
