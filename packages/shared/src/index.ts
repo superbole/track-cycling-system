@@ -240,6 +240,15 @@ export {
   type UpdateMeetingInput,
   type UpdateRiderInput,
   type VersionConflictResponse,
+  RECORD_FLAGS,
+  RaceResultRowSchema,
+  RaceResultsCategorySchema,
+  RaceResultsResponseSchema,
+  RaceResultsSubClassificationSchema,
+  RecordFlagSchema,
+  type RaceResultRow,
+  type RaceResultsCategory,
+  type RaceResultsResponse,
 } from "./contracts/index.js";
 export {
   ENTRIES_CSV_HEADER,
@@ -334,10 +343,12 @@ export {
   lapPointsByEntry,
   resolveSprintInterval,
   scoreRace,
+  splitResultsByCategory,
   sprintLapNumbers,
   totalPointsByEntry,
 } from "./scoring/index.js";
 export type {
+  CategorySplitGroup,
   ComputedRaceResult,
   Discipline,
   DistanceUnit,

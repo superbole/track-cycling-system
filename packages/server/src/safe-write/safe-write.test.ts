@@ -6,6 +6,7 @@ import { listAuditEntries } from "../audit/index.js";
 import { createMeeting, createSystemAdminSession } from "../auth/index.js";
 import { initDatabase, resolveDataPaths, type SqliteDatabase } from "../db/index.js";
 import { utcNowIso } from "../db/time.js";
+import { meetingDatesFromNow } from "../test/meeting-dates.js";
 import {
   executeIdempotentWrite,
   executeVersionedWrite,
@@ -78,8 +79,7 @@ describe("executeVersionedWrite transactions", () => {
       const session = createSystemAdminSession(db);
       const meeting = createMeeting(db, {
         name: "Rollback Meeting",
-        startDate: "2026-12-25",
-        endDate: "2026-12-26",
+        ...meetingDatesFromNow(),
         venue: "Synthetic Velodrome",
         trackLengthM: 250,
         level: "national",
@@ -128,8 +128,7 @@ describe("executeVersionedWrite idempotency key validation", () => {
       const session = createSystemAdminSession(db);
       const meeting = createMeeting(db, {
         name: "Key Meeting",
-        startDate: "2026-12-25",
-        endDate: "2026-12-26",
+        ...meetingDatesFromNow(),
         venue: "Synthetic Velodrome",
         trackLengthM: 250,
         level: "national",
@@ -203,8 +202,7 @@ describe("executeIdempotentWrite", () => {
       const session = createSystemAdminSession(db);
       const meeting = createMeeting(db, {
         name: "Lap Event Meeting",
-        startDate: "2026-12-25",
-        endDate: "2026-12-26",
+        ...meetingDatesFromNow(),
         venue: "Synthetic Velodrome",
         trackLengthM: 250,
         level: "national",

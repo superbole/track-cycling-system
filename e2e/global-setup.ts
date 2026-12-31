@@ -1,0 +1,133 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { request, type APIRequestContext, type FullConfig } from "@playwright/test";
+
+export const AUTH_STATE_PATH = "e2e-results/.auth/state.json";
+export const SEED_PATH = "e2e-results/.auth/seed.json";
+
+export type SeedData = { meetingId: string };
+
+const ADMIN_PASSWORD = "e2e-only-admin-password";
+
+function futureDate(daysFromNow: number): string {
+  const date = new Date();
+  date.setUTCDate(date.getUTCDate() + daysFromNow);
+  return date.toISOString().slice(0, 10);
+}
+
+async function expectOk(response: Awaited<ReturnType<APIRequestContext["get"]>>, what: string) {
+  if (!response.ok()) {
+    throw new Error(`Seed step "${what}" failed: ${response.status()} ${await response.text()}`);
+  }
+  return (await response.json()) as Record<string, unknown>;
+}
+
+function csv(blockTitle: string, rows: string[][]): string {
+  return [[blockTitle], ["Category", "Time", "Competitor", "Province", "Location", "Date"], ...rows]
+    .map((row) => row.join(","))
+    .join("\n");
+}
+
+let keyCounter = 0;
+function key(): string {
+  keyCounter += 1;
+  return `e2e-seed-${keyCounter}`;
+}
+
+/** Seed synthetic demo data through the public API (no real rider data). */
+export default async function globalSetup(config: FullConfig) {
+  const baseURL = config.projects[0]?.use.baseURL;
+  if (!baseURL) {
+    throw new Error("baseURL is required");
+  }
+  const api = await request.newContext({ baseURL });
+
+  await expectOk(
+    await api.post("/api/v1/admin/login", {
+      data: { password: ADMIN_PASSWORD, deviceLabel: "e2e" },
+    }),
+    "admin login",
+  );
+
+  const meeting = await expectOk(
+    await api.post("/api/v1/meetings", {
+      data: {
+        name: "E2E Demo Meeting",
+        startDate: futureDate(30),
+        endDate: futureDate(31),
+        venue: "Synthetic Velodrome",
+        trackLengthM: 250,
+        level: "national",
+      },
+    }),
+    "create meeting",
+  );
+  const meetingId = String(meeting.id);
+
+  // Demo mode: act as Race Secretary for the rest of the seed and the browser run.
+  await expectOk(
+    await api.post("/api/v1/admin/demo/switch-role", { data: { role: "race_secretary" } }),
+    "switch demo role",
+  );
+
+  // Import only the U/13 men's band so the default Elite mapping is "not in imported records".
+  const menCsv = csv("Men's 1500m (Rolling Start)", [
+    ["U/13", "1:33.44", "Youth A. Sample", "WC", "Velodrome A", "2020-01-15"],
+  ]);
+  await expectOk(
+    await api.post(`/api/v1/meetings/${meetingId}/records/import`, {
+      headers: { "Idempotency-Key": key() },
+      data: {
+        fileName: "synthetic-men.csv",
+        fileBase64: Buffer.from(menCsv, "utf8").toString("base64"),
+        scope: "national",
+        sheetGender: "M",
+      },
+    }),
+    "import records",
+  );
+
+  await expectOk(
+    await api.post(`/api/v1/meetings/${meetingId}/entries`, {
+      headers: { "Idempotency-Key": key() },
+      data: {
+        raceNumber: "1",
+        firstName: "Sam",
+        lastName: "Sample",
+        gender: "M",
+        categoryId: "elite-men",
+        events: ["scratch"],
+      },
+    }),
+    "create entry",
+  );
+
+  await expectOk(
+    await api.post(`/api/v1/meetings/${meetingId}/officials`, {
+      headers: { "Idempotency-Key": key() },
+      data: { personName: "Synthetic Secretary", roles: ["race_secretary"] },
+    }),
+    "create official",
+  );
+
+  // Issue QR tokens for every official so the printable sheet shows Copy link actions.
+  const officials = await expectOk(
+    await api.get(`/api/v1/meetings/${meetingId}/officials`),
+    "list officials",
+  );
+  for (const official of officials.officials as { officialId?: string; id?: string }[]) {
+    const officialId = official.officialId ?? official.id;
+    await expectOk(
+      await api.post(`/api/v1/meetings/${meetingId}/tokens/generate`, {
+        headers: { "Idempotency-Key": key() },
+        data: { officialId },
+      }),
+      "generate token",
+    );
+  }
+
+  mkdirSync(path.dirname(AUTH_STATE_PATH), { recursive: true });
+  await api.storageState({ path: AUTH_STATE_PATH });
+  writeFileSync(SEED_PATH, JSON.stringify({ meetingId } satisfies SeedData));
+  await api.dispose();
+}

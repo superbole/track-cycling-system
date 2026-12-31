@@ -304,3 +304,15 @@ export {
   type PutWinnerTimeInput,
   type ResultsIssue,
 } from "./finish-order.js";
+
+export {
+  RECORD_FLAGS,
+  RaceResultRowSchema,
+  RaceResultsCategorySchema,
+  RaceResultsResponseSchema,
+  RaceResultsSubClassificationSchema,
+  RecordFlagSchema,
+  type RaceResultRow,
+  type RaceResultsCategory,
+  type RaceResultsResponse,
+} from "./results.js";

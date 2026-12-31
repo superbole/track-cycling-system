@@ -53,6 +53,7 @@ const V02_TABLES = [
   "StartListEntry",
   "Record",
   "MeetingCategoryRecordMapping",
+  "RaceResult",
 ] as const;
 
 const V03_TABLES = ["FinishOrder", "WinnerTime"] as const;
@@ -215,7 +216,8 @@ describe("migrations", () => {
         "010_meeting_start_list_sides.sql",
         "011_meeting_records_mapping_version.sql",
         "012_backfill_live_screen_official.sql",
-        "013_v03_finish_order.sql",
+        "013_v03_race_results.sql",
+        "014_v03_finish_order.sql",
       ]);
       expect(migrateResult.backedUp).toBe(false);
 
