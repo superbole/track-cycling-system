@@ -298,3 +298,5 @@ export {
   type RaceResultsCategory,
   type RaceResultsResponse,
 } from "./results.js";
+
+export * from "./branding.js";

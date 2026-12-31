@@ -639,6 +639,7 @@ Legend: **Yes** = allowed; **No** = not allowed; **Override** = allowed as PC ov
 | Review and lock records | No (proposed) | No | No | Yes | No | No | No |
 | Manage event officials list and role assignments, and generate QR tokens | Yes | No | No | Yes (adjust on the day for no-shows) | Yes | No | Yes (first setup, design review) |
 | Print/display official result sheet and export CSV (when built, EF) | Yes | No | No | Override | Yes | No | No |
+| Set per-meeting branding: event name, logo, colours, sponsor logos (decided, #272) | Yes | No | No | Override | Yes | No (read-only) | Yes |
 | Manual refresh of laptop cached server data (import a setup bundle, section 2.6) | Yes | No | No | Yes | Yes | No | Yes (first setup, design review) |
 | Admin-only demo mode | No | No | No | No | No | No | Yes |
 | Reset/wipe laptop | No | No | No | No | No | No | Yes (only) |

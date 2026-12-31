@@ -54,6 +54,8 @@ const V02_TABLES = [
   "Record",
   "MeetingCategoryRecordMapping",
   "RaceResult",
+  "MeetingBranding",
+  "MeetingSponsor",
 ] as const;
 
 const tempDirs: string[] = [];
@@ -215,6 +217,7 @@ describe("migrations", () => {
         "011_meeting_records_mapping_version.sql",
         "012_backfill_live_screen_official.sql",
         "013_v03_race_results.sql",
+        "014_v03_branding.sql",
       ]);
       expect(migrateResult.backedUp).toBe(false);
 

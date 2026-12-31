@@ -135,6 +135,14 @@ API: `GET/PUT /api/v1/races/{id}/start-list`, `POST .../start-list/close` and `.
 
 QR login (API): scan opens `https://<host>/login#t=<token>` (fragment only). Writes use `Idempotency-Key`. Endpoints: `GET/POST/PATCH /api/v1/meetings/{id}/officials`, `GET .../officials/printable-qr-sheet`, `POST .../tokens/generate`, `POST /api/v1/tokens/{id}/revoke` (optional `reissue`).
 
+## Meeting branding (event name, logo, colours, sponsors)
+
+Race Secretary, Race Director, System Admin (and the PC as override) can set the meeting's branding; every other role, including the Live Screen, can only read it.
+
+- Event name, primary and accent colour (`#rrggbb`). Text colour on each brand colour (black or white) is chosen automatically. If the accent is too close to the primary (WCAG AA, 3:1) the save is refused with `brand_contrast_failed`; pick a more distinct accent.
+- Event logo and up to 8 sponsor logos: **PNG, JPEG or WebP only, 256 KiB each**. SVG is not accepted. Images are stored on the laptop/server and shown without internet.
+- API: `GET/PUT /api/v1/meetings/{id}/branding`, `PUT/DELETE .../branding/logo` (raw image body), `POST .../branding/sponsors?name=`, `PATCH/DELETE .../branding/sponsors/{sponsorId}`, `GET .../branding/images/{imageId}`. Every change is written to the audit log. The settings screen is not built yet.
+
 ## Tips
 
 - Errors appear next to what caused them: a field error (for example a duplicate event number or rider number) sits under that field, and other errors sit beside the button or race row you just used. The field is highlighted and focused; your entered data is kept. New races start with the next free event number.

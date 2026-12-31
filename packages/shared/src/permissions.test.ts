@@ -32,6 +32,7 @@ const EXPECTED_GRANTS: Record<Role, readonly PermissionAction[]> = {
     "invalidate_qr_token",
     "import_entries_or_records",
     "manage_officials_and_qr",
+    "manage_meeting_branding",
     "print_export_results",
     "import_setup_bundle",
   ],
@@ -90,6 +91,7 @@ const EXPECTED_GRANTS: Record<Role, readonly PermissionAction[]> = {
     "import_entries_or_records",
     "review_and_lock_records",
     "manage_officials_and_qr",
+    "manage_meeting_branding",
     "print_export_results",
     "import_setup_bundle",
   ],
@@ -102,6 +104,7 @@ const EXPECTED_GRANTS: Record<Role, readonly PermissionAction[]> = {
     "invalidate_qr_token",
     "import_entries_or_records",
     "manage_officials_and_qr",
+    "manage_meeting_branding",
     "print_export_results",
     "import_setup_bundle",
   ],
@@ -113,6 +116,7 @@ const EXPECTED_GRANTS: Record<Role, readonly PermissionAction[]> = {
     "edit_meeting_before_publication",
     "invalidate_qr_token",
     "manage_officials_and_qr",
+    "manage_meeting_branding",
     "import_setup_bundle",
     "admin_demo_mode",
     "wipe_laptop",
@@ -131,6 +135,7 @@ const PC_OVERRIDE_ACTIONS: readonly PermissionAction[] = [
   "manage_start_list",
   "move_race_scheduled_start_list",
   "import_entries_or_records",
+  "manage_meeting_branding",
   "print_export_results",
 ];
 
@@ -138,7 +143,7 @@ const PC_BACKSTOP_ACTIONS: readonly PermissionAction[] = ["invalidate_qr_token"]
 
 describe("PERMISSION_MATRIX (SPEC.md 5.6)", () => {
   it("defines every action and every role cell", () => {
-    expect(PERMISSION_ACTIONS.length).toBe(37);
+    expect(PERMISSION_ACTIONS.length).toBe(38);
     for (const action of PERMISSION_ACTIONS) {
       const row = PERMISSION_MATRIX[action];
       expect(row).toBeDefined();
