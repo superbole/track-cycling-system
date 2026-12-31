@@ -1155,6 +1155,7 @@ body {
   overflow: hidden;
   clip: rect(0 0 0 0);
   white-space: nowrap;
+}
 
 /* Connection indicator (SPEC.md 6.4): colour plus text, never colour alone. */
 .connection-indicator {
