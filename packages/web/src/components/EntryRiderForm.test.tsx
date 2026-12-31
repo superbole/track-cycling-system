@@ -161,4 +161,74 @@ describe("EntryRiderForm", () => {
     fireEvent.submit(screen.getByTestId("entry-rider-form"));
     expect(onSubmit).toHaveBeenCalled();
   });
+
+  const baseProps = {
+    categories: [...CANONICAL_CATEGORIES],
+    races: [],
+    roles: ["race_secretary" as const],
+    showCsaIdField: false,
+    pending: false,
+    onCancel: () => undefined,
+  };
+
+  function fillCreate() {
+    fireEvent.change(screen.getByLabelText("Race number"), { target: { value: "12" } });
+    fireEvent.change(screen.getByLabelText("First name"), { target: { value: "Alex" } });
+    fireEvent.change(screen.getByLabelText("Last name"), { target: { value: "Sample" } });
+    fireEvent.change(screen.getByLabelText(/Gender/i), { target: { value: "M" } });
+  }
+
+  it("flags a duplicate rider number under Race number without submitting", () => {
+    const onSubmit = vi.fn();
+    render(
+      <EntryRiderForm
+        {...baseProps}
+        mode="create"
+        formError={null}
+        takenRaceNumbers={["12", "13"]}
+        onSubmit={onSubmit}
+      />,
+    );
+    fillCreate();
+    fireEvent.submit(screen.getByTestId("entry-rider-form"));
+    const error = screen.getByTestId("entry-form-error");
+    const input = screen.getByLabelText("Race number");
+    expect(error).toHaveTextContent(/already used/i);
+    expect(input).toHaveAttribute("aria-invalid", "true");
+    expect(input).toHaveAttribute("aria-describedby", error.id);
+    expect(input).toHaveFocus();
+    expect(onSubmit).not.toHaveBeenCalled();
+    // Entered data is kept.
+    expect(screen.getByLabelText("First name")).toHaveValue("Alex");
+  });
+
+  it("shows a server race_number_taken rejection under Race number", () => {
+    render(
+      <EntryRiderForm
+        {...baseProps}
+        mode="create"
+        formError="Race number is already used in this meeting"
+        formErrorCode="race_number_taken"
+        onSubmit={vi.fn()}
+      />,
+    );
+    expect(screen.getByLabelText("Race number")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByTestId("entry-form-error")).toHaveTextContent(/already used/i);
+  });
+
+  it("shows other server errors beside the submit button, not on a field", () => {
+    render(
+      <EntryRiderForm
+        {...baseProps}
+        mode="create"
+        formError="Save failed"
+        formErrorCode="server_error"
+        onSubmit={vi.fn()}
+      />,
+    );
+    const error = screen.getByTestId("entry-form-error");
+    const submit = screen.getByRole("button", { name: "Add entry" });
+    expect(screen.getByLabelText("Race number")).not.toHaveAttribute("aria-invalid");
+    expect(error.compareDocumentPosition(submit) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
 });

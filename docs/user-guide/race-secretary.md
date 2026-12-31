@@ -128,6 +128,7 @@ QR login (API): scan opens `https://<host>/login#t=<token>` (fragment only). Wri
 
 ## Tips
 
+- Errors appear next to what caused them: a field error (for example a duplicate event number or rider number) sits under that field, and other errors sit beside the button or race row you just used. The field is highlighted and focused; your entered data is kept. New races start with the next free event number.
 - National ID numbers are never imported; a 13-digit lookalike is rejected.
 - After publication, distances cannot be changed by anyone.
 - CSA ID is optional and never appears on the live screen.
