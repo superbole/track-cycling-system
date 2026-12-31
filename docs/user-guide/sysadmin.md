@@ -66,7 +66,7 @@ The Docker image defines a `HEALTHCHECK` against the same path. Compose publishe
 - The database uses SQLite **WAL** mode via `better-sqlite3` (SPEC.md 2.2). Foreign keys are on.
 - Data lives on the named volume `tcs-data` at `/data` in Docker, or under `TCS_DATA_DIR` for bare Node.
 - Numbered migrations run on start. Upgrades take an automatic pre-migration backup first.
-- Automatic snapshots: every 15 minutes while a meeting is open, and before upgrades; kept under `$TCS_DATA_DIR/backups` (last 48). Snapshots use SQLite's online backup API so they stay consistent in WAL mode. Sign-off snapshots are a spec design review and are not implemented yet (_TODO_).
+- Automatic snapshots: every 15 minutes while a meeting is open, and before upgrades; kept under `$TCS_DATA_DIR/backups` (last 48). Snapshots use SQLite's online backup API so they stay consistent in WAL mode. Sign-off snapshots are not implemented yet (tracked in #43 once #38 lands).
 - Each backup bundle includes the SQLite snapshot, the QR signing key and the session secret (file mode 600). Prefer an encrypted USB for the second copy.
 
 ### Manual backup / restore
@@ -87,7 +87,49 @@ The current restore CLI always prints the active tokens (id, official name and r
 
 Revocations from the database being replaced are carried over so revoked tokens stay revoked.
 
-If the laptop was lost or stolen, SPEC.md 2.4 requires restore with a **new** signing key and re-issue of every QR code. There is no restore-with-new-key flag yet (_TODO: document the command when that feature lands_). Until then, treat a stolen laptop as a full re-setup: restore onto a clean device, replace `qr_signing_key` under `TCS_DATA_DIR`, and print new QR codes once QR issuance exists.
+### Backup warnings on Admin home
+
+Admin home (`/admin`) shows a red **Backup warning** box when backups are not safely on the second disk. The server checks at start-up and after every automatic backup. The state is kept in memory, so it resets when the server restarts and is re-checked at once.
+
+| Warning | Meaning | What to do |
+|---|---|---|
+| `TCS_BACKUP_DIR` is unset (local mode only) | Backups exist only on the laptop; losing the laptop loses them. | Set `TCS_BACKUP_DIR` to the second disk and restart. |
+| `TCS_BACKUP_DIR` is missing | The folder does not exist (USB not plugged in or not mounted). The app does not create it. | Plug in and mount the drive, then wait for the next backup (up to 15 minutes) or run `npm run backup`. |
+| Secondary backup copy failed | The copy to the second disk raised an error (full, read-only, permissions). | Read the message, fix the disk, then back up again. |
+| `TCS_BACKUP_DIR` is on the same disk as `TCS_DATA_DIR` | Both copies would be lost together. | Use a different physical disk. |
+| Automatic backup failed | Even the local snapshot failed. | Check free space and the server log. |
+| Could not read backup status | Admin home could not ask the server. | Reload; check the server is running. |
+
+The warning clears after the next backup that reaches the second disk. Automatic backups only run while a meeting is open, so a warning can stay until then or until you run `npm run backup` by hand. Treat any warning as a stop-and-fix before race day.
+
+### Restore drill on a spare laptop
+
+Run this at the dry run, before race day, with the real spare laptop and the real second disk. Use synthetic or test meeting data only.
+
+1. On the main laptop, open Admin home and confirm there is no backup warning. Make a small change, then run `npm run backup` (Docker: `docker compose exec tcs npm run backup`).
+2. Unplug the second disk and plug it into the spare laptop. Confirm the newest bundle folder (a UTC timestamp) holds `tcs.sqlite`, `qr_signing_key`, `session_secret` and `manifest.json`.
+3. On the spare, install the app as in Option 2 below, with the **same `TCS_PUBLIC_URL`** (the same address and port) and the local CA already trusted on the phones. Start it once so `/data` exists, then stop it.
+4. Restore the bundle: `npm run restore -- <path-to-bundle>` (Docker: mount the disk, then `docker compose exec tcs npm run restore -- /backup/<timestamp>`).
+5. Start the server and check:
+   - Meetings, entries and start lists match the last backup (at most 15 minutes older than the failure).
+   - The restore printed the list of active tokens. Check it against the officials you expect and revoke anyone who should no longer have access.
+   - Previously revoked tokens are still revoked.
+   - Old browser sessions are ended; officials sign in again.
+   - Signing key: an official re-scans an **existing printed QR code** on their phone and gets in. This works only because the bundle carries `qr_signing_key` and the address is unchanged. If `TCS_PUBLIC_URL` differs, print new QR codes instead.
+6. Record the date, the bundle used, and anything that failed. Fix it before race day.
+
+### Lost or stolen laptop
+
+The old signing key may be in someone else's hands, so no old QR code can be trusted (SPEC.md 2.4). Restore the data, but with a **new** signing key, and re-issue every QR code.
+
+There is no single restore command for this yet, so do it by hand:
+
+1. Prepare the replacement laptop as in the restore drill, but do not start it yet.
+2. Restore the latest bundle from the second disk (`npm run restore -- <bundle>`). If the server is stopped, restore runs immediately.
+3. With the server **stopped**, delete `qr_signing_key` and `session_secret` from `TCS_DATA_DIR` (`/data` in Docker). Start the server; it creates new ones. Every old QR code now fails signature checks and every session is invalid.
+4. Sign in as System Admin, issue a new QR code for every official, and print them. Hand out the new codes and destroy the old paper.
+5. Change `TCS_ADMIN_PASSWORD` if the stolen laptop held it.
+6. Take a fresh backup (`npm run backup`) so the second disk holds the new keys.
 
 ### Second-disk (USB) backups with Docker
 
@@ -211,7 +253,7 @@ curl -sS http://127.0.0.1:8080/api/v1/health
 4. Confirm health at the dry run. QR login API is available (`POST /api/v1/auth/qr`); the phone login screen still lands with later UI work.
 5. Keep a spare USB with recent backup bundles for the failure plan (SPEC.md 2.4).
 
-Race-day failure: restore the latest bundle from `TCS_BACKUP_DIR` onto a spare laptop. Officials re-scan existing QR codes if `TCS_PUBLIC_URL` is unchanged; otherwise print new ones.
+Race-day failure: restore the latest bundle from `TCS_BACKUP_DIR` onto a spare laptop (see [Restore drill on a spare laptop](#restore-drill-on-a-spare-laptop)). Officials re-scan existing QR codes if `TCS_PUBLIC_URL` is unchanged; otherwise print new ones.
 
 ### Option 3: Portable Raspberry Pi + power bank + travel router (Docker / Compose)
 
