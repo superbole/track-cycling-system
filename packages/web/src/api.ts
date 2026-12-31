@@ -35,6 +35,10 @@ import {
   UpdateRaceStatusInputSchema,
   PutStartListInputSchema,
   RaceResultsResponseSchema,
+  PointsRaceEntryResponseSchema,
+  SprintWriteResponseSchema,
+  LapEventWriteResponseSchema,
+  FinalLapOrderWriteResponseSchema,
   StartListResponseSchema,
   StartListVersionConflictResponseSchema,
   UpdateStartListRiderStatusInputSchema,
@@ -77,6 +81,12 @@ import {
   type UpdateRaceStatusInput,
   type PutStartListInput,
   type RaceResultsResponse,
+  type PointsRaceEntryResponse,
+  type PutSprintInput,
+  type SprintWriteResponse,
+  type CreateLapEventInput,
+  type LapEventWriteResponse,
+  type FinalLapOrderWriteResponse,
   type StartListResponse,
   type UpdateStartListRiderStatusInput,
   SYSTEM_ADMIN_ROLE,
@@ -886,6 +896,74 @@ export async function publishMeeting(
       },
     },
     (data) => MeetingResponseSchema.parse(data),
+  );
+}
+
+export async function fetchPointsRace(raceId: string): Promise<PointsRaceEntryResponse> {
+  return requestJson(`/api/v1/races/${raceId}/points-race`, { method: "GET" }, (data) =>
+    PointsRaceEntryResponseSchema.parse(data),
+  );
+}
+
+export async function putSprint(
+  raceId: string,
+  sprintNo: number,
+  input: PutSprintInput,
+  idempotencyKey: string,
+): Promise<SprintWriteResponse> {
+  return requestJson(
+    `/api/v1/races/${raceId}/sprints/${sprintNo}`,
+    {
+      method: "PUT",
+      body: JSON.stringify(input),
+      headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey },
+    },
+    (data) => SprintWriteResponseSchema.parse(data),
+  );
+}
+
+export async function createLapEvent(
+  raceId: string,
+  input: CreateLapEventInput,
+  idempotencyKey: string,
+): Promise<LapEventWriteResponse> {
+  return requestJson(
+    `/api/v1/races/${raceId}/lap-events`,
+    {
+      method: "POST",
+      body: JSON.stringify(input),
+      headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey },
+    },
+    (data) => LapEventWriteResponseSchema.parse(data),
+  );
+}
+
+export async function voidLapEvent(
+  raceId: string,
+  lapEventId: string,
+  idempotencyKey: string,
+): Promise<LapEventWriteResponse> {
+  return requestJson(
+    `/api/v1/races/${raceId}/lap-events/${lapEventId}/void`,
+    { method: "POST", headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey } },
+    (data) => LapEventWriteResponseSchema.parse(data),
+  );
+}
+
+export async function putFinalLapOrder(
+  raceId: string,
+  entryIds: string[],
+  version: number,
+  idempotencyKey: string,
+): Promise<FinalLapOrderWriteResponse> {
+  return requestJson(
+    `/api/v1/races/${raceId}/final-lap-order`,
+    {
+      method: "PUT",
+      body: JSON.stringify({ entryIds, version }),
+      headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey },
+    },
+    (data) => FinalLapOrderWriteResponseSchema.parse(data),
   );
 }
 
