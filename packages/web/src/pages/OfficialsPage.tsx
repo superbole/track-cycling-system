@@ -81,6 +81,8 @@ export function OfficialsPage({ meetingId }: OfficialsPageProps) {
   const [confirm, setConfirm] = useState<ConfirmState>({ kind: "closed" });
   const [pending, setPending] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  // Errors from buttons outside a panel: a card's QR button, or the print-sheet button.
+  const [rowError, setRowError] = useState<{ target: string; message: string } | null>(null);
   const [personName, setPersonName] = useState("");
   const [roles, setRoles] = useState<OfficialRole[]>(["judge"]);
   const [demoRole, setDemoRole] = useState<OfficialRole | null>(null);
@@ -205,6 +207,7 @@ export function OfficialsPage({ meetingId }: OfficialsPageProps) {
   const runReissue = async (official: OfficialListItem) => {
     setPending(true);
     setFormError(null);
+    setRowError(null);
     try {
       const key = newIdempotencyKey();
       if (official.token && !official.token.revokedAt) {
@@ -215,7 +218,12 @@ export function OfficialsPage({ meetingId }: OfficialsPageProps) {
       setConfirm({ kind: "closed" });
       await reload();
     } catch (error) {
-      setFormError(isApiError(error) ? error.message : "Could not generate QR code");
+      const message = isApiError(error) ? error.message : "Could not generate QR code";
+      if (confirm.kind === "closed") {
+        setRowError({ target: official.id, message });
+      } else {
+        setFormError(message);
+      }
     } finally {
       setPending(false);
     }
@@ -224,6 +232,7 @@ export function OfficialsPage({ meetingId }: OfficialsPageProps) {
   const runRevoke = async (tokenId: string) => {
     setPending(true);
     setFormError(null);
+    setRowError(null);
     try {
       await revokeOfficialToken(tokenId, { reissue: false }, newIdempotencyKey());
       setConfirm({ kind: "closed" });
@@ -248,11 +257,15 @@ export function OfficialsPage({ meetingId }: OfficialsPageProps) {
   const onOpenPrintSheet = async () => {
     setPending(true);
     setFormError(null);
+    setRowError(null);
     try {
       const sheet = await fetchPrintableQrSheet(meetingId);
       setPrint({ kind: "open", sheet });
     } catch (error) {
-      setFormError(isApiError(error) ? error.message : "Could not load printable sheet");
+      setRowError({
+        target: "print",
+        message: isApiError(error) ? error.message : "Could not load printable sheet",
+      });
     } finally {
       setPending(false);
     }
@@ -300,10 +313,6 @@ export function OfficialsPage({ meetingId }: OfficialsPageProps) {
         </p>
       </header>
 
-      {formError && editor.kind === "closed" && confirm.kind === "closed" ? (
-        <FormError message={formError} testId="officials-action-error" />
-      ) : null}
-
       <section className="status">
         <div className="officials-toolbar">
           <h2 className="status__heading">Officials list</h2>
@@ -327,6 +336,10 @@ export function OfficialsPage({ meetingId }: OfficialsPageProps) {
             </button>
           </div>
         </div>
+        <FormError
+          message={rowError?.target === "print" ? rowError.message : null}
+          testId="officials-print-error"
+        />
 
         {page.officials.filter((official) => !official.isLiveScreen).length === 0 ? (
           <p className="status__body" data-testid="officials-empty">
@@ -411,6 +424,10 @@ export function OfficialsPage({ meetingId }: OfficialsPageProps) {
                     </button>
                   ) : null}
                 </div>
+                <FormError
+                  message={rowError?.target === official.id ? rowError.message : null}
+                  testId={`official-error-${official.id}`}
+                />
               </li>
             ))}
           </ul>

@@ -117,6 +117,10 @@ If the laptop was lost or stolen, SPEC.md 2.4 requires restore with a **new** si
 
 **Warning:** "Open on this device" signs this browser in as that official. Use a private window if you want to stay signed in as System Admin. The same two buttons appear on each card of the Officials printable QR sheet (they do not print).
 
+### When something fails
+
+Errors on forms (admin sign-in, the officials editor, QR actions and the printable sheet button, entries and records import, record lock and mapping) appear **inline next to the button or form that caused them**, not at the top of the page. A failed QR action shows under that official's card.
+
 ### Local HTTPS (multi-device at a venue)
 
 Phone cameras need a secure context to scan QR codes in-app (SPEC.md 2.5).
@@ -316,5 +320,3 @@ TCS_DATA_DIR=./data npm start -w @tcs/server
 ## Screenshots
 
 _TODO: admin login, demo role switch, backup/restore confirmation, wipe confirmation._
-
-- [ ] Errors on forms (admin sign-in, officials editor and QR actions, entries and records import, record lock and mapping, audit log) appear **inline next to the button or form that caused them**, not at the top of the page.
