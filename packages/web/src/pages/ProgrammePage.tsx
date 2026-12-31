@@ -130,6 +130,19 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
   const idempotencyBindingRef = useRef<IdempotentWriteBinding | null>(null);
   const [dragRaceId, setDragRaceId] = useState<string | null>(null);
   const tbodyRef = useRef<HTMLTableSectionElement | null>(null);
+  const [focusHandleRaceId, setFocusHandleRaceId] = useState<string | null>(null);
+
+  // The handle is disabled while a reorder is saving, which drops keyboard focus. Put it back
+  // on the moved race's handle once the save has finished.
+  useEffect(() => {
+    if (!pending && focusHandleRaceId && tbodyRef.current) {
+      const row = Array.from(tbodyRef.current.querySelectorAll("tr[data-race-id]")).find(
+        (el) => el.getAttribute("data-race-id") === focusHandleRaceId,
+      );
+      row?.querySelector<HTMLButtonElement>(".programme-drag-handle")?.focus();
+      setFocusHandleRaceId(null);
+    }
+  }, [pending, focusHandleRaceId]);
 
   const load = useCallback(async () => {
     setPage({ kind: "loading" });
@@ -369,6 +382,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
     if (next.every((race, index) => race.id === page.races[index]?.id)) {
       return;
     }
+    const movedId = page.races[from]?.id ?? null;
     const payload = next.map((race) => ({ id: race.id, version: race.version }));
     const binding = resolveIdempotencyKey(
       idempotencyBindingRef.current,
@@ -377,6 +391,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
     idempotencyBindingRef.current = binding;
     setPending(true);
     setFormError(null);
+    setFocusHandleRaceId(movedId);
     try {
       const result = await reorderRaces(page.meeting.id, payload, binding.key);
       idempotencyBindingRef.current = clearIdempotentWriteBinding();
@@ -666,6 +681,9 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                           aria-label={`Reorder event ${race.eventNo}: drag, or use arrow up and down keys`}
                           disabled={pending}
                           onPointerDown={(event) => {
+                            if (event.button !== 0) {
+                              return;
+                            }
                             event.currentTarget.setPointerCapture(event.pointerId);
                             setDragRaceId(race.id);
                           }}
@@ -677,7 +695,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                         </button>
                         <button
                           type="button"
-                          className="button button--ghost button--small"
+                          className="button button--ghost button--small programme-move-button"
                           data-testid={`move-up-${race.eventNo}`}
                           aria-label={`Move event ${race.eventNo} up`}
                           disabled={pending || index === 0}
@@ -687,7 +705,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                         </button>
                         <button
                           type="button"
-                          className="button button--ghost button--small"
+                          className="button button--ghost button--small programme-move-button"
                           data-testid={`move-down-${race.eventNo}`}
                           aria-label={`Move event ${race.eventNo} down`}
                           disabled={pending || index === page.races.length - 1}

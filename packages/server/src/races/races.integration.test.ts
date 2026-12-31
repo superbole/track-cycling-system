@@ -1336,4 +1336,36 @@ describe("programme reorder (#297)", () => {
       db.close();
     }
   });
+
+  it("refuses to move an official race and requires an Idempotency-Key", async () => {
+    const { db, app, meeting, cookie } = await setup();
+    try {
+      const a = await createRaceHttp(app, meeting.id, cookie, "ri-a", { eventNo: 1 });
+      const b = await createRaceHttp(app, meeting.id, cookie, "ri-b", { eventNo: 2 });
+      setRaceStatus(db, a.id, "official");
+      const aVersion = getRaceVersion(db, a.id);
+
+      const blocked = await reorderHttp(app, meeting.id, cookie, "ri-1", [
+        { id: b.id, version: b.version },
+        { id: a.id, version: aVersion },
+      ]);
+      expect(blocked.statusCode).toBe(409);
+      expect(ApiErrorResponseSchema.parse(blocked.json()).error.code).toBe("reorder_invalid");
+      expect(listAuditEntries(db, { action: "race.reorder" }).total).toBe(0);
+
+      const noKey = await app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meeting.id}/races/reorder`,
+        headers: { cookie },
+        payload: { races: [{ id: b.id, version: b.version }] },
+      });
+      expect(noKey.statusCode).toBe(400);
+      expect(ApiErrorResponseSchema.parse(noKey.json()).error.code).toBe(
+        "idempotency_key_required",
+      );
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
 });

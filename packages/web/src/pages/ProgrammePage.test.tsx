@@ -182,4 +182,23 @@ describe("ProgrammePage reorder (#297)", () => {
     expect(await screen.findByTestId("move-up-1")).toBeDisabled();
     expect(screen.getByTestId("move-down-5")).toBeDisabled();
   });
+
+  it("returns keyboard focus to the moved race's handle after saving", async () => {
+    vi.mocked(api.reorderRaces).mockResolvedValue({
+      races: [
+        { ...races[0]!, eventNo: 1, version: 1 },
+        { ...races[2]!, eventNo: 2, version: 1 },
+        { ...races[1]!, eventNo: 5, version: 1 },
+      ],
+    });
+    render(<ProgrammePage meetingId={meetingId} />);
+    const handle = await screen.findByTestId("drag-handle-5");
+    handle.focus();
+    fireEvent.keyDown(handle, { key: "ArrowUp" });
+    await waitFor(() => expect(api.reorderRaces).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(document.activeElement).toHaveClass("programme-drag-handle"));
+    expect(document.activeElement?.closest("tr")?.getAttribute("data-race-id")).toBe(
+      races[2]!.id,
+    );
+  });
 });
