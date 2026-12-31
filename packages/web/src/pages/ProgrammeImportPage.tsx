@@ -281,9 +281,13 @@ export function ProgrammeImportPage({ meetingId }: ProgrammeImportPageProps) {
           </div>
 
           <div className="import-file">
-            <p className="import-file__label">Programme file (.xlsx or .csv)</p>
+            <label className="import-file__label" htmlFor="programme-file-input">
+              Programme file (.xlsx or .csv)
+            </label>
             <input
+              id="programme-file-input"
               key={fileInputKey}
+              aria-describedby="programme-file-name"
               className="import-file__input"
               type="file"
               accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -291,7 +295,9 @@ export function ProgrammeImportPage({ meetingId }: ProgrammeImportPageProps) {
               data-testid="programme-file"
               onChange={(event) => void onPickFile(event)}
             />
-            <span className="import-file__name">{file?.name ?? "No file chosen"}</span>
+            <span className="import-file__name" id="programme-file-name">
+              {file?.name ?? "No file chosen"}
+            </span>
           </div>
 
           <div className="import-actions">
@@ -357,6 +363,7 @@ export function ProgrammeImportPage({ meetingId }: ProgrammeImportPageProps) {
                     <th>Categories</th>
                     <th>Distance</th>
                     <th>Laps</th>
+                    <th>Ridden (m)</th>
                     <th>Sprint interval</th>
                   </tr>
                 </thead>
@@ -374,6 +381,7 @@ export function ProgrammeImportPage({ meetingId }: ProgrammeImportPageProps) {
                         {race.distanceValue} {race.distanceUnit}
                       </td>
                       <td>{race.laps}</td>
+                      <td>{race.riddenDistanceM}</td>
                       <td>
                         {race.discipline === "points"
                           ? (race.sprintIntervalLaps ?? "default")

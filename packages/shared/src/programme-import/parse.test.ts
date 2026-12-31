@@ -75,4 +75,18 @@ describe("parseProgrammeRows", () => {
     const result = parse(["", "1,scratch,,Elite Men,100,m,"]);
     expect(result.errors[0]).toMatchObject({ row: 3, column: "distance" });
   });
+
+  it("generates a group name from several categories, accepts ids, and flags repeats and long names", () => {
+    const ok = parse(["1,scratch,,junior-men; Junior Women,10,km,"]);
+    expect(ok.errors).toEqual([]);
+    expect(ok.races[0]).toMatchObject({
+      raceGroup: "Junior Men / Junior Women",
+      raceGroupGenerated: true,
+      categories: ["junior-men", "junior-women"],
+    });
+    const repeated = parse(["1,scratch,,Elite Men; elite-men,10,km,"]);
+    expect(repeated.errors[0]).toMatchObject({ column: "categories" });
+    const long = parse([`1,scratch,${"x".repeat(201)},Elite Men,10,km,`]);
+    expect(long.errors[0]).toMatchObject({ column: "group_name" });
+  });
 });
