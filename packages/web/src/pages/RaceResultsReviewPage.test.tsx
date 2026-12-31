@@ -141,4 +141,29 @@ describe("RaceResultsReviewPage", () => {
     render(<RaceResultsReviewPage meetingId={meetingId} raceId={raceId} />);
     await waitFor(() => expect(screen.getByText(/outside your session scope/)).toBeTruthy());
   });
+
+  it("announces loading as a status and denied/error as alerts", async () => {
+    vi.mocked(api.fetchAuthMe).mockResolvedValue(pcAuth);
+    vi.mocked(api.fetchRace).mockResolvedValue(race);
+    vi.mocked(api.fetchRaceResults).mockReturnValue(new Promise(() => {}));
+    const loading = render(<RaceResultsReviewPage meetingId={meetingId} raceId={raceId} />);
+    expect(screen.getByRole("status").textContent).toContain("Loading results");
+    loading.unmount();
+
+    vi.mocked(api.fetchAuthMe).mockResolvedValue({
+      kind: "official",
+      meetingId: "00000000-0000-4000-8000-0000000000ff",
+      roles: ["pc"],
+    } as unknown as AuthMeResponse);
+    const denied = render(<RaceResultsReviewPage meetingId={meetingId} raceId={raceId} />);
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toMatch(/outside your session/),
+    );
+    denied.unmount();
+
+    vi.mocked(api.fetchAuthMe).mockResolvedValue(pcAuth);
+    vi.mocked(api.fetchRaceResults).mockRejectedValue(new Error("boom"));
+    render(<RaceResultsReviewPage meetingId={meetingId} raceId={raceId} />);
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("Unable to load"));
+  });
 });

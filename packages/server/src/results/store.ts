@@ -44,7 +44,8 @@ type CategoryDbRow = {
 
 /**
  * Replace a race's stored results with a fresh scoring run (rows keep the
- * engine's overall order). Bumps `results_version`.
+ * engine's overall order). Bumps `results_version`. Rejects (writing nothing) any
+ * result whose entry is not on this race's start list.
  */
 export function replaceRaceResults(
   db: SqliteDatabase,
@@ -53,6 +54,22 @@ export function replaceRaceResults(
 ): void {
   if (!getRaceById(db, raceId)) {
     throw new RaceWriteError("not_found", 404, "Race not found");
+  }
+  const onStartList = new Set(
+    (
+      db
+        .prepare(`SELECT entry_id AS entryId FROM StartListEntry WHERE race_id = ?`)
+        .all(raceId) as {
+        entryId: string;
+      }[]
+    ).map((row) => row.entryId),
+  );
+  if (results.some((r) => !onStartList.has(r.entryId))) {
+    throw new RaceWriteError(
+      "entry_not_on_race",
+      400,
+      "Result entry is not on this race's start list",
+    );
   }
   const now = utcNowIso();
   const insert = db.prepare(
