@@ -2,6 +2,7 @@ import {
   AdminSetupStatusSchema,
   ApiErrorResponseSchema,
   AuthMeResponseSchema,
+  BackupStatusResponseSchema,
   CategoriesListResponseSchema,
   CreateEntryInputSchema,
   CreateRaceInputSchema,
@@ -39,6 +40,7 @@ import {
   type AdminSetupStatus,
   type ApiError as SharedApiError,
   type AuthMeResponse,
+  type BackupStatusResponse,
   type CategoriesListResponse,
   type CreateEntryInput,
   type CreateRaceInput,
@@ -825,5 +827,11 @@ export async function publishMeeting(
       },
     },
     (data) => MeetingResponseSchema.parse(data),
+  );
+}
+
+export async function fetchBackupStatus(): Promise<BackupStatusResponse> {
+  return requestJson("/api/v1/admin/backup/status", { method: "GET" }, (data) =>
+    BackupStatusResponseSchema.parse(data),
   );
 }

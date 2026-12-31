@@ -1,0 +1,19 @@
+# Optional local HTTPS sidecar (SPEC.md 2.5, 9.4; issue #41).
+# Started only with: docker compose --profile https up -d
+#
+# TCS_HTTPS_HOSTS lists the laptop's LAN name and IP, comma separated, e.g.
+#   TCS_HTTPS_HOSTS=tcs.local, 192.168.10.1
+# Certificates come from Caddy's local CA (`tls internal`). The CA keys live on
+# the `caddy-data` volume, never on `tcs-data` and never in this repo.
+{
+	# No internet at the venue: do not try public ACME or telemetry.
+	skip_install_trust
+}
+
+{$TCS_HTTPS_HOSTS:tcs.local} {
+	tls internal
+	# flush_interval -1 keeps SSE (live screen) streaming without buffering.
+	reverse_proxy tcs:8080 {
+		flush_interval -1
+	}
+}

@@ -62,6 +62,15 @@ export {
 } from "./admin.js";
 
 export {
+  BackupStatusResponseSchema,
+  BackupWarningCodeSchema,
+  BackupWarningSchema,
+  type BackupStatusResponse,
+  type BackupWarning,
+  type BackupWarningCode,
+} from "./backup.js";
+
+export {
   CANONICAL_CATEGORIES,
   CategoriesListResponseSchema,
   CategoryGenderSchema,
@@ -304,15 +313,20 @@ export {
 } from "./live.js";
 
 export {
+  RECORD_CHECK_STATUSES,
   RECORD_FLAGS,
   RaceResultRowSchema,
   RaceResultsCategorySchema,
   RaceResultsResponseSchema,
   RaceResultsSubClassificationSchema,
+  RecordCheckSchema,
   RecordFlagSchema,
+  RecordSignOffResponseSchema,
   type RaceResultRow,
   type RaceResultsCategory,
   type RaceResultsResponse,
+  type RecordCheck,
+  type RecordSignOffResponse,
 } from "./results.js";
 
 export {
