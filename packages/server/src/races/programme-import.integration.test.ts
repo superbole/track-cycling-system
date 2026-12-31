@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
@@ -264,6 +264,53 @@ describe("programme import", () => {
     });
     expect(response.statusCode).toBe(200);
     expect(raceCount(db)).toBe(1);
+    await app.close();
+  });
+
+  it("reads a workbook laid out the way Excel saves it", async () => {
+    const { app, db, meeting, cookieFor } = await setup();
+    const cookie = await cookieFor(["race_secretary"], "Sec One");
+    // Fixture: sheet "Race Programme" (with a space) before a notes sheet, shared strings,
+    // styled numeric cells (0.0, #,##0), a date-formatted extra column and empty trailing rows.
+    const fileBase64 = readFileSync(
+      new URL("./fixtures/excel-programme.xlsx", import.meta.url),
+    ).toString("base64");
+    const dry = await app.inject({
+      method: "POST",
+      url: url(meeting.id, true),
+      headers: { cookie },
+      payload: { fileName: "Programme (Excel).xlsx", fileBase64 },
+    });
+    expect(dry.statusCode).toBe(200);
+    const preview = ProgrammeImportDryRunResponseSchema.parse(dry.json());
+    expect(preview.valid).toBe(true);
+    expect(preview.errors).toEqual([]);
+    expect(preview.rowCount).toBe(4);
+    expect(
+      preview.races.map((r) => [
+        r.eventNo,
+        r.discipline,
+        r.raceGroup,
+        r.distanceValue,
+        r.distanceUnit,
+        r.sprintIntervalLaps,
+      ]),
+    ).toEqual([
+      [1, "scratch", "Elite Men", 10, "km", null],
+      [2, "points", "Elite Women", 20, "km", 5],
+      [3, "points", "Juniors combined", 40, "laps", 8],
+      [4, "1500m", "Elite Men", 1500, "m", null],
+    ]);
+    expect(raceCount(db)).toBe(0);
+    const commit = await app.inject({
+      method: "POST",
+      url: url(meeting.id),
+      headers: { cookie, [IDEMPOTENCY_KEY_HEADER]: "excel-1" },
+      payload: { fileName: "Programme (Excel).xlsx", fileBase64 },
+    });
+    expect(commit.statusCode).toBe(200);
+    expect(ProgrammeImportCommitResponseSchema.parse(commit.json()).eventNos).toEqual([1, 2, 3, 4]);
+    expect(raceCount(db)).toBe(4);
     await app.close();
   });
 

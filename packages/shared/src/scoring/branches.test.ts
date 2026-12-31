@@ -133,7 +133,7 @@ describe("applyRelegations — branch coverage", () => {
     ]);
   });
 
-  it("breaks ties between RELs with the same current place by entry id", () => {
+  it("never lets one relegation undo another (draw in place 1, two RELs to place 2)", () => {
     const dup = [
       { entryId: "m", place: 1 },
       { entryId: "k", place: 1 },
@@ -144,10 +144,40 @@ describe("applyRelegations — branch coverage", () => {
       row("k", "REL", { relToPlace: 2 }),
       row("z"),
     ]);
+    // k was ahead of m (entry id), so k keeps place 2 and m drops to 3.
     expect(out.placed).toEqual([
       { entryId: "z", place: 1 },
-      { entryId: "k", place: 1 },
-      { entryId: "m", place: 2 },
+      { entryId: "k", place: 2 },
+      { entryId: "m", place: 3 },
+    ]);
+    expect(out.warnings.map((w) => w.code)).toEqual(["rel_place_conflict"]);
+  });
+
+  it("gives every relegated rider their own place when targets differ", () => {
+    const field = [1, 2, 3, 4, 5].map((n) => ({ entryId: `r${n}`, place: n }));
+    const out = applyRelegations(field, [
+      row("r1", "REL", { relToPlace: 4 }),
+      row("r2", "REL", { relToPlace: 3 }),
+      row("r3"),
+      row("r4"),
+      row("r5"),
+    ]);
+    expect(out.placed.map((p) => p.entryId)).toEqual(["r3", "r4", "r2", "r1", "r5"]);
+    expect(new Set(out.placed.map((p) => p.place)).size).toBe(5);
+    expect(out.warnings).toEqual([]);
+  });
+
+  it("flattens a draw into a strict order when a rider is relegated out of it", () => {
+    const field = [
+      { entryId: "a", place: 1 },
+      { entryId: "b", place: 1 },
+      { entryId: "c", place: 3 },
+    ];
+    const out = applyRelegations(field, [row("a", "REL", { relToPlace: 3 }), row("b"), row("c")]);
+    expect(out.placed).toEqual([
+      { entryId: "b", place: 1 },
+      { entryId: "c", place: 2 },
+      { entryId: "a", place: 3 },
     ]);
   });
 });

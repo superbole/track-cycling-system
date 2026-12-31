@@ -13,6 +13,7 @@ import {
 } from "@tcs/shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { InlineError } from "../components/InlineError";
+import { ProgrammeBatchCreate } from "../components/ProgrammeBatchCreate";
 import { describedBy, focusFirstError, nextFreeEventNo } from "../lib/formErrors";
 import {
   createRace,
@@ -111,17 +112,28 @@ function categoryLabel(categories: CategoryResponse[], id: string): string {
   return categories.find((category) => category.id === id)?.name ?? id;
 }
 
+/** Short table value: entered distance plus lap count (not repeated when entered in laps). */
 function formatDistance(race: RaceResponse): string {
-  const value =
-    race.distanceUnit === "laps"
-      ? `${race.laps} laps`
-      : `${race.distanceValue} ${race.distanceUnit}`;
-  return `${value} (${race.laps} laps, ${race.riddenDistanceM} m ridden)`;
+  if (race.distanceUnit === "laps") {
+    return `${race.laps} laps`;
+  }
+  return `${race.distanceValue} ${race.distanceUnit} \u00b7 ${race.laps} laps`;
+}
+
+/** Full calculated detail, for the tooltip and the ridden-distance difference note. */
+function formatRiddenDetail(race: RaceResponse): string {
+  return `${race.laps} laps, ${race.riddenDistanceM} m ridden`;
+}
+
+/** Ridden distance set by hand (start line moved) differs from laps x track length. */
+function riddenDiffersFromCalculated(race: RaceResponse, trackLengthM: number): boolean {
+  return Math.abs(race.riddenDistanceM - race.laps * trackLengthM) > 0.5;
 }
 
 export function ProgrammePage({ meetingId }: ProgrammePageProps) {
   const [page, setPage] = useState<PageState>({ kind: "loading" });
   const [editor, setEditor] = useState<EditorState>({ kind: "closed" });
+  const [batchOpen, setBatchOpen] = useState(false);
   const [form, setForm] = useState<RaceFormState>(emptyForm());
   const [fieldErrors, setFieldErrors] = useState<RaceFieldErrors>({});
   const [editorError, setEditorError] = useState<string | null>(null);
@@ -129,6 +141,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
   const [railError, setRailError] = useState<string | null>(null);
   const [rowError, setRowError] = useState<RowError | null>(null);
   const [cancelError, setCancelError] = useState<string | null>(null);
+  const [cancelReasonInvalid, setCancelReasonInvalid] = useState(false);
   const [focusRequest, setFocusRequest] = useState<{ tick: number; scope: string } | null>(null);
   const [pending, setPending] = useState(false);
   const [cancelReason, setCancelReason] = useState("");
@@ -200,6 +213,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
     setRailError(null);
     setRowError(null);
     setCancelError(null);
+    setCancelReasonInvalid(false);
     setShortenError(null);
   };
 
@@ -245,10 +259,29 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
   };
 
   const openCreate = () => {
+    setBatchOpen(false);
     idempotencyBindingRef.current = clearIdempotentWriteBinding();
     clearAllErrors();
     setForm({
       ...emptyForm(),
+      eventNo: page.kind === "ok" ? String(nextFreeEventNo(page.races)) : "",
+    });
+    setEditor({ kind: "create" });
+  };
+
+  const openBatch = () => {
+    clearAllErrors();
+    setEditor({ kind: "closed" });
+    setBatchOpen(true);
+  };
+
+  /** Prefilled new race: same settings, next free event number (issue #295). */
+  const openDuplicate = (race: RaceResponse) => {
+    idempotencyBindingRef.current = clearIdempotentWriteBinding();
+    clearAllErrors();
+    setBatchOpen(false);
+    setForm({
+      ...formFromRace(race),
       eventNo: page.kind === "ok" ? String(nextFreeEventNo(page.races)) : "",
     });
     setEditor({ kind: "create" });
@@ -495,6 +528,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
     if (!cancelReason.trim()) {
       clearAllErrors();
       setCancelError("Cancel reason is required.");
+      setCancelReasonInvalid(true);
       requestFocus("cancel");
       return;
     }
@@ -617,6 +651,11 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
             </button>
           ) : null}
           {canEdit ? (
+            <button type="button" className="button button--secondary" onClick={openBatch}>
+              Add several races
+            </button>
+          ) : null}
+          {canEdit ? (
             <a
               className="button button--secondary"
               href={`/meetings/${page.meeting.id}/programme/import`}
@@ -666,6 +705,14 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                           Open
                         </a>
                       ) : null}
+                      {canPerform(roles, "view_races") ? (
+                        <a
+                          href={`/meetings/${page.meeting.id}/races/${race.id}/results`}
+                          className="button button--ghost button--small"
+                        >
+                          Results
+                        </a>
+                      ) : null}
                     </td>
                     <td data-label="Group">
                       {race.raceGroup}
@@ -675,7 +722,17 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                       </small>
                     </td>
                     <td data-label="Discipline">{disciplineLabel(race.discipline)}</td>
-                    <td data-label="Distance">{formatDistance(race)}</td>
+                    <td data-label="Distance">
+                      <span title={formatRiddenDetail(race)}>{formatDistance(race)}</span>
+                      {riddenDiffersFromCalculated(race, page.meeting.trackLengthM) ? (
+                        <>
+                          <br />
+                          <small className="programme-ridden-note">
+                            Ridden {race.riddenDistanceM} m (differs from {race.laps} laps)
+                          </small>
+                        </>
+                      ) : null}
+                    </td>
                     <td data-label="Status">
                       <select
                         className="input programme-status-select"
@@ -731,6 +788,16 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                           Edit
                         </button>
                       ) : null}
+                      {canEdit ? (
+                        <button
+                          type="button"
+                          className="button button--ghost"
+                          data-testid={`duplicate-race-${race.eventNo}`}
+                          onClick={() => openDuplicate(race)}
+                        >
+                          Duplicate
+                        </button>
+                      ) : null}
                       {canShorten &&
                       !isRaceSetupLocked(race) &&
                       (race.status === "scheduled" || race.status === "start_list") ? (
@@ -751,6 +818,19 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
           </div>
         )}
       </section>
+
+      {batchOpen && canEdit ? (
+        <ProgrammeBatchCreate
+          meetingId={page.meeting.id}
+          categories={page.categories}
+          races={page.races}
+          onClose={() => setBatchOpen(false)}
+          onSaved={async () => {
+            setBatchOpen(false);
+            await load();
+          }}
+        />
+      ) : null}
 
       {editor.kind !== "closed" ? (
         <section className="form-panel" data-testid="race-editor" data-error-scope="editor">
@@ -805,7 +885,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
           />
           <fieldset
             className="field"
-            aria-invalid={fieldErrors.categories ? true : undefined}
+            data-invalid-group={fieldErrors.categories ? true : undefined}
             aria-describedby={describedBy(fieldErrors.categories && "race-categories-error")}
             tabIndex={fieldErrors.categories ? -1 : undefined}
           >
@@ -990,7 +1070,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
               className="input"
               rows={3}
               value={cancelReason}
-              aria-invalid={cancelError === "Cancel reason is required." ? true : undefined}
+              aria-invalid={cancelReasonInvalid ? true : undefined}
               aria-describedby={describedBy(cancelError && "cancel-error")}
               onChange={(event) => setCancelReason(event.target.value)}
             />

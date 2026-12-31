@@ -51,5 +51,8 @@ describe("AdminSetupPage QR step", () => {
       "https://tcs.example.test/login?t=synthetic",
     );
     expect(screen.getByText("Print")).toBeInTheDocument();
+    expect(screen.getByTestId("qr-sign-in-warning")).toHaveTextContent(
+      "signs this browser in as Synthetic Secretary",
+    );
   });
 });

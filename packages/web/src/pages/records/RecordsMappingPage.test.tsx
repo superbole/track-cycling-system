@@ -1,15 +1,8 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { recordTimesFor } from "../../lib/recordsMappingDisplay";
 import { RecordsMappingPage } from "./RecordsMappingPage";
-
-class ResizeObserverStub {
-  observe() {}
-  unobserve() {}
-  disconnect() {}
-}
-vi.stubGlobal("ResizeObserver", ResizeObserverStub);
 
 const meetingId = "11111111-1111-4111-8111-111111111111";
 
@@ -27,6 +20,21 @@ vi.mock("../../api/recordsApi", () => ({
 
 import * as api from "../../api";
 import * as recordsApi from "../../api/recordsApi";
+
+beforeAll(() => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+});
+
+afterEach(() => {
+  vi.resetAllMocks();
+});
 
 function rec(gender: "M" | "W", recordCategory: string, timeMs: number, scope = "national") {
   return {
@@ -160,5 +168,71 @@ describe("RecordsMappingPage gender visibility", () => {
     const list = [rec("M", "Elite", 110000), rec("M", "Elite", 105000), rec("W", "Elite", 90000)];
     expect(recordTimesFor(list as never, "M", "Elite")).toBe("National 1:45");
     expect(recordTimesFor(list as never, "W", "Open Masters")).toBe("");
+  });
+});
+
+describe("RecordsMappingPage unavailable bands", () => {
+  it("flags only rows whose band was not imported for that gender", async () => {
+    vi.mocked(api.fetchAuthMe).mockResolvedValue({
+      kind: "official",
+      sessionId: "s",
+      meetingId,
+      officialId: "o",
+      tokenId: "t",
+      name: "Official",
+      roles: ["race_secretary"],
+      tokenRoles: ["race_secretary"],
+    } as never);
+    vi.mocked(recordsApi.fetchRecords).mockResolvedValue({
+      allLocked: false,
+      records: [],
+    } as never);
+    vi.mocked(api.fetchMeeting).mockResolvedValue({ name: "Test meeting" } as never);
+    vi.mocked(recordsApi.fetchRecordsMapping).mockResolvedValue({
+      allLocked: false,
+      version: 1,
+      availableRecordCategories: { M: ["Elite"], W: ["Elite"] },
+      mappings: [
+        {
+          categoryId: "cat-missing",
+          categoryName: "Men 45-49",
+          gender: "M",
+          defaultRecordCategory: "45-49",
+          recordCategory: "45-49",
+        },
+        {
+          categoryId: "cat-ok",
+          categoryName: "Men Elite",
+          gender: "M",
+          defaultRecordCategory: "Elite",
+          recordCategory: "Elite",
+        },
+      ],
+    });
+
+    render(<RecordsMappingPage meetingId={meetingId} />);
+
+    const unavailableSelect = await screen.findByRole("combobox", {
+      name: "Record category for Men 45-49 (Men)",
+    });
+    expect(
+      within(unavailableSelect).getByRole("option", { name: "45-49 (not in imported records)" }),
+    ).toBeInTheDocument();
+    expect(unavailableSelect).toHaveValue("45-49");
+    expect(unavailableSelect).toHaveAccessibleDescription(
+      /“45-49” was not imported for this gender/,
+    );
+    const noteId = unavailableSelect.getAttribute("aria-describedby");
+    expect(noteId).toBeTruthy();
+    expect(document.getElementById(noteId!)).toHaveTextContent("was not imported for this gender");
+
+    const availableSelect = screen.getByRole("combobox", {
+      name: "Record category for Men Elite (Men)",
+    });
+    expect(availableSelect).not.toHaveAttribute("aria-describedby");
+    expect(
+      within(availableSelect).queryByRole("option", { name: /not in imported records/ }),
+    ).not.toBeInTheDocument();
+    expect(screen.getAllByText(/was not imported for this gender/)).toHaveLength(1);
   });
 });

@@ -71,12 +71,14 @@ export async function registerStartListRoutes(
     raceId: string,
   ): Promise<boolean> => {
     const race = getRaceById(options.getDb(), raceId);
-    if (!race) {
-      sendApiError(reply, 404, "not_found", "Race not found");
+    // Officials get the same 403 for a missing race and another meeting's race
+    // (matches requireRaceMeetingScope); System Admin still sees 404.
+    if (request.auth?.kind === "official" && (!race || request.auth.meetingId !== race.meetingId)) {
+      sendApiError(reply, 403, "forbidden", "You do not have permission to perform this action");
       return false;
     }
-    if (request.auth?.kind === "official" && request.auth.meetingId !== race.meetingId) {
-      sendApiError(reply, 403, "forbidden", "Race is outside your meeting scope");
+    if (!race) {
+      sendApiError(reply, 404, "not_found", "Race not found");
       return false;
     }
     return true;

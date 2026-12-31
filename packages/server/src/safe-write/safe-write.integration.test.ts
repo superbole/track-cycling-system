@@ -26,6 +26,7 @@ import {
 } from "../auth/index.js";
 import { initDatabase, resolveDataPaths, type SqliteDatabase } from "../db/index.js";
 import { utcNowIso } from "../db/time.js";
+import { meetingDatesFromNow } from "../test/meeting-dates.js";
 import {
   findIdempotencyRecord,
   insertIdempotencyRecord,
@@ -92,8 +93,7 @@ describe("PATCH /api/v1/meetings/:id safe writes", () => {
     try {
       const meeting = createMeeting(db, {
         name: "Version Meeting",
-        startDate: "2026-12-25",
-        endDate: "2026-12-26",
+        ...meetingDatesFromNow(),
         venue: "Synthetic Velodrome",
         trackLengthM: 250,
         level: "national",
@@ -144,8 +144,7 @@ describe("PATCH /api/v1/meetings/:id safe writes", () => {
     try {
       const meeting = createMeeting(db, {
         name: "Retry Meeting",
-        startDate: "2026-12-25",
-        endDate: "2026-12-26",
+        ...meetingDatesFromNow(),
         venue: "Synthetic Velodrome",
         trackLengthM: 250,
         level: "national",
@@ -198,8 +197,7 @@ describe("PATCH /api/v1/meetings/:id safe writes", () => {
     try {
       const meeting = createMeeting(db, {
         name: "Reuse Meeting",
-        startDate: "2026-12-25",
-        endDate: "2026-12-26",
+        ...meetingDatesFromNow(),
         venue: "Synthetic Velodrome",
         trackLengthM: 250,
         level: "national",
@@ -248,8 +246,7 @@ describe("PATCH /api/v1/meetings/:id safe writes", () => {
     try {
       const meeting = createMeeting(db, {
         name: "Method Meeting",
-        startDate: "2026-12-25",
-        endDate: "2026-12-26",
+        ...meetingDatesFromNow(),
         venue: "Synthetic Velodrome",
         trackLengthM: 250,
         level: "national",
@@ -287,8 +284,7 @@ describe("PATCH /api/v1/meetings/:id safe writes", () => {
     try {
       const meeting = createMeeting(db, {
         name: "If-Match Replay Meeting",
-        startDate: "2026-12-25",
-        endDate: "2026-12-26",
+        ...meetingDatesFromNow(),
         venue: "Synthetic Velodrome",
         trackLengthM: 250,
         level: "national",
@@ -336,8 +332,7 @@ describe("PATCH /api/v1/meetings/:id safe writes", () => {
     try {
       const meeting = createMeeting(db, {
         name: "Revoked Session Meeting",
-        startDate: "2026-12-25",
-        endDate: "2026-12-26",
+        ...meetingDatesFromNow(),
         venue: "Synthetic Velodrome",
         trackLengthM: 250,
         level: "national",
@@ -404,8 +399,7 @@ describe("PATCH /api/v1/meetings/:id safe writes", () => {
     try {
       const meeting = createMeeting(db, {
         name: "Rbac Meeting",
-        startDate: "2026-12-25",
-        endDate: "2026-12-26",
+        ...meetingDatesFromNow(),
         venue: "Synthetic Velodrome",
         trackLengthM: 250,
         level: "national",
@@ -474,8 +468,7 @@ describe("PATCH /api/v1/meetings/:id safe writes", () => {
     try {
       const meeting = createMeeting(db, {
         name: "Body Version Meeting",
-        startDate: "2026-12-25",
-        endDate: "2026-12-26",
+        ...meetingDatesFromNow(),
         venue: "Synthetic Velodrome",
         trackLengthM: 250,
         level: "national",
@@ -508,8 +501,7 @@ describe("PATCH /api/v1/meetings/:id safe writes", () => {
     try {
       const meeting = createMeeting(db, {
         name: "Required Headers Meeting",
-        startDate: "2026-12-25",
-        endDate: "2026-12-26",
+        ...meetingDatesFromNow(),
         venue: "Synthetic Velodrome",
         trackLengthM: 250,
         level: "national",
@@ -562,16 +554,14 @@ describe("PATCH /api/v1/meetings/:id safe writes", () => {
     try {
       const meetingA = createMeeting(db, {
         name: "Meeting A",
-        startDate: "2026-12-25",
-        endDate: "2026-12-26",
+        ...meetingDatesFromNow(),
         venue: "Synthetic Velodrome",
         trackLengthM: 250,
         level: "national",
       });
       const meetingB = createMeeting(db, {
         name: "Meeting B",
-        startDate: "2026-12-25",
-        endDate: "2026-12-26",
+        ...meetingDatesFromNow(),
         venue: "Synthetic Velodrome B",
         trackLengthM: 250,
         level: "national",
@@ -632,16 +622,12 @@ describe("PATCH /api/v1/meetings/:id safe writes", () => {
     try {
       const meeting = createMeeting(db, {
         name: "Published Meeting",
-        startDate: "2026-12-25",
-        endDate: "2026-12-26",
+        ...meetingDatesFromNow(),
         venue: "Synthetic Velodrome",
         trackLengthM: 250,
         level: "national",
       });
-      db.prepare(`UPDATE Meeting SET published_at = ? WHERE id = ?`).run(
-        "2026-12-25T10:00:00.000Z",
-        meeting.id,
-      );
+      db.prepare(`UPDATE Meeting SET published_at = ? WHERE id = ?`).run(utcNowIso(), meeting.id);
       const admin = createSystemAdminSession(db);
       const response = await app.inject({
         method: "PATCH",
