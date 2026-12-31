@@ -257,6 +257,21 @@ export {
   type RecordSignOffResponse,
 } from "./contracts/index.js";
 export {
+  LIVE_EVENT_TYPES,
+  LIVE_HEARTBEAT_INTERVAL_MS,
+  LIVE_STALE_AFTER_MS,
+  LiveEventDataSchema,
+  LiveEventTypeSchema,
+  LiveEventsQuerySchema,
+  LiveSnapshotRaceSchema,
+  LiveSnapshotResponseSchema,
+  type LiveEventData,
+  type LiveEventType,
+  type LiveEventsQuery,
+  type LiveSnapshotRace,
+  type LiveSnapshotResponse,
+} from "./contracts/index.js";
+export {
   ENTRIES_CSV_HEADER,
   parseCsvRows,
   parseEntriesCsv,
@@ -333,6 +348,7 @@ export {
   permissionForRiderStatus,
   RIDER_STATUS_PERMISSION_ACTIONS,
 } from "./rider-status-permission.js";
+export { RIDER_STATUS_LEGEND, type RiderStatusLegendItem } from "./rider-status-legend.js";
 export {
   FINAL_SPRINT_POINTS,
   FULL_1500M_TARGET_M,

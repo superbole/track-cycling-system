@@ -14,6 +14,7 @@ import { ProgrammeImportPage } from "./pages/ProgrammeImportPage";
 import { ProgrammePage } from "./pages/ProgrammePage";
 import { RaceResultsReviewPage } from "./pages/RaceResultsReviewPage";
 import { StartListPage } from "./pages/StartListPage";
+import { LiveConnectionProvider } from "./live/LiveConnectionProvider";
 import { tryRecordsRoute } from "./recordsAppRoutes";
 
 type ConnectionState =
@@ -26,21 +27,26 @@ function HomePage() {
 
   useEffect(() => {
     let cancelled = false;
+    // Generation counter: a slow recheck that lands after a newer one started must not overwrite it.
+    let generation = 0;
 
     const check = async () => {
+      generation += 1;
+      const mine = generation;
+      const isCurrent = () => !cancelled && mine === generation;
       try {
         const health = await fetchHealth();
-        if (!cancelled) {
+        if (isCurrent()) {
           setConnection({ kind: "ok", health });
         }
         try {
           const me = await fetchAuthMe();
-          if (!cancelled) {
+          if (isCurrent()) {
             setSession(me);
             setSessionUnconfirmed(false);
           }
         } catch (error) {
-          if (!cancelled) {
+          if (isCurrent()) {
             if (isApiError(error) && error.status === 401) {
               setSession(null);
               setSessionUnconfirmed(false);
@@ -50,7 +56,7 @@ function HomePage() {
           }
         }
       } catch (error) {
-        if (!cancelled) {
+        if (isCurrent()) {
           setSessionUnconfirmed(true);
           setConnection({
             kind: "error",
@@ -208,7 +214,7 @@ function matchResultsRoute(pathname: string): { meetingId: string; raceId: strin
   return { meetingId: match[1], raceId: match[2] };
 }
 
-export function App() {
+function AppRoutes() {
   const pathname = currentPathname();
   const recordsPage = tryRecordsRoute(pathname);
   if (recordsPage) {
@@ -260,4 +266,19 @@ export function App() {
     return <AdminHomePage />;
   }
   return <HomePage />;
+}
+
+function matchMeetingId(pathname: string): string | null {
+  const match = /^\/meetings\/([^/]+)(?:\/|$)/.exec(pathname);
+  return match?.[1] ?? null;
+}
+
+/** Meeting pages share one live connection and the SPEC.md 6.4 indicator. */
+export function App() {
+  const meetingId = matchMeetingId(currentPathname());
+  return (
+    <LiveConnectionProvider key={meetingId} meetingId={meetingId}>
+      <AppRoutes />
+    </LiveConnectionProvider>
+  );
 }
