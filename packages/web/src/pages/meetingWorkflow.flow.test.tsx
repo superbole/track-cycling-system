@@ -310,7 +310,7 @@ describe("Race Secretary guidance: empty programme to populated start list", () 
     renderAt(`/meetings/${meetingId}/races/race-1/start-list`);
     expect(await screen.findByTestId("start-list-page")).toBeInTheDocument();
     await waitFor(() => {
-      expect(screen.getByText(/Rider 12|12/)).toBeInTheDocument();
+      expect(screen.getByText(/^#12\b/)).toBeInTheDocument();
     });
   });
 });
