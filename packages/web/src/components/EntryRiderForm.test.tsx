@@ -211,6 +211,54 @@ describe("EntryRiderForm", () => {
     expect(onSubmit).toHaveBeenCalled();
   });
 
+  it("shows general server errors beside the submit button, not on a field", () => {
+    render(
+      <EntryRiderForm
+        mode="create"
+        categories={[...CANONICAL_CATEGORIES]}
+        races={[]}
+        roles={["race_secretary"]}
+        showCsaIdField={false}
+        pending={false}
+        formError="Save failed"
+        onSubmit={vi.fn()}
+        onCancel={() => undefined}
+      />,
+    );
+    const error = screen.getByTestId("entry-form-error");
+    const submit = screen.getByRole("button", { name: "Add entry" });
+    expect(screen.getByLabelText("Race number")).not.toHaveAttribute("aria-invalid");
+    expect(error.compareDocumentPosition(submit) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("keeps aria-invalid off the Events fieldset but describes and focuses it", () => {
+    const onSubmit = vi.fn();
+    // The UI cannot untick the last event, so an entry with no events is the way to reach the error.
+    const noEvents = { ...lockedEntry, events: [] };
+    render(
+      <EntryRiderForm
+        mode="edit"
+        categories={[...CANONICAL_CATEGORIES]}
+        races={[]}
+        roles={["race_secretary"]}
+        initial={noEvents}
+        showCsaIdField={false}
+        pending={false}
+        formError={null}
+        onSubmit={onSubmit}
+        onCancel={() => undefined}
+      />,
+    );
+    fireEvent.submit(screen.getByTestId("entry-rider-form"));
+
+    const group = screen.getByRole("group", { name: "Events" });
+    const error = screen.getByTestId("entry-form-error");
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(group).not.toHaveAttribute("aria-invalid");
+    expect(group).toHaveAttribute("aria-describedby", error.id);
+    expect(group).toHaveFocus();
+  });
+
   describe("race number check (#289)", () => {
     const other = EntryOfficialResponseSchema.parse({
       ...lockedEntry,

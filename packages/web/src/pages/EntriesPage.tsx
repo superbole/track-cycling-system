@@ -1,3 +1,4 @@
+import { disciplinesLabel } from "../lib/disciplineLabel";
 import {
   type AuthMeResponse,
   type CategoryResponse,
@@ -508,7 +509,7 @@ export function EntriesPage({ meetingId }: EntriesPageProps) {
                         </td>
                         <td>{categoryLabel(page.categories, entry.categoryId)}</td>
                         <td>{entry.provinceOrClub || "—"}</td>
-                        <td>{entry.events.join(", ")}</td>
+                        <td>{disciplinesLabel(entry.events)}</td>
                         <td className="entries-table__actions">
                           {permissions.canWrite ? (
                             <button

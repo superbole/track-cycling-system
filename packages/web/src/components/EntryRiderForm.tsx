@@ -9,8 +9,10 @@ import {
   type RaceResponse,
   type Role,
 } from "@tcs/shared";
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { InlineError } from "./InlineError";
 import { deleteDraft, loadDraft, saveDraft } from "../lib/drafts";
+import { describedBy, focusFirstError } from "../lib/formErrors";
 import {
   canChangeEntryCategory,
   canChangeEntryProgramme,
@@ -18,7 +20,14 @@ import {
   entryProgrammeStructuralLocked,
 } from "../lib/entryPermissions";
 
+import { disciplineLabel } from "../lib/disciplineLabel";
+
 const ENTRY_DISCIPLINES: EntryDiscipline[] = ["points", "scratch", "1500m"];
+
+export type EntryFormField =
+  "raceNumber" | "firstName" | "lastName" | "gender" | "provinceOrClub" | "csaId" | "events";
+
+type FieldError = { field: EntryFormField | null; message: string };
 
 export type EntryFormGender = EntryRiderGender | "";
 
@@ -79,17 +88,17 @@ function valuesFromEntry(entry?: EntryOfficialResponse): EntryFormValues {
   };
 }
 
-function rejectNationalIdFields(values: EntryFormValues): string | null {
-  const textFields: Array<[string, string]> = [
-    ["Race number", values.raceNumber],
-    ["First name", values.firstName],
-    ["Last name", values.lastName],
-    ["Province or club", values.provinceOrClub],
-    ["CSA ID", values.csaId],
+function rejectNationalIdFields(values: EntryFormValues): FieldError | null {
+  const textFields: Array<[string, EntryFormField, string]> = [
+    ["Race number", "raceNumber", values.raceNumber],
+    ["First name", "firstName", values.firstName],
+    ["Last name", "lastName", values.lastName],
+    ["Province or club", "provinceOrClub", values.provinceOrClub],
+    ["CSA ID", "csaId", values.csaId],
   ];
-  for (const [label, value] of textFields) {
+  for (const [label, field, value] of textFields) {
     if (value.trim() && isNationalIdLike(value)) {
-      return `${label} cannot be a 13-digit national ID number`;
+      return { field, message: `${label} cannot be a 13-digit national ID number` };
     }
   }
   return null;
@@ -163,7 +172,9 @@ export function EntryRiderForm({
     setDraftBase(initial?.version ?? 0);
     onUseServerCopy?.();
   };
-  const [localError, setLocalError] = useState<string | null>(null);
+  const [localError, setLocalError] = useState<FieldError | null>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  const [focusTick, setFocusTick] = useState(0);
   const [submittedRaceNumber, setSubmittedRaceNumber] = useState<string | null>(null);
 
   const holder = useMemo(() => {
@@ -185,6 +196,20 @@ export function EntryRiderForm({
     : showServerRaceError
       ? raceNumberServerError
       : null;
+  // A server error the user has not yet edited away from, shown where it belongs.
+  const serverFocusKey = `${formError ?? ""}|${showServerRaceError ? raceNumberServerError : ""}`;
+
+  // Move focus to the first invalid field (or the error text) when a submit fails.
+  useEffect(() => {
+    if (focusTick > 0 || serverFocusKey !== "|") {
+      focusFirstError(formRef.current);
+    }
+  }, [focusTick, serverFocusKey]);
+
+  const fail = (error: FieldError) => {
+    setLocalError(error);
+    setFocusTick((tick) => tick + 1);
+  };
 
   const filteredCategories = useMemo(
     () => categories.filter((category) => category.gender === values.gender),
@@ -228,22 +253,23 @@ export function EntryRiderForm({
     event.preventDefault();
     setLocalError(null);
     if (holder) {
+      setFocusTick((tick) => tick + 1);
       return;
     }
     setSubmittedRaceNumber(normalizeRaceNumber(values.raceNumber));
     const nationalIdError = rejectNationalIdFields(values);
     if (nationalIdError) {
-      setLocalError(nationalIdError);
+      fail(nationalIdError);
       return;
     }
     if (values.events.length === 0) {
-      setLocalError("Select at least one event");
+      fail({ field: "events", message: "Select at least one event" });
       return;
     }
     const selectedGender: EntryRiderGender | null = values.gender === "" ? null : values.gender;
     if (!selectedGender) {
       if (mode === "create" || canEditCategory || initial?.gender === "X") {
-        setLocalError("Choose Men or Women for this rider before saving.");
+        fail({ field: "gender", message: "Choose Men or Women for this rider before saving." });
         return;
       }
     }
@@ -256,7 +282,7 @@ export function EntryRiderForm({
       (initial!.gender === "W" || initial!.gender === "M" ? initial!.gender : "M");
     const body = toCreateBody(values, comparisonGender);
     if (!initial) {
-      setLocalError("Missing entry to edit");
+      fail({ field: null, message: "Missing entry to edit" });
       return;
     }
     onSubmit({
@@ -268,10 +294,25 @@ export function EntryRiderForm({
     });
   };
 
-  const displayError = formError ?? localError;
+  // A local (client-side) error is newer than the last server error once shown.
+  const active: FieldError | null = localError
+    ? localError
+    : formError
+      ? { field: null, message: formError }
+      : null;
+  const errorFor = (field: EntryFormField): string | null =>
+    active?.field === field ? active.message : null;
+  const generalError = active && active.field === null ? active.message : null;
+  const invalid = (field: EntryFormField) => (errorFor(field) ? true : undefined);
+  const describe = (field: EntryFormField) =>
+    describedBy(errorFor(field) && `entry-${field}-error`);
+  const fieldError = (field: EntryFormField) => (
+    <InlineError id={`entry-${field}-error`} message={errorFor(field)} testId="entry-form-error" />
+  );
 
   return (
     <form
+      ref={formRef}
       className="form entry-form"
       data-testid="entry-rider-form"
       onSubmit={(event) => onFormSubmit(event)}
@@ -314,12 +355,6 @@ export function EntryRiderForm({
         </section>
       ) : null}
 
-      {displayError ? (
-        <p className="status__body status__body--error" data-testid="entry-form-error">
-          {displayError}
-        </p>
-      ) : null}
-
       <label className="form__label" htmlFor="entry-race-number">
         Race number
       </label>
@@ -331,20 +366,22 @@ export function EntryRiderForm({
         required
         disabled={pending}
         value={values.raceNumber}
-        aria-invalid={raceNumberMessage ? true : undefined}
-        aria-describedby={raceNumberMessage ? "entry-race-number-error" : undefined}
-        onChange={(event) => setValues({ ...values, raceNumber: event.target.value })}
+        aria-invalid={raceNumberMessage || invalid("raceNumber") ? true : undefined}
+        aria-describedby={describedBy(
+          raceNumberMessage && "entry-race-number-error",
+          errorFor("raceNumber") && "entry-raceNumber-error",
+        )}
+        onChange={(event) => {
+          setLocalError(null);
+          setValues({ ...values, raceNumber: event.target.value });
+        }}
       />
-      {raceNumberMessage ? (
-        <p
-          id="entry-race-number-error"
-          className="form__hint status__body--error"
-          role="alert"
-          data-testid="entry-race-number-error"
-        >
-          {raceNumberMessage}
-        </p>
-      ) : null}
+      <InlineError
+        id="entry-race-number-error"
+        message={raceNumberMessage}
+        testId="entry-race-number-error"
+      />
+      {fieldError("raceNumber")}
       {mode === "create" && values.raceNumber.trim() === "" && suggestion ? (
         <p className="form__hint">
           <button
@@ -371,8 +408,11 @@ export function EntryRiderForm({
             maxLength={100}
             disabled={pending}
             value={values.firstName}
+            aria-invalid={invalid("firstName")}
+            aria-describedby={describe("firstName")}
             onChange={(event) => setValues({ ...values, firstName: event.target.value })}
           />
+          {fieldError("firstName")}
         </div>
         <div>
           <label className="form__label" htmlFor="entry-last-name">
@@ -385,8 +425,11 @@ export function EntryRiderForm({
             maxLength={100}
             disabled={pending}
             value={values.lastName}
+            aria-invalid={invalid("lastName")}
+            aria-describedby={describe("lastName")}
             onChange={(event) => setValues({ ...values, lastName: event.target.value })}
           />
+          {fieldError("lastName")}
         </div>
       </div>
 
@@ -414,12 +457,15 @@ export function EntryRiderForm({
           setValues({ ...values, gender });
         }}
         disabled={pending || !canEditCategory}
+        aria-invalid={invalid("gender")}
+        aria-describedby={describe("gender")}
         className={!canEditCategory ? "form__input form__input--locked" : "form__input"}
       >
         {values.gender === "" ? <option value="">Select gender</option> : null}
         <option value="M">Men</option>
         <option value="W">Women</option>
       </select>
+      {fieldError("gender")}
       {initial?.gender === "X" && values.gender === "" ? (
         <p className="form__hint" data-testid="entry-gender-x-hint">
           Stored gender is legacy Open/mixed (X). Choose Men or Women before saving.
@@ -465,8 +511,11 @@ export function EntryRiderForm({
         maxLength={200}
         disabled={pending}
         value={values.provinceOrClub}
+        aria-invalid={invalid("provinceOrClub")}
+        aria-describedby={describe("provinceOrClub")}
         onChange={(event) => setValues({ ...values, provinceOrClub: event.target.value })}
       />
+      {fieldError("provinceOrClub")}
 
       {showCsaIdField ? (
         <>
@@ -479,15 +528,21 @@ export function EntryRiderForm({
             maxLength={64}
             disabled={pending}
             value={values.csaId}
+            aria-invalid={invalid("csaId")}
+            aria-describedby={describe("csaId")}
             onChange={(event) => setValues({ ...values, csaId: event.target.value })}
             autoComplete="off"
           />
+          {fieldError("csaId")}
         </>
       ) : null}
 
       <fieldset
         className={!canEditProgramme ? "form__fieldset form__fieldset--locked" : "form__fieldset"}
         disabled={pending || !canEditProgramme}
+        data-invalid-group={invalid("events")}
+        aria-describedby={describe("events")}
+        tabIndex={errorFor("events") ? -1 : undefined}
       >
         <legend className="form__label">Events</legend>
         {!canEditProgramme ? (
@@ -504,14 +559,13 @@ export function EntryRiderForm({
               checked={values.events.includes(discipline)}
               onChange={() => toggleEvent(discipline)}
             />
-            {discipline === "1500m"
-              ? "1500 m"
-              : discipline === "points"
-                ? "Points Race"
-                : "Scratch"}
+            {disciplineLabel(discipline)}
           </label>
         ))}
+        {fieldError("events")}
       </fieldset>
+
+      <InlineError id="entry-form-action-error" message={generalError} testId="entry-form-error" />
 
       <div className="form__actions">
         <button className="button" type="submit" disabled={pending || Boolean(holder)}>

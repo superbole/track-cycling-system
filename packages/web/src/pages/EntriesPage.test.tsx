@@ -96,6 +96,18 @@ afterEach(() => {
 });
 
 describe("EntriesPage", () => {
+  it("shows readable discipline names in the Events column", async () => {
+    vi.mocked(api.fetchAuthMe).mockResolvedValue(officialMe);
+    mockEntriesPageLoads();
+    vi.mocked(api.fetchEntries).mockResolvedValue({
+      entries: [{ ...sampleEntry, events: ["points", "1500m"] }],
+    });
+
+    render(<EntriesPage meetingId={meetingId} />);
+
+    expect(await screen.findByText("Points Race, 1500")).toBeInTheDocument();
+  });
+
   it("shows Judge Referee in the page eyebrow for a judge_referee session", async () => {
     vi.mocked(api.fetchAuthMe).mockResolvedValue({
       ...officialMe,

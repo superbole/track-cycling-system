@@ -5,6 +5,8 @@ import {
   CategoriesListResponseSchema,
   CreateEntryInputSchema,
   CreateRaceInputSchema,
+  CreateRacesBatchInputSchema,
+  CreateRacesBatchResponseSchema,
   EntriesImportDryRunResponseSchema,
   ProgrammeImportDryRunResponseSchema,
   ProgrammeImportResponseSchema,
@@ -39,6 +41,8 @@ import {
   type CategoriesListResponse,
   type CreateEntryInput,
   type CreateRaceInput,
+  type CreateRacesBatchInput,
+  type CreateRacesBatchResponse,
   type CreateMeetingInput,
   type CreateMeetingOfficialBody,
   type EntriesImportDryRunResponse,
@@ -692,6 +696,24 @@ export async function createRace(
       headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey },
     },
     (data) => RaceResponseSchema.parse(data),
+  );
+}
+
+/** Create several races in one atomic, idempotent request (issue #295). */
+export async function createRacesBatch(
+  meetingId: string,
+  input: CreateRacesBatchInput,
+  idempotencyKey: string,
+): Promise<CreateRacesBatchResponse> {
+  const body = CreateRacesBatchInputSchema.parse(input);
+  return writeRaceJson(
+    `/api/v1/meetings/${meetingId}/races/batch`,
+    {
+      method: "POST",
+      body: JSON.stringify(body),
+      headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey },
+    },
+    (data) => CreateRacesBatchResponseSchema.parse(data),
   );
 }
 
