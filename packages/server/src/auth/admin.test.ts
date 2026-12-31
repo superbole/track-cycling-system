@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { IDEMPOTENCY_KEY_HEADER } from "@tcs/shared";
+import { BackupStatusResponseSchema, IDEMPOTENCY_KEY_HEADER } from "@tcs/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as qrSvg from "./qr-svg.js";
 import { listAuditEntries } from "../audit/index.js";
@@ -553,6 +553,51 @@ describe("demo mode switch-role", () => {
 });
 
 describe("first-run bootstrap", () => {
+  it("serves backup warnings to System Admin only", async () => {
+    const { db, sessionSecret, paths } = await openTestDb();
+    const keys = loadQrSigningKey(paths);
+    const resolveAuth = createResolveAuth({ getDb: () => db, sessionSecret });
+    const app = await buildApp({
+      db,
+      resolveAuth,
+      sessionSecret,
+      qrPublicKey: keys.publicKey,
+      qrPrivateKey: keys.privateKey,
+      cookieSecure: false,
+      adminPassword: ADMIN_PASSWORD,
+      publicUrl: PUBLIC_URL,
+      demoMode: false,
+      getBackupStatus: () => ({
+        warnings: [{ code: "secondary_unset", message: "TCS_BACKUP_DIR is unset" }],
+        lastBackupAt: null,
+        lastSecondaryCopyAt: null,
+      }),
+    });
+    try {
+      const anonymous = await app.inject({ method: "GET", url: "/api/v1/admin/backup/status" });
+      expect(anonymous.statusCode).toBe(401);
+
+      const login = await app.inject({
+        method: "POST",
+        url: "/api/v1/admin/login",
+        payload: { password: ADMIN_PASSWORD },
+      });
+      const sessionId = readSetCookieSessionId(login.headers["set-cookie"], sessionSecret);
+      const res = await app.inject({
+        method: "GET",
+        url: "/api/v1/admin/backup/status",
+        headers: { cookie: cookieHeader(sessionId, sessionSecret) },
+      });
+      expect(res.statusCode).toBe(200);
+      expect(BackupStatusResponseSchema.parse(res.json()).warnings[0]?.code).toBe(
+        "secondary_unset",
+      );
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
   it("lets System Admin create a meeting, official, and printable QR", async () => {
     const { db, paths, sessionSecret } = await openTestDb();
     const keys = loadQrSigningKey(paths);

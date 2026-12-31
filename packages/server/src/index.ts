@@ -14,6 +14,7 @@ import {
   type ActiveMeetingBackupScheduler,
   type HeldServerLock,
   type SqliteDatabase,
+  createBackupStatusTracker,
 } from "./db/index.js";
 import {
   startIdempotencyPurgeScheduler,
@@ -100,7 +101,10 @@ const resolveAuth = createResolveAuth({
   sessionSecret,
 });
 
+const backupStatus = createBackupStatusTracker(paths);
+
 const app = await buildApp({
+  getBackupStatus: () => backupStatus.get(),
   ...(config.webDistPath === undefined ? {} : { webDistPath: config.webDistPath }),
   db,
   resolveAuth,
@@ -124,12 +128,14 @@ function startBackupScheduler(): void {
       return database;
     },
     onBackup: (result) => {
+      backupStatus.recordBackup(result);
       console.log(`Automatic backup written to ${result.bundlePath}`);
       if (result.secondaryWarning) {
         console.warn(result.secondaryWarning);
       }
     },
     onError: (error) => {
+      backupStatus.recordFailure(error);
       console.error("Automatic backup failed", error);
     },
   });

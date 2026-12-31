@@ -62,6 +62,15 @@ export {
 } from "./admin.js";
 
 export {
+  BackupStatusResponseSchema,
+  BackupWarningCodeSchema,
+  BackupWarningSchema,
+  type BackupStatusResponse,
+  type BackupWarning,
+  type BackupWarningCode,
+} from "./backup.js";
+
+export {
   CANONICAL_CATEGORIES,
   CategoriesListResponseSchema,
   CategoryGenderSchema,
