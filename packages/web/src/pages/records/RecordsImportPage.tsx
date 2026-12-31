@@ -8,6 +8,7 @@ import {
   isRecordsApiError,
 } from "../../api/recordsApi";
 import { effectiveOfficialRoles } from "../../lib/entryPermissions";
+import { scopeLabel } from "../../lib/disciplineLabel";
 import { officialEyebrowFromAuth } from "../../lib/officialRoleLabels.js";
 import { newIdempotencyKey } from "../../lib/idempotency";
 import { canImportRecords } from "../../lib/recordsPermissions";
@@ -137,8 +138,8 @@ export function RecordsImportPage({ meetingId }: RecordsImportPageProps) {
         <p className="shell__eyebrow">{phase.kind === "ready" ? phase.eyebrow : "Official"}</p>
         <h1 className="shell__title">Import records</h1>
         <p className="shell__lede">
-          Upload the Cycling SA workbook (.xlsx) or a CSV export. V1 reads the 1500 m (rolling
-          start) blocks only.
+          Upload the Cycling SA workbook (.xlsx) or a CSV export. V1 reads the 1500 (rolling start)
+          blocks only.
         </p>
         <p className="shell__nav">
           <a href={`/meetings/${meetingId}/records`}>Back to records</a>
@@ -158,7 +159,7 @@ export function RecordsImportPage({ meetingId }: RecordsImportPageProps) {
       {phase.kind === "ready" ? (
         <section className="status">
           <p className="status__body">
-            Meeting: <strong>{phase.meetingName}</strong> ({phase.level}
+            Meeting: <strong>{phase.meetingName}</strong> ({scopeLabel(phase.level)}
             {phase.province ? `, ${phase.province}` : ""})
           </p>
           <label className="form-field">

@@ -42,7 +42,7 @@ Not allowed:
 - [ ] Open the meeting the System Admin created and complete its details (name, dates, venue, track length, level).
 - Track length must be 250 m, 333.33 m or 457 m. Level is `national` or `provincial`. Provincial meetings need a province.
 - Meeting edits use `PATCH /api/v1/meetings/{id}` with `If-Match` / `version` and an `Idempotency-Key`. After publication, meeting details cannot be edited.
-- [ ] Open **Programme** (`/meetings/{meetingId}/programme`) and add races (Points, Scratch, 1500m straight finals).
+- [ ] Open **Programme** (`/meetings/{meetingId}/programme`) and add races (Points Race, Scratch Race, 1500 straight finals).
 - [ ] Set event number, group name, categories, distance (value + unit `m`, `km`, or `laps`). Laps and ridden distance are computed from the meeting track length.
 - [ ] For Points Race, sprint interval defaults from track length (10 laps on 250 m, 8 on 333.33 m, 5 on 457 m) and can be overridden per race until publication; after publication it is locked like distance fields.
 - [ ] For combined categories, use **Use shortest** when single-category races already exist in the programme (shortest ridden distance among those categories).
@@ -66,7 +66,7 @@ API: `GET/POST /api/v1/meetings/{id}/races`, `GET/PATCH /api/v1/races/{id}`, `PA
 
 1. Open **Entries** from the home screen after QR login, or go to `/meetings/{meetingId}/entries`.
 2. Tap **Add rider** or **Edit** on an existing row.
-3. Fill in race number, names, gender (Men or Women), category, province/club, optional CSA ID, and events (Points, Scratch, 1500 m). There is no national ID field; a 13-digit lookalike in any text box is rejected.
+3. Fill in race number, names, gender (Men or Women), category, province/club, optional CSA ID, and events (Points Race, Scratch Race, 1500). There is no national ID field; a 13-digit lookalike in any text box is rejected.
 4. **Category, gender, and events:** The app loads programme races and locks category, gender, and events when a relevant start list is closed or racing has started (same category and discipline eligibility as the start list). Race Secretary may still fix names, club, race number, and CSA ID after close. Only the PC may add or remove riders, change events, or change category or gender once locked.
 5. Tap **Save**. The app sends an `Idempotency-Key` and the entry `version` (and `If-Match`). The PATCH includes only fields you changed. When a rider field (name, gender, or CSA ID) changes, the request also sends `riderVersion` from the version you last loaded or reloaded from the server.
 
@@ -86,10 +86,10 @@ API: `GET/POST /api/v1/meetings/{id}/races`, `GET/PATCH /api/v1/races/{id}`, `PA
 - Choose the file, run **Dry run**, fix every listed row/column error, then **Import entries** to commit (writes are idempotent and audited). Dry run also flags, per row: a **duplicate CSA ID** in the file, a **rider already entered** in this meeting (same stored CSA ID), or a **CSA ID tied to a different name or gender** than the row.
 - API: `POST /api/v1/meetings/{id}/entries/import?dry_run=true` then `POST .../import` with `Idempotency-Key` and `{ "csv": "..." }` body. Race Secretary, Race Director and PC override may import.
 
-#### National records (1500 m)
+#### National records (1500)
 
 1. Open **Records** from the home screen or **Entries** nav (`/meetings/{meetingId}/records`).
-2. **Import file:** upload the Cycling SA workbook (`.xlsx`) or a CSV export. V1 reads the men's and women's **1500 m (Rolling Start)** blocks only. Use dry run, fix errors, then commit (audited, idempotent).
+2. **Import file:** upload the Cycling SA workbook (`.xlsx`) or a CSV export. V1 reads the men's and women's **1500 (Rolling Start)** blocks only. Use dry run, fix errors, then commit (audited, idempotent).
 3. **Category mapping:** match each event category to a workbook category (for example Masters Women Open → Open Masters). Leave **Excluded** for bands you do not use (for example 30–34). Finish mapping before the PC locks records.
    - `GET .../records/mapping` returns a meeting-level **`version`**. Every `PUT` must send that `version`; if another official saved first, the server responds with **409 Conflict** and the current mapping so you can reload and retry (same pattern as meeting entry versions).
    - Only men's and women's event categories can be mapped to a workbook band; unknown category ids or record bands are rejected before save.
@@ -135,3 +135,7 @@ QR login (API): scan opens `https://<host>/login#t=<token>` (fragment only). Wri
 ## Screenshots
 
 _TODO_
+
+#### Display names
+
+The app shows disciplines as **Points Race**, **Scratch Race** and **1500**, record scope and meeting level as **National** / **Provincial**, record gender as **Men** / **Women**, and race statuses in plain words (for example **Start list**). Import files and stored values are unchanged.

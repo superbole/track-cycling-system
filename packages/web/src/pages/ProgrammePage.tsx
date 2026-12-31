@@ -1,3 +1,4 @@
+import { disciplineLabel, raceStatusLabel } from "../lib/disciplineLabel";
 import {
   RACE_STATUSES,
   RACE_STATUS_API_SETTABLE,
@@ -605,7 +606,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                         {race.categories.map((id) => categoryLabel(page.categories, id)).join(", ")}
                       </small>
                     </td>
-                    <td data-label="Discipline">{race.discipline}</td>
+                    <td data-label="Discipline">{disciplineLabel(race.discipline)}</td>
                     <td data-label="Distance">{formatDistance(race)}</td>
                     <td data-label="Status">
                       <select
@@ -635,7 +636,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                               status === race.status
                             }
                           >
-                            {status}
+                            {raceStatusLabel(status)}
                           </option>
                         ))}
                       </select>
@@ -696,9 +697,9 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                 })
               }
             >
-              <option value="points">Points Race</option>
-              <option value="scratch">Scratch Race</option>
-              <option value="1500m">1500m</option>
+              <option value="points">{disciplineLabel("points")}</option>
+              <option value="scratch">{disciplineLabel("scratch")}</option>
+              <option value="1500m">{disciplineLabel("1500m")}</option>
             </select>
           </label>
           <label className="field">
