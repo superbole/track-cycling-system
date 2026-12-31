@@ -1,3 +1,4 @@
+import { FormError } from "../components/FormError";
 import {
   OFFICIAL_ROLES,
   canPerform,
@@ -299,10 +300,8 @@ export function OfficialsPage({ meetingId }: OfficialsPageProps) {
         </p>
       </header>
 
-      {formError ? (
-        <p className="status__body status__body--error" role="alert">
-          {formError}
-        </p>
+      {formError && editor.kind === "closed" && confirm.kind === "closed" ? (
+        <FormError message={formError} testId="officials-action-error" />
       ) : null}
 
       <section className="status">
@@ -453,6 +452,7 @@ export function OfficialsPage({ meetingId }: OfficialsPageProps) {
               Cancel
             </button>
           </div>
+          <FormError message={formError} testId="officials-confirm-error" />
         </section>
       ) : null}
 
@@ -499,6 +499,7 @@ export function OfficialsPage({ meetingId }: OfficialsPageProps) {
                 Cancel
               </button>
             </div>
+            <FormError message={formError} testId="officials-form-error" />
           </form>
         </section>
       ) : null}

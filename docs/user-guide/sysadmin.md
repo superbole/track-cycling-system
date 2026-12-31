@@ -316,3 +316,5 @@ TCS_DATA_DIR=./data npm start -w @tcs/server
 ## Screenshots
 
 _TODO: admin login, demo role switch, backup/restore confirmation, wipe confirmation._
+
+- [ ] Errors on forms (admin sign-in, officials editor and QR actions, entries and records import, record lock and mapping, audit log) appear **inline next to the button or form that caused them**, not at the top of the page.

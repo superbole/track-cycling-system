@@ -1,3 +1,4 @@
+import { FormError } from "../../components/FormError";
 import type { AuthMeResponse, RecordsListOfficialResponse } from "@tcs/shared";
 import { useCallback, useEffect, useState } from "react";
 import { fetchAuthMe, fetchMeeting, isApiError } from "../../api";
@@ -33,6 +34,7 @@ export function RecordsPage({ meetingId }: RecordsPageProps) {
   const [canLock, setCanLock] = useState(false);
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     await Promise.resolve();
@@ -87,12 +89,13 @@ export function RecordsPage({ meetingId }: RecordsPageProps) {
     }
     setPending(true);
     setMessage(null);
+    setErrorMessage(null);
     try {
       const result = await lockMeetingRecords(meetingId, newIdempotencyKey());
       setMessage(`Locked ${result.lockedCount} record(s).`);
       await load();
     } catch (error) {
-      setMessage(isRecordsApiError(error) ? error.message : "Lock failed");
+      setErrorMessage(isRecordsApiError(error) ? error.message : "Lock failed");
     } finally {
       setPending(false);
     }
@@ -157,7 +160,12 @@ export function RecordsPage({ meetingId }: RecordsPageProps) {
               </button>
             </p>
           ) : null}
-          {message ? <p className="status__body">{message}</p> : null}
+          {message ? (
+            <p className="status__body" role="status">
+              {message}
+            </p>
+          ) : null}
+          <FormError message={errorMessage} testId="records-lock-error" />
           {records.records.length === 0 ? (
             <p className="status__body">
               No records imported yet.{canImport ? " Use Import file." : ""}

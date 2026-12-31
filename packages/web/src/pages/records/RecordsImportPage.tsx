@@ -1,3 +1,4 @@
+import { FormError } from "../../components/FormError";
 import type { AuthMeResponse, RecordsImportDryRunResponse } from "@tcs/shared";
 import { useEffect, useState, type ChangeEvent } from "react";
 import { fetchAuthMe, fetchMeeting, isApiError } from "../../api";
@@ -38,6 +39,7 @@ export function RecordsImportPage({ meetingId }: RecordsImportPageProps) {
   const [preview, setPreview] = useState<RecordsImportDryRunResponse | null>(null);
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [fileInputKey, setFileInputKey] = useState(0);
   const [scope, setScope] = useState<"national" | "provincial">("national");
   const [lastBody, setLastBody] = useState<Awaited<
@@ -95,6 +97,7 @@ export function RecordsImportPage({ meetingId }: RecordsImportPageProps) {
     }
     setPreview(null);
     setMessage(null);
+    setErrorMessage(null);
     setPending(true);
     try {
       const body = await fileToRecordsImportBody(file, scope, {
@@ -104,7 +107,7 @@ export function RecordsImportPage({ meetingId }: RecordsImportPageProps) {
       const result = await dryRunRecordsImport(meetingId, body);
       setPreview(result);
     } catch (error) {
-      setMessage(isRecordsApiError(error) ? error.message : "Dry run failed");
+      setErrorMessage(isRecordsApiError(error) ? error.message : "Dry run failed");
     } finally {
       setPending(false);
     }
@@ -116,6 +119,7 @@ export function RecordsImportPage({ meetingId }: RecordsImportPageProps) {
     }
     setPending(true);
     setMessage(null);
+    setErrorMessage(null);
     try {
       const result = await commitRecordsImport(meetingId, lastBody, newIdempotencyKey());
       if (!result.dryRun) {
@@ -125,7 +129,7 @@ export function RecordsImportPage({ meetingId }: RecordsImportPageProps) {
         setFileInputKey((k) => k + 1);
       }
     } catch (error) {
-      setMessage(isRecordsApiError(error) ? error.message : "Import failed");
+      setErrorMessage(isRecordsApiError(error) ? error.message : "Import failed");
     } finally {
       setPending(false);
     }
@@ -183,7 +187,12 @@ export function RecordsImportPage({ meetingId }: RecordsImportPageProps) {
             />
           </label>
           {pending ? <p className="status__body">Working…</p> : null}
-          {message ? <p className="status__body status__body--error">{message}</p> : null}
+          {message ? (
+            <p className="status__body" role="status">
+              {message}
+            </p>
+          ) : null}
+          <FormError message={errorMessage} testId="records-import-error" />
           {preview ? (
             <>
               <p className="status__body">
