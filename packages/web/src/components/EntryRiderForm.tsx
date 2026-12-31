@@ -19,6 +19,8 @@ import {
   entryProgrammeStructuralLocked,
 } from "../lib/entryPermissions";
 
+import { disciplineLabel } from "../lib/disciplineLabel";
+
 const ENTRY_DISCIPLINES: EntryDiscipline[] = ["points", "scratch", "1500m"];
 
 export type EntryFormField =
@@ -487,11 +489,7 @@ export function EntryRiderForm({
               checked={values.events.includes(discipline)}
               onChange={() => toggleEvent(discipline)}
             />
-            {discipline === "1500m"
-              ? "1500 m"
-              : discipline === "points"
-                ? "Points Race"
-                : "Scratch"}
+            {disciplineLabel(discipline)}
           </label>
         ))}
         {fieldError("events")}
