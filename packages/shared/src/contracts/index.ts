@@ -375,6 +375,29 @@ export {
 } from "./results.js";
 
 export {
+  SETUP_BUNDLE_FORMAT_VERSION,
+  SETUP_BUNDLE_IMPORTABLE_RACE_STATUSES,
+  SETUP_BUNDLE_SECTIONS,
+  SetupBundleMeetingSchema,
+  SetupBundleCategorySchema,
+  SetupBundleOfficialSchema,
+  SetupBundleRiderSchema,
+  SetupBundleEntrySchema,
+  SetupBundleRaceSchema,
+  SetupBundleStartListEntrySchema,
+  SetupBundleRecordSchema,
+  SetupBundleRecordMappingSchema,
+  SetupBundleImportQuerySchema,
+  SetupBundleImportResponseSchema,
+  SetupBundleSchema,
+  SetupBundleSectionChangesSchema,
+  type SetupBundle,
+  type SetupBundleImportResponse,
+  type SetupBundleSection,
+  type SetupBundleSectionChanges,
+} from "./setup-bundle.js";
+
+export {
   CreateLapEventInputSchema,
   FinalLapOrderSchema,
   FinalLapOrderWriteResponseSchema,
