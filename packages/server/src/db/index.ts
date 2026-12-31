@@ -62,3 +62,4 @@ export {
   type RevokedTokenRow,
 } from "./restore.js";
 export { ensureSessionSecret, readOptionalSecretFile, writeSecretFile } from "./secrets.js";
+export { createBackupStatusTracker, type BackupStatusTracker } from "./backup-status.js";

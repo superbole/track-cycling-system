@@ -2,6 +2,7 @@ import {
   AdminSetupStatusSchema,
   ApiErrorResponseSchema,
   AuthMeResponseSchema,
+  BackupStatusResponseSchema,
   CategoriesListResponseSchema,
   CreateEntryInputSchema,
   CreateRaceInputSchema,
@@ -40,6 +41,7 @@ import {
   type ApiError as SharedApiError,
   type AuthMeResponse,
   type DevicePublicKey,
+  type BackupStatusResponse,
   type CategoriesListResponse,
   type CreateEntryInput,
   type CreateRaceInput,
@@ -75,6 +77,7 @@ import {
   type UpdateStartListRiderStatusInput,
   SYSTEM_ADMIN_ROLE,
 } from "@tcs/shared";
+import { clearAllDrafts } from "./lib/drafts";
 
 /** Client-facing API failure: HTTP status plus the shared error envelope fields. */
 export type ApiError = SharedApiError & {
@@ -427,6 +430,8 @@ export async function adminLogin(password: string): Promise<AuthMeResponse> {
 }
 
 export async function logout(): Promise<void> {
+  // Drafts are deleted on logout (SPEC.md 6.4), even if the request fails.
+  clearAllDrafts();
   await requestJson("/api/v1/auth/logout", { method: "POST" }, () => undefined);
 }
 
@@ -829,5 +834,11 @@ export async function publishMeeting(
       },
     },
     (data) => MeetingResponseSchema.parse(data),
+  );
+}
+
+export async function fetchBackupStatus(): Promise<BackupStatusResponse> {
+  return requestJson("/api/v1/admin/backup/status", { method: "GET" }, (data) =>
+    BackupStatusResponseSchema.parse(data),
   );
 }
