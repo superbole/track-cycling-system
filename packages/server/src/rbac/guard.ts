@@ -6,7 +6,6 @@ import {
 } from "@tcs/shared";
 import type { FastifyReply, FastifyRequest, preHandlerHookHandler } from "fastify";
 import type { SqliteDatabase } from "../db/open.js";
-import { sendApiError } from "../http/errors.js";
 import { getRaceById } from "../races/store.js";
 import { resolveRolesForAuth } from "./load-roles.js";
 import type { RequestAuth, ResolvedRoles } from "./types.js";
@@ -138,10 +137,9 @@ export function createRbacGuards(
       return sendForbidden(reply);
     }
     const race = getRaceById(getDb(), raceId);
-    if (!race) {
-      return sendApiError(reply, 404, "not_found", "Race not found");
-    }
-    if (auth.meetingId !== race.meetingId) {
+    // Same response for a missing race and a race in another meeting, so an
+    // official cannot probe which race ids exist elsewhere.
+    if (!race || auth.meetingId !== race.meetingId) {
       return sendForbidden(reply);
     }
   };

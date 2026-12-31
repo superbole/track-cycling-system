@@ -53,4 +53,26 @@ describe("parseRecordsFile xlsx sheet errors", () => {
     expect(sheetError?.message).toContain(`Could not read sheet ${RECORDS_SHEET_WOMEN}`);
     expect(sheetError?.message).not.toContain("not found");
   });
+
+  it("reports a genuinely corrupt .xlsx as unreadable, not as not found", async () => {
+    const full = await buildSyntheticRecordsXlsxBuffer();
+    // Keep the zip central directory (end of file) intact so the upload budget
+    // guard accepts the archive, but overwrite entry data so the sheet XML
+    // cannot be inflated or parsed.
+    const corrupt = Buffer.from(full);
+    corrupt.fill(0xff, 40, Math.floor(corrupt.length * 0.6));
+    const parsed = await parseRecordsFile({
+      fileName: "corrupt.xlsx",
+      buffer: corrupt,
+    });
+    expect(parsed.valid).toBe(false);
+    const sheetErrors = parsed.errors.filter((e) => e.column === "sheet");
+    expect(sheetErrors.length).toBeGreaterThan(0);
+    for (const sheetError of sheetErrors) {
+      expect(sheetError.message).toMatch(/^Could not read sheet /);
+      // The library's own reason may mention a missing zip part ("File not
+      // found: ..."), which is not the sheet-missing report.
+      expect(sheetError.message).not.toContain("Sheet not found");
+    }
+  });
 });

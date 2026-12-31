@@ -28,12 +28,20 @@ export function isNonFinishingStatus(status: ScoringStartListEntry["status"]): b
 }
 
 /**
- * Apply REL to the final result only (V1 default #18): move the rider to
- * `relToPlace`, shifting riders between the old and new place.
+ * Apply REL to the final result only (V1 default #18): each relegated rider
+ * ends at `relToPlace` in the final order.
  *
  * - Missing `relToPlace` ⇒ warning, rider stays put.
  * - `relToPlace` past the last place ⇒ clamp to field size and warn.
- * - Multiple RELs are applied in ascending current-place order (deterministic).
+ * - All relegated riders are lifted out first, then re-inserted from the best
+ *   target place to the worst, so one relegation never undoes another.
+ * - Two riders relegated to the same place: the one who was higher before
+ *   relegation (then lower entry id) keeps it; the other takes the next place
+ *   down, with a `rel_place_conflict` warning.
+ * - When any REL is applied, a draw (shared place) is flattened to a strict
+ *   order, ties broken by entry id, so the result never has two riders on one
+ *   place. Draws are only possible in Scratch / 1500m, not Points.
+ *   Open rules question for the TD: #18.
  */
 export function applyRelegations(
   placed: PlacedRider[],
@@ -43,76 +51,80 @@ export function applyRelegations(
   const relEntries = startList.filter((e) => e.status === "REL");
   if (relEntries.length === 0) return { placed, warnings };
 
-  let current = [...placed].sort((a, b) => a.place - b.place);
+  const byOrder = (a: PlacedRider, b: PlacedRider): number =>
+    a.place - b.place || a.entryId.localeCompare(b.entryId);
+  const ordered = [...placed].sort(byOrder);
+  const placeOf = new Map(ordered.map((r) => [r.entryId, r.place]));
 
+  const moving: { entryId: string; target: number }[] = [];
+  const seenRel = new Set<string>();
   for (const entry of relEntries) {
+    // A duplicate REL row for the same entry is ignored: first row wins.
+    if (seenRel.has(entry.entryId)) continue;
+    seenRel.add(entry.entryId);
     if (entry.relToPlace === null) {
       warnings.push({
         code: "rel_missing_place",
         message: `REL rider ${entry.entryId} has no rel_to_place; left in current place.`,
         entryIds: [entry.entryId],
       });
+      continue;
     }
+    if (!placeOf.has(entry.entryId)) continue;
+    moving.push({ entryId: entry.entryId, target: entry.relToPlace });
   }
+  if (moving.length === 0) return { placed, warnings };
 
-  const withTarget = relEntries
-    .filter((e) => e.relToPlace !== null)
-    .map((e) => ({
-      entryId: e.entryId,
-      requested: e.relToPlace as number,
-    }));
+  const movingIds = new Set(moving.map((m) => m.entryId));
+  const sequence = ordered.filter((r) => !movingIds.has(r.entryId)).map((r) => r.entryId);
+  const fieldSize = ordered.length;
 
-  // Apply in place order so several RELs are deterministic.
-  withTarget.sort((a, b) => {
-    const pa = current.find((r) => r.entryId === a.entryId)?.place ?? Number.MAX_SAFE_INTEGER;
-    const pb = current.find((r) => r.entryId === b.entryId)?.place ?? Number.MAX_SAFE_INTEGER;
-    if (pa !== pb) return pa - pb;
-    return a.entryId.localeCompare(b.entryId);
-  });
-
-  for (const { entryId, requested } of withTarget) {
-    const fromIndex = current.findIndex((r) => r.entryId === entryId);
-    if (fromIndex < 0) continue;
-    const fromRow = current[fromIndex];
-    if (fromRow === undefined) continue;
-    const fromPlace = fromRow.place;
-    const fieldSize = current.length;
-    let relToPlace = requested;
-    if (relToPlace < 1) relToPlace = 1;
-    if (relToPlace > fieldSize) {
+  for (const m of moving) {
+    let target = Math.max(1, m.target);
+    if (target > fieldSize) {
       warnings.push({
         code: "rel_place_clamped",
-        message: `REL rider ${entryId}: rel_to_place ${requested} is past the field (${fieldSize}); clamped to ${fieldSize}.`,
-        entryIds: [entryId],
+        message: `REL rider ${m.entryId}: rel_to_place ${m.target} is past the field (${fieldSize}); clamped to ${fieldSize}.`,
+        entryIds: [m.entryId],
       });
-      relToPlace = fieldSize;
+      target = fieldSize;
     }
-    if (relToPlace === fromPlace) continue;
-
-    const without = current.filter((r) => r.entryId !== entryId);
-    if (relToPlace > fromPlace) {
-      // Move down: places from+1..to shift up by one.
-      const shifted = without.map((r) => {
-        if (r.place > fromPlace && r.place <= relToPlace) {
-          return { entryId: r.entryId, place: r.place - 1 };
-        }
-        return r;
-      });
-      shifted.push({ entryId, place: relToPlace });
-      current = shifted.sort((a, b) => a.place - b.place);
-    } else {
-      // Move up (unusual): places to..from-1 shift down by one.
-      const shifted = without.map((r) => {
-        if (r.place >= relToPlace && r.place < fromPlace) {
-          return { entryId: r.entryId, place: r.place + 1 };
-        }
-        return r;
-      });
-      shifted.push({ entryId, place: relToPlace });
-      current = shifted.sort((a, b) => a.place - b.place);
-    }
+    m.target = target;
   }
-  return { placed: current, warnings };
+
+  moving.sort(
+    (a, b) =>
+      a.target - b.target ||
+      (placeOf.get(a.entryId) ?? 0) - (placeOf.get(b.entryId) ?? 0) ||
+      a.entryId.localeCompare(b.entryId),
+  );
+
+  const taken = new Set<number>();
+  const conflicts: { entryId: string; target: number }[] = [];
+  for (const m of moving) {
+    let slot = m.target;
+    while (taken.has(slot)) slot += 1;
+    if (slot !== m.target) {
+      conflicts.push({ entryId: m.entryId, target: m.target });
+    }
+    taken.add(slot);
+    sequence.splice(Math.min(slot - 1, sequence.length), 0, m.entryId);
+  }
+
+  // Report the place the rider actually got (never past the field size).
+  for (const c of conflicts) {
+    const finalPlace = sequence.indexOf(c.entryId) + 1;
+    warnings.push({
+      code: "rel_place_conflict",
+      message: `REL rider ${c.entryId}: place ${c.target} is already taken by another relegated rider; placed ${finalPlace} instead.`,
+      entryIds: [c.entryId],
+    });
+  }
+
+  return {
+    placed: sequence.map((entryId, index) => ({ entryId, place: index + 1 })),
+    warnings,
+  };
 }
 
 /**

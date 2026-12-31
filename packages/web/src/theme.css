@@ -1,0 +1,88 @@
+/*
+ * Theme layer (#271): the only place colours, fonts and spacing are defined.
+ * Officials' screens use this plain high-contrast default theme.
+ * Per-meeting branding may override the --live-* tokens only (see lib/liveTheme.ts).
+ * Text/background pairs are checked against WCAG AA in theme.test.ts.
+ */
+:root {
+  color-scheme: light;
+
+  /* Colour: surfaces */
+  --bg: #f2f7f4;
+  --bg-accent: #d7ebe1;
+  --bg-gradient-start: #e8f3ec;
+  --bg-gradient-end: #dcefe5;
+  --surface: #ffffffcc;
+  --surface-solid: #ffffff;
+  --surface-sunken: #f4f7f5;
+  --surface-muted: #eef2f0;
+  --surface-soft: #f7faf8;
+  --surface-hover: #eef5f1;
+  --surface-ok: #e8f5ee;
+  --surface-glass: rgb(255 255 255 / 72%);
+  --surface-glass-strong: rgb(255 255 255 / 92%);
+  --surface-glass-clear: rgb(255 255 255 / 0%);
+  --surface-brand-soft: linear-gradient(120deg, #e4f3ea, #f7fbf8);
+  --surface-warn: #fff8f0;
+  --surface-danger: #fff5f5;
+  --surface-danger-soft: #fde8e8;
+  --surface-info: #e8f0fd;
+
+  /* Colour: text */
+  --ink: #12241c;
+  --muted: #3f5a4c;
+  --text-subtle: #566860;
+  --text-subtle-strong: #3d4f47;
+  --text-on-brand: #f4fbf7;
+  --text-on-danger: #ffffff;
+  --text-ok: #1e4a34;
+  --text-danger: #8b1c1c;
+  --text-danger-strong: #6d1717;
+  --text-info: #1c3d8b;
+
+  /* Colour: brand and status */
+  --brand: #0b3d2e;
+  --ok: #1f7a4d;
+  --ok-line: #2f6f4f;
+  --ok-ring: rgb(47 111 79 / 25%);
+  --error: #8a1f1f;
+  --danger: #8b1e1e;
+  --danger-strong: #6d1717;
+  --warn-line: #c45a11;
+
+  /* Colour: lines and shadows */
+  --line-soft: #d6e3dc;
+  --line-dashed: #c5d5cc;
+  --line-row: #ecf2ee;
+  --line-faint: rgb(11 61 46 / 10%);
+  --line: rgb(11 61 46 / 12%);
+  --line-strong: rgb(11 61 46 / 18%);
+  --line-stronger: rgb(11 61 46 / 25%);
+  --line-dashed-strong: rgb(11 61 46 / 35%);
+  --tint: rgb(11 61 46 / 6%);
+  --tint-faint: rgb(11 61 46 / 4%);
+  --shadow: 0 12px 40px rgb(11 61 46 / 12%);
+  --shadow-edge-left: -2px 0 4px rgb(11 61 46 / 8%);
+  --shadow-edge-right: 2px 0 4px rgb(11 61 46 / 8%);
+  --shadow-pop: 0 8px 20px rgb(11 61 46 / 22%);
+
+  /* Typography */
+  --font-family: "Segoe UI", "Helvetica Neue", sans-serif;
+  --line-height: 1.45;
+
+  /* Shape and spacing */
+  --radius: 1rem;
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2.5rem;
+  --tap-target: 48px;
+
+  /* Live screen tokens: the only ones per-meeting branding may override */
+  --live-bg: var(--brand);
+  --live-ink: var(--text-on-brand);
+  --live-accent: var(--ok);
+  --live-font-family: var(--font-family);
+}
