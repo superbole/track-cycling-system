@@ -48,3 +48,7 @@ _TODO: fill layout details and screenshots when the live screen lands._
 ## Screenshots
 
 _TODO_
+
+## Look and feel
+
+Officials' screens use one plain, high-contrast theme (text colours are checked against the WCAG AA contrast minimum). A meeting's own colours and font can change the live screen only. They never change the officials' screens.

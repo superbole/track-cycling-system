@@ -1,8 +1,8 @@
 import { defineConfig } from "vitest/config";
 
 /**
- * Core coverage floor (issue #68 / SPEC.md 5.6, 8.5).
- * Includes scoring when that module lands (#66); the glob is a no-op until then.
+ * Critical-module coverage gates (issues #68, #82 / SPEC.md 5.6, 8.5).
+ * Per-path thresholds; everything else is uncapped.
  */
 const CORE_COVERAGE_INCLUDE = ["src/permissions.ts", "src/scoring/**/*.ts"];
 
@@ -16,11 +16,8 @@ export default defineConfig({
       include: CORE_COVERAGE_INCLUDE,
       exclude: ["**/*.test.ts", "**/index.ts", "**/types.ts"],
       thresholds: {
-        // Aggregate floor for permissions (+ scoring when present).
-        lines: 90,
-        functions: 90,
-        branches: 85,
-        statements: 90,
+        "src/scoring/**/*.ts": { lines: 90, branches: 90 },
+        "src/permissions.ts": { lines: 90, branches: 90 },
       },
     },
   },
