@@ -81,6 +81,7 @@ export {
   UpdateOfficialBodySchema,
   QrLoginRequestSchema,
   RaceNumberSchema,
+  normalizeRaceNumber,
   RACE_STATUSES,
   RACE_STATUS_API_SETTABLE,
   isRacingRollbackToSchedule,

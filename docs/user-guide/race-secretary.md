@@ -57,7 +57,7 @@ API: `GET/POST /api/v1/meetings/{id}/races`, `GET/PATCH /api/v1/races/{id}`, `PA
 ### Entries
 
 - Canonical categories are seeded, including U23 Men and U23 Women as national-level-only sub-classifications of Elite (`parent_category_id`).
-- Race numbers are unique within a meeting.
+- Race numbers are unique within a meeting. Leading zeroes do not count: `01` and `1` are the same number, and numbers are saved without leading zeroes.
 - Optional CSA ID is stored for official use and is never shown on the live screen. National ID numbers are never stored.
 - API: `GET/POST /api/v1/meetings/{id}/entries`, `PATCH /api/v1/meetings/{id}/entries/{entryId}`, and rider read/edit under `/riders`. Writes need Race Secretary (or PC) permission, meeting scope, `Idempotency-Key`, and a version on edits.
 - [x] **Add or edit day entries** in the app at `/meetings/{meetingId}/entries` after QR sign-in (Race Secretary or PC).
@@ -67,6 +67,7 @@ API: `GET/POST /api/v1/meetings/{id}/races`, `GET/PATCH /api/v1/races/{id}`, `PA
 1. Open **Entries** from the home screen after QR login, or go to `/meetings/{meetingId}/entries`.
 2. Tap **Add rider** or **Edit** on an existing row.
 3. Fill in race number, names, gender (Men or Women), category, province/club, optional CSA ID, and events (Points, Scratch, 1500 m). There is no national ID field; a 13-digit lookalike in any text box is rejected.
+   While you type the race number, the form checks it against the meeting: if another rider already has it, a message under the field names that rider and **Add entry** / **Save changes** stays disabled until you change it (typing `12` while `1` is used is fine). On a new rider, **Use next free number** fills in the lowest unused number. If the server still rejects a duplicate (for example two officials saving at once), the message appears under Race number and your other entries are kept.
 4. **Category, gender, and events:** The app loads programme races and locks category, gender, and events when a relevant start list is closed or racing has started (same category and discipline eligibility as the start list). Race Secretary may still fix names, club, race number, and CSA ID after close. Only the PC may add or remove riders, change events, or change category or gender once locked.
 5. Tap **Save**. The app sends an `Idempotency-Key` and the entry `version` (and `If-Match`). The PATCH includes only fields you changed. When a rider field (name, gender, or CSA ID) changes, the request also sends `riderVersion` from the version you last loaded or reloaded from the server.
 

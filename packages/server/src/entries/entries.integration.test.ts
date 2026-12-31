@@ -559,6 +559,51 @@ describe("V0.2 categories, riders and entries", () => {
     }
   });
 
+  it("treats race numbers differing only by leading zeroes as the same (#289)", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = createMeeting(db, {
+        name: "Leading Zero Meeting",
+        ...meetingDatesFromNow(),
+        venue: "Synthetic Velodrome",
+        trackLengthM: 457,
+        level: "national",
+      });
+      const cookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["race_secretary"],
+        "Synthetic Secretary",
+      );
+      const first = await app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meeting.id}/entries`,
+        headers: { cookie, [IDEMPOTENCY_KEY_HEADER]: "lz-1" },
+        payload: sampleEntry({ raceNumber: "1", csaId: "TEST-0001" }),
+      });
+      expect(first.statusCode).toBe(201);
+      const duplicate = await app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meeting.id}/entries`,
+        headers: { cookie, [IDEMPOTENCY_KEY_HEADER]: "lz-2" },
+        payload: sampleEntry({
+          raceNumber: "01",
+          firstName: "Sam",
+          lastName: "Other",
+          csaId: "TEST-0002",
+        }),
+      });
+      expect(duplicate.statusCode).toBe(409);
+      expect(ApiErrorResponseSchema.parse(duplicate.json()).error.code).toBe("race_number_taken");
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
   it("allows the same race number in a different meeting", async () => {
     const { db, paths, sessionSecret } = await openTestDb();
     const app = await buildTestApp(db, paths, sessionSecret);

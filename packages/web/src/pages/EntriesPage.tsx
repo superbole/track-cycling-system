@@ -81,6 +81,7 @@ export function EntriesPage({ meetingId }: EntriesPageProps) {
   const [editor, setEditor] = useState<EditorState>({ kind: "closed" });
   const [pending, setPending] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [raceNumberServerError, setRaceNumberServerError] = useState<string | null>(null);
   const [conflict, setConflict] = useState<ConflictState | null>(null);
   const [editVersionOverride, setEditVersionOverride] = useState<EditVersionOverride | null>(null);
   const idempotencyBindingRef = useRef<IdempotentWriteBinding | null>(null);
@@ -171,6 +172,7 @@ export function EntriesPage({ meetingId }: EntriesPageProps) {
     }
     setPending(true);
     setFormError(null);
+    setRaceNumberServerError(null);
     setConflict(null);
 
     const fingerprint =
@@ -259,6 +261,10 @@ export function EntriesPage({ meetingId }: EntriesPageProps) {
           message: error.message,
           serverCopy: error.current,
         });
+        return;
+      }
+      if (isApiError(error) && error.code === "race_number_taken") {
+        setRaceNumberServerError(error.message);
         return;
       }
       setFormError(isApiError(error) ? error.message : "Save failed");
@@ -364,6 +370,7 @@ export function EntriesPage({ meetingId }: EntriesPageProps) {
               page={page}
               pending={pending}
               formError={formError}
+              raceNumberServerError={raceNumberServerError}
               onSubmit={onSubmit}
               setEditor={(state) => {
                 if (state.kind !== "closed") {
@@ -438,6 +445,7 @@ function Form({
   page,
   pending,
   formError,
+  raceNumberServerError,
   onSubmit,
   setEditor,
 }: {
@@ -450,6 +458,7 @@ function Form({
   page: Extract<PageState, { kind: "ok" }>;
   pending: boolean;
   formError: string | null;
+  raceNumberServerError: string | null;
   onSubmit: EntryRiderFormProps["onSubmit"];
   setEditor: (state: EditorState) => void;
 }) {
@@ -486,6 +495,8 @@ function Form({
       showCsaIdField={permissions.showCsaId}
       pending={pending}
       formError={formError}
+      entries={page.entries}
+      raceNumberServerError={raceNumberServerError}
       onSubmit={onSubmit}
       onCancel={() => setEditor({ kind: "closed" })}
     />
