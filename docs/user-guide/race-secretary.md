@@ -91,9 +91,9 @@ API: `GET /api/v1/programme/sample.csv`, `POST /api/v1/meetings/{id}/programme/i
 
 #### National records (1500)
 
-=======
 1. Open **Records** from the home screen or **Entries** nav (`/meetings/{meetingId}/records`).
->>>>>>> origin/main
+2. **Import file:** upload the Cycling SA workbook (`.xlsx`) or a CSV export. V1 reads the men's and women's **1500 (Rolling Start)** blocks only. Use dry run, fix errors, then commit (audited, idempotent).
+3. **Category mapping:** match each event category to a workbook category (for example Masters Women Open → Open Masters). Leave **Excluded** for bands you do not use (for example 30–34). Mapping is **gender-specific**: each event category is checked only against records for its own gender, so the table shows a **Gender** column (Men / Women), each choice reads e.g. "Elite (Women's records)", and the row shows the matching 1500 m record time. Men's categories cannot be mapped to women's records or the other way round. Finish mapping before the PC locks records.
    - If a default (or saved) band was not in your imported workbook for that gender (for example after a partial import), the row shows a red note and the band is labelled **not in imported records**. You can still save other changes; the unchanged value is kept. Choosing a different unavailable band is rejected with **400** `records_mapping_invalid`.
    - `GET .../records/mapping` returns a meeting-level **`version`**. Every `PUT` must send that `version`; if another official saved first, the server responds with **409 Conflict** and the current mapping so you can reload and retry (same pattern as meeting entry versions).
    - Only men's and women's event categories can be mapped to a workbook band; unknown category ids or record bands are rejected before save.
