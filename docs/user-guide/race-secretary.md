@@ -82,8 +82,9 @@ API: `GET /api/v1/programme/sample.csv`, `POST /api/v1/meetings/{id}/programme/i
 
 - Every save uses an **Idempotency-Key** tied to that exact request body. If the network drops after the server saved but before your phone got the response, retry the same save (same fields) and the same key returns the original success instead of duplicating the change. If you change the form after a failed save, the app issues a new key so the server does not respond with `idempotency_key_reuse`.
 - If someone else changed the same entry first, the server returns **409 Conflict** with the current entry (including fresh `version` and `riderVersion`).
-- The app shows a **Conflict on save** banner with a one-line summary of the server copy (race number, name, entry version, rider version). Tap **Reload entry from server** to replace your draft with that copy, then edit and save again. There is no side-by-side field diff on this screen yet.
-- If the save is not confirmed, the form stays open and keeps your draft in memory until you retry or cancel; reloading the page discards unsaved edits (SPEC.md 6.4).
+- The app shows a **Conflict on save** banner with a one-line summary of the server copy (race number, name, entry version, rider version) above your draft. Choose **Keep my draft** (save again on top of the server version) or **Use server copy** (throw your draft away). There is no side-by-side field diff on this screen yet.
+- A half-entered rider form is kept on the phone as a draft marked **Not saved**. It survives a dropped connection, a page reload (the form reopens with your draft) and a conflict. It is deleted when you save, tap **Discard draft**, or log out, and is never sent automatically. If the server changed the entry since you started the draft, you are asked to **Keep my draft** or **Use server copy**.
+- If a save gets no answer, the page shows **Not confirmed** and your draft stays. Tap **Retry save**; it reuses the same idempotency key, so it cannot save twice (SPEC.md 6.4).
 
 #### Import entries CSV
 
