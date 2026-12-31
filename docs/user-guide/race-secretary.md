@@ -130,6 +130,15 @@ API: `GET/PUT /api/v1/races/{id}/start-list`, `POST .../start-list/close` and `.
 - [x] **Printable QR sheet** shows every official with an active token, including the anonymous combined live screen card.
 - [ ] Check active session counts on each token; more than one device may mean a copied QR code.
 
+#### Single-use role codes (API; screen to follow)
+
+- [x] Mint one code per slot for a role, for example three Judge codes, one PC code and one Commentator code: `POST /api/v1/meetings/{id}/slot-codes` with `{ role, slots, labels? }` (needs `Idempotency-Key`). Codes are not tied to a person.
+- [x] The **first device that scans a code claims it**. The code is bound to that device, and every later scan, from any device, is refused with "This code has already been used".
+- [x] **Labels are optional.** Use the least information that helps: a number such as "Judge 1" or initials. Avoid full names and never enter phone numbers (POPIA).
+- [x] If a phone is lost, or the browser data is cleared, **Re-issue** that slot: the old code, its device binding and its sessions are ended and a fresh code is created.
+- [x] Single-use codes never appear on the printable QR sheet. The live screen keeps its anonymous read-only token.
+- [ ] A mint screen in the app is still to come; until then use the API.
+
 QR login (API): scan opens `https://<host>/login#t=<token>` (fragment only). Writes use `Idempotency-Key`. Endpoints: `GET/POST/PATCH /api/v1/meetings/{id}/officials`, `GET .../officials/printable-qr-sheet`, `POST .../tokens/generate`, `POST /api/v1/tokens/{id}/revoke` (optional `reissue`).
 
 ## Tips

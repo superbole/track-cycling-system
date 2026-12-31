@@ -38,6 +38,7 @@ import {
   type AdminSetupStatus,
   type ApiError as SharedApiError,
   type AuthMeResponse,
+  type DevicePublicKey,
   type CategoriesListResponse,
   type CreateEntryInput,
   type CreateRaceInput,
@@ -264,10 +265,16 @@ export async function fetchAuthMe(): Promise<AuthMeResponse> {
   );
 }
 
-export async function qrLogin(token: string): Promise<AuthMeResponse> {
+export async function qrLogin(
+  token: string,
+  devicePublicKey?: DevicePublicKey | null,
+): Promise<AuthMeResponse> {
   return requestJson(
     "/api/v1/auth/qr",
-    { method: "POST", body: JSON.stringify({ token }) },
+    {
+      method: "POST",
+      body: JSON.stringify(devicePublicKey ? { token, devicePublicKey } : { token }),
+    },
     (data) => AuthMeResponseSchema.parse(data),
   );
 }
