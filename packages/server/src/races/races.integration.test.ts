@@ -397,6 +397,62 @@ describe("V0.2 programme and races", () => {
     }
   });
 
+  it("gives an official the same forbidden response for a missing race and another meeting's race", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = sampleMeeting(db);
+      const otherMeeting = sampleMeeting(db);
+      const secretary = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["race_secretary"],
+        "Synthetic Secretary",
+      );
+      const otherSecretary = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        otherMeeting.id,
+        ["race_secretary"],
+        "Synthetic Other Secretary",
+      );
+      const race = await createRaceHttp(app, meeting.id, secretary, "scope-own-create", {
+        eventNo: 5,
+      });
+
+      // Own meeting still works.
+      const own = await app.inject({
+        method: "GET",
+        url: `/api/v1/races/${race.id}`,
+        headers: { cookie: secretary },
+      });
+      expect(own.statusCode).toBe(200);
+
+      const crossMeeting = await app.inject({
+        method: "GET",
+        url: `/api/v1/races/${race.id}`,
+        headers: { cookie: otherSecretary },
+      });
+      const missing = await app.inject({
+        method: "GET",
+        url: "/api/v1/races/00000000-0000-4000-8000-000000000000",
+        headers: { cookie: otherSecretary },
+      });
+      expect(crossMeeting.statusCode).toBe(403);
+      expect(missing.statusCode).toBe(crossMeeting.statusCode);
+      expect(ApiErrorResponseSchema.parse(missing.json())).toEqual(
+        ApiErrorResponseSchema.parse(crossMeeting.json()),
+      );
+      expect(ApiErrorResponseSchema.parse(missing.json()).error.code).toBe("forbidden");
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
   it("has no delete race route", async () => {
     const { db, paths, sessionSecret } = await openTestDb();
     const app = await buildTestApp(db, paths, sessionSecret);

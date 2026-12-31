@@ -664,6 +664,32 @@ describe("entries CSV import", () => {
     }
   });
 
+  it("rejects unauthenticated oversized body with 401 before buffering it (#264)", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = createMeeting(db, {
+        name: "Unauth oversize body",
+        ...meetingDatesFromNow(),
+        venue: "Synthetic Velodrome",
+        trackLengthM: 250,
+        level: "national",
+      });
+      for (const query of ["?dry_run=true", ""]) {
+        const res = await app.inject({
+          method: "POST",
+          url: `/api/v1/meetings/${meeting.id}/entries/import${query}`,
+          payload: { csv: "x".repeat(ENTRIES_IMPORT_BODY_LIMIT_BYTES) },
+        });
+        expect(res.statusCode).toBe(401);
+        expect(ApiErrorResponseSchema.parse(res.json()).error.code).toBe("unauthorized");
+      }
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
   it("rejects dry run when row count exceeds ENTRIES_IMPORT_MAX_ROWS (#160)", async () => {
     const { db, paths, sessionSecret } = await openTestDb();
     const app = await buildTestApp(db, paths, sessionSecret);
