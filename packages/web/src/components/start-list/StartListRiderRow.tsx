@@ -1,3 +1,4 @@
+import { InlineError } from "../InlineError";
 import type { RiderStatusCode, StartListEntryOfficial } from "@tcs/shared";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { DropIndicatorPosition } from "../../lib/startListDropTarget.js";
@@ -24,6 +25,8 @@ export type StartListRiderRowProps = {
   onSwipeAction: (action: SwipeAction) => void;
   onClearScratch?: () => void;
   scratchStatusLabel?: RiderStatusCode;
+  /** Status-change error for this row, shown under the row that triggered it. */
+  errorMessage?: string;
   readOnlyStatus?: RiderStatusCode | null;
   dropIndicator?: DropIndicatorPosition;
   reorderHandle?: {
@@ -58,6 +61,7 @@ export function StartListRiderRow({
   onSwipeAction,
   onClearScratch,
   scratchStatusLabel,
+  errorMessage,
   readOnlyStatus,
   reorderHandle,
   dropTargetProps,
@@ -376,6 +380,11 @@ export function StartListRiderRow({
           </span>
         ) : null}
       </div>
+      <InlineError
+        id={`start-list-row-error-${row.entryId}`}
+        message={errorMessage}
+        testId="start-list-row-error"
+      />
       {dropIndicator === "after" ? (
         <div
           className="start-list-drop-indicator start-list-drop-indicator--after"

@@ -1097,6 +1097,22 @@ body {
   font-size: 0.8125rem;
 }
 
+.field-error {
+  margin: 0.25rem 0 0.5rem;
+  font-weight: 600;
+  scroll-margin: 6rem 0;
+}
+
+.field-error:focus {
+  outline: none;
+}
+
+.input[aria-invalid="true"],
+.form__input[aria-invalid="true"] {
+  border-color: var(--error);
+  box-shadow: 0 0 0 1px var(--error);
+}
+
 .qr-actions {
   display: grid;
   gap: 0.5rem;
