@@ -82,8 +82,9 @@ API: `GET /api/v1/programme/sample.csv`, `POST /api/v1/meetings/{id}/programme/i
 
 - Every save uses an **Idempotency-Key** tied to that exact request body. If the network drops after the server saved but before your phone got the response, retry the same save (same fields) and the same key returns the original success instead of duplicating the change. If you change the form after a failed save, the app issues a new key so the server does not respond with `idempotency_key_reuse`.
 - If someone else changed the same entry first, the server returns **409 Conflict** with the current entry (including fresh `version` and `riderVersion`).
-- The app shows a **Conflict on save** banner with a one-line summary of the server copy (race number, name, entry version, rider version). Tap **Reload entry from server** to replace your draft with that copy, then edit and save again. There is no side-by-side field diff on this screen yet.
-- If the save is not confirmed, the form stays open and keeps your draft in memory until you retry or cancel; reloading the page discards unsaved edits (SPEC.md 6.4).
+- The app shows a **Conflict on save** banner with a one-line summary of the server copy (race number, name, entry version, rider version) above your draft. Choose **Keep my draft** (save again on top of the server version) or **Use server copy** (throw your draft away). There is no side-by-side field diff on this screen yet.
+- A half-entered rider form is kept on the phone as a draft marked **Not saved**. It survives a dropped connection, a page reload (the form reopens with your draft) and a conflict. It is deleted when you save, tap **Discard draft**, or log out, and is never sent automatically. If the server changed the entry since you started the draft, you are asked to **Keep my draft** or **Use server copy**.
+- If a save gets no answer, the page shows **Not confirmed** and your draft stays. Tap **Retry save**; it reuses the same idempotency key, so it cannot save twice (SPEC.md 6.4).
 
 #### Import entries CSV
 
@@ -98,7 +99,7 @@ API: `GET /api/v1/programme/sample.csv`, `POST /api/v1/meetings/{id}/programme/i
 
 1. Open **Records** from the home screen or **Entries** nav (`/meetings/{meetingId}/records`).
 2. **Import file:** upload the Cycling SA workbook (`.xlsx`) or a CSV export. V1 reads the men's and women's **1500 (Rolling Start)** blocks only. Use dry run, fix errors, then commit (audited, idempotent).
-3. **Category mapping:** match each event category to a workbook category (for example Masters Women Open → Open Masters). Leave **Excluded** for bands you do not use (for example 30–34). Finish mapping before the PC locks records.
+3. **Category mapping:** match each event category to a workbook category (for example Masters Women Open → Open Masters). Leave **Excluded** for bands you do not use (for example 30–34). Mapping is **gender-specific**: each event category is checked only against records for its own gender, so the table shows a **Gender** column (Men / Women), each choice reads e.g. "Elite (Women's records)", and the row shows the matching 1500 m record time. Men's categories cannot be mapped to women's records or the other way round. Finish mapping before the PC locks records.
    - If a default (or saved) band was not in your imported workbook for that gender (for example after a partial import), the row shows a red note and the band is labelled **not in imported records**. You can still save other changes; the unchanged value is kept. Choosing a different unavailable band is rejected with **400** `records_mapping_invalid`.
    - `GET .../records/mapping` returns a meeting-level **`version`**. Every `PUT` must send that `version`; if another official saved first, the server responds with **409 Conflict** and the current mapping so you can reload and retry (same pattern as meeting entry versions).
    - Only men's and women's event categories can be mapped to a workbook band; unknown category ids or record bands are rejected before save.

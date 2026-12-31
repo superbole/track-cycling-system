@@ -76,6 +76,41 @@ describe("parseProgrammeRows", () => {
     expect(result.errors[0]).toMatchObject({ row: 3, column: "distance" });
   });
 
+  it("rejects a unit written inside the distance cell with a pointer to the unit column", () => {
+    const result = parse(['1,scratch,,Elite Men,"10 km",km,']);
+    expect(result.valid).toBe(false);
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0]).toMatchObject({ row: 2, column: "distance" });
+    expect(result.errors[0]?.message).toContain("unit column");
+    expect(parse(['1,scratch,,Elite Men,"10km",,']).errors.map((e) => e.column)).toEqual([
+      "distance",
+      "unit",
+    ]);
+  });
+
+  it("reads text distances with a thousands separator as the shown value", () => {
+    const result = parse([
+      '1,1500m,,Elite Men,"1,500",m,',
+      '2,scratch,,Elite Women,"1 500",m,',
+      '3,scratch,,Junior Men,"1 500",m,',
+      '4,scratch,,Junior Women,"12,500",m,',
+    ]);
+    expect(result.errors).toEqual([]);
+    expect(result.races.map((r) => [r.distanceValue, r.laps])).toEqual([
+      [1500, 6],
+      [1500, 6],
+      [1500, 6],
+      [12500, 50],
+    ]);
+  });
+
+  it("still reads a decimal comma as a decimal", () => {
+    const result = parse(['1,scratch,,Elite Men,"2,5",km,', "2,scratch,,Elite Women,2.5,km,"]);
+    expect(result.errors).toEqual([]);
+    expect(result.races.map((r) => r.distanceValue)).toEqual([2.5, 2.5]);
+    expect(result.races.map((r) => r.laps)).toEqual([10, 10]);
+  });
+
   it("generates a group name from several categories, accepts ids, and flags repeats and long names", () => {
     const ok = parse(["1,scratch,,junior-men; Junior Women,10,km,"]);
     expect(ok.errors).toEqual([]);

@@ -93,7 +93,14 @@ function parsePositiveInt(raw: string): number | undefined {
 }
 
 function parsePositiveNumber(raw: string): number | undefined {
-  const text = raw.trim().replace(",", ".");
+  let text = raw.trim();
+  // Thousands separators written as text: "1,500", "1 500", "12,500.5".
+  if (/^\d{1,3}([,\s\u00a0\u202f]\d{3})+(\.\d+)?$/.test(text)) {
+    text = text.replace(/[,\s\u00a0\u202f]/g, "");
+  } else {
+    // Otherwise a single comma is a decimal comma ("1,5" = 1.5).
+    text = text.replace(",", ".");
+  }
   if (!/^\d+(\.\d+)?$/.test(text)) {
     return undefined;
   }
@@ -273,7 +280,13 @@ export function parseProgrammeRows(
 
     const distanceValue = parsePositiveNumber(cell(cells, "distance"));
     if (distanceValue === undefined) {
-      bad("distance", "Distance must be a number greater than zero");
+      const rawDistance = cell(cells, "distance");
+      bad(
+        "distance",
+        /[a-z]/i.test(rawDistance)
+          ? `Distance "${rawDistance}" must be a number only; put the unit in the unit column`
+          : "Distance must be a number greater than zero",
+      );
     }
 
     const unitRaw = cell(cells, "unit").toLowerCase();

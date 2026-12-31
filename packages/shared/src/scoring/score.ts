@@ -9,7 +9,7 @@ import {
   type PlacedRider,
 } from "./places.js";
 import { totalPointsByEntry } from "./points.js";
-import { compareWinnerTimeToRecords, isCombinedRace, isFull1500mDistance } from "./records.js";
+import { compareWinnerTimeToRecords, isCombinedRace, recordEligibility } from "./records.js";
 import type {
   ComputedRaceResult,
   ScoreRaceInput,
@@ -217,20 +217,22 @@ function applyWinnerTimeAndRecords(
 
   if (race.discipline !== "1500m") return;
 
-  const combined = isCombinedRace(race.categoryIds);
-  if (combined) {
+  const eligibility = recordEligibility({
+    categoryIds: race.categoryIds,
+    riddenDistanceM: race.riddenDistanceM,
+  });
+  if (eligibility.status === "not_checked_combined") {
     warnings.push({
       code: "records_not_checked_combined",
-      message: "Not checked against records: combined race",
+      message: eligibility.message,
       entryIds: winners.map((w) => w.entryId),
     });
     return;
   }
-
-  if (!isFull1500mDistance(race.riddenDistanceM)) {
+  if (eligibility.status === "not_checked_distance") {
     warnings.push({
       code: "records_not_checked_distance",
-      message: `Not checked against records: distance ridden ${race.riddenDistanceM} m`,
+      message: eligibility.message,
       entryIds: winners.map((w) => w.entryId),
     });
     return;
