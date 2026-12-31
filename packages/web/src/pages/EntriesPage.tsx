@@ -7,7 +7,14 @@ import {
   type RaceResponse,
 } from "@tcs/shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { deleteDraft, draftKey, isNoAnswerError, loadDraft, saveDraft, withSaveTimeout } from "../lib/drafts";
+import {
+  deleteDraft,
+  draftKey,
+  isNoAnswerError,
+  loadDraft,
+  saveDraft,
+  withSaveTimeout,
+} from "../lib/drafts";
 import {
   createEntry,
   fetchAuthMe,
