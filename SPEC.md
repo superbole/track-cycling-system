@@ -782,6 +782,17 @@ Entry and rider GET responses include **CSA ID only for official roles** (not Li
 - Event ids are `<server start id>-<n>`. When the server cannot replay (unknown prefix after a restart, or the id is older than the replay buffer) it sends a `resync` event and the client fetches the snapshot, then streams with `?after=<snapshot lastEventId>`.
 - Payloads for the live screen never include CSA ID or internal ids beyond what the screen shows.
 
+**Reconnect, restart and revocation rules (design review):** these close the gaps where updates would otherwise be lost without anyone noticing.
+
+1. **Server restart.** Event ids are kept in memory and would start again from 1, so a phone holding id 500 would look up to date. Every id therefore carries a prefix that is new for each server start (`<start id>-<n>`). An unknown prefix means the server cannot replay: the client fetches the snapshot.
+2. **No gap between snapshot and stream.** The snapshot includes the id of the last event it contains (`lastEventId`), and the client opens the stream with `?after=<lastEventId>`. The browser sends `Last-Event-ID` only on its own automatic reconnects, so the first connect must use `?after=`. When both are present, `Last-Event-ID` wins because it is newer.
+3. **Error responses.** The browser's `EventSource` stops for good on a non-200 response such as the 502 Caddy returns while the app restarts. The client must not rely on automatic reconnects: it closes the failed stream and reconnects itself, with increasing delays (capped), and shows "reconnecting" (SPEC.md 6.4).
+4. **Silent connections.** If no event, heartbeat included, arrives for about 40 s (more than two missed 15 s heartbeats), the client shows "reconnecting" and starts the stream again. It also checks the stream when the phone is unlocked or the tab becomes visible again.
+5. **Revoked token.** Revoking (or re-issuing) a token closes that token's open streams at once. Streams of other tokens stay open, and the client does not retry with the revoked token.
+6. **Several tabs.** Browsers allow about six HTTP/1.1 connections per site, and each open stream uses one, which matters for the all-in-one demo laptop. In production, HTTP/2 through Caddy avoids the limit. On plain HTTP/1.1 (local demo), keep to one live tab per browser or share one stream between tabs.
+
+Each rule has a test when live updates are built, including a server restart behind Caddy.
+
 ### 6.4 Flaky Wi-Fi behaviour — Decided (24 Dec 2026)
 
 - The phone shows a clear connection indicator (connected / reconnecting / offline).
