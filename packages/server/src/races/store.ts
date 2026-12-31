@@ -3,6 +3,7 @@ import {
   type CreateRaceInput,
   type RaceResponse,
   type RaceStatus,
+  type ReorderRacesInput,
   type ShortenRaceInput,
   type UpdateRaceInput,
   type UpdateRaceStatusInput,
@@ -403,6 +404,95 @@ export function applyRaceUpdate(
 
   const updated = getRaceById(db, raceId);
   return updated ? toRaceResponse(updated) : null;
+}
+
+/**
+ * Reorder the whole programme before publication (#297).
+ *
+ * The meeting's existing event numbers (sorted ascending, gaps kept) are reassigned to the
+ * races in the requested order. Cancelled races take part like any other race and keep their
+ * identity; only their position can shift. Races with official/corrected results cannot move.
+ * Runs inside the caller's transaction: any failure leaves every race untouched.
+ */
+export function applyProgrammeReorder(
+  db: SqliteDatabase,
+  meetingId: string,
+  input: ReorderRacesInput,
+): { before: RaceResponse[]; after: RaceResponse[] } {
+  const meeting = getMeetingById(db, meetingId);
+  if (!meeting) {
+    throw new RaceWriteError("not_found", 404, "Meeting not found");
+  }
+  assertProgrammeEditable(meeting);
+
+  const current = listRacesForMeeting(db, meetingId);
+  const byId = new Map(current.map((race) => [race.id, race]));
+  const requestedIds = input.races.map((item) => item.id);
+  if (
+    new Set(requestedIds).size !== requestedIds.length ||
+    requestedIds.length !== current.length ||
+    requestedIds.some((id) => !byId.has(id))
+  ) {
+    throw new RaceWriteError(
+      "programme_conflict",
+      409,
+      "The programme changed. Reload and try again.",
+    );
+  }
+  for (const item of input.races) {
+    if (byId.get(item.id)!.version !== item.version) {
+      throw new RaceWriteError(
+        "programme_conflict",
+        409,
+        "The programme changed. Reload and try again.",
+      );
+    }
+  }
+
+  const slots = current.map((race) => race.eventNo);
+  const moves = requestedIds
+    .map((id, index) => ({ race: byId.get(id)!, eventNo: slots[index]! }))
+    .filter((move) => move.race.eventNo !== move.eventNo);
+  for (const move of moves) {
+    if (move.race.status === "official" || move.race.status === "corrected") {
+      throw new RaceWriteError(
+        "reorder_invalid",
+        409,
+        "Races with official results cannot be moved",
+      );
+    }
+  }
+
+  const now = utcNowIso();
+  // Park moved races on negative numbers first so the unique (meeting, event_no) index never
+  // sees a duplicate part-way through.
+  const park = db.prepare(`UPDATE Race SET event_no = -event_no WHERE id = ? AND version = ?`);
+  const assign = db.prepare(
+    `UPDATE Race SET event_no = ?, version = version + 1, updated_at = ? WHERE id = ? AND version = ?`,
+  );
+  for (const move of moves) {
+    if (park.run(move.race.id, move.race.version).changes === 0) {
+      throw new RaceWriteError(
+        "programme_conflict",
+        409,
+        "The programme changed. Reload and try again.",
+      );
+    }
+  }
+  for (const move of moves) {
+    if (assign.run(move.eventNo, now, move.race.id, move.race.version).changes === 0) {
+      throw new RaceWriteError(
+        "programme_conflict",
+        409,
+        "The programme changed. Reload and try again.",
+      );
+    }
+  }
+
+  return {
+    before: current.map(toRaceResponse),
+    after: listRacesForMeeting(db, meetingId).map(toRaceResponse),
+  };
 }
 
 const SHORTEN_ALLOWED_STATUSES = new Set<RaceStatus>(["scheduled", "start_list"]);
