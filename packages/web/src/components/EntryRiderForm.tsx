@@ -9,6 +9,7 @@ import {
   type RaceResponse,
   type Role,
 } from "@tcs/shared";
+import { OFFLINE_NOT_SAVED_MESSAGE, useLiveStatus } from "../live/liveContext";
 import { useMemo, useState, type FormEvent } from "react";
 import {
   canChangeEntryCategory,
@@ -193,7 +194,7 @@ export function EntryRiderForm({
   const onFormSubmit = (event: FormEvent) => {
     event.preventDefault();
     setLocalError(null);
-    if (holder) {
+    if (holder || writesBlocked) {
       return;
     }
     setSubmittedRaceNumber(normalizeRaceNumber(values.raceNumber));
@@ -235,6 +236,8 @@ export function EntryRiderForm({
   };
 
   const displayError = formError ?? localError;
+  // SPEC.md 6.4: offline, saving is blocked; the typed values stay here as a draft.
+  const { writesBlocked } = useLiveStatus();
 
   return (
     <form
@@ -243,6 +246,13 @@ export function EntryRiderForm({
       onSubmit={(event) => onFormSubmit(event)}
     >
       <h3 className="status__heading">{mode === "create" ? "Add day entry" : "Edit rider"}</h3>
+
+      {writesBlocked ? (
+        <p className="offline-banner" role="alert" data-testid="offline-not-saved">
+          {OFFLINE_NOT_SAVED_MESSAGE}. Your entries stay on this screen. Save again once the
+          connection is back.
+        </p>
+      ) : null}
 
       {displayError ? (
         <p className="status__body status__body--error" data-testid="entry-form-error">
@@ -444,7 +454,11 @@ export function EntryRiderForm({
       </fieldset>
 
       <div className="form__actions">
-        <button className="button" type="submit" disabled={pending || Boolean(holder)}>
+        <button
+          className="button"
+          type="submit"
+          disabled={pending || Boolean(holder) || writesBlocked}
+        >
           {pending ? "Saving…" : mode === "create" ? "Add entry" : "Save changes"}
         </button>
         <button

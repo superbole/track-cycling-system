@@ -249,3 +249,47 @@ describe("EntryRiderForm", () => {
     });
   });
 });
+
+describe("EntryRiderForm offline write block (SPEC.md 6.4)", () => {
+  it("shows 'Offline — not saved', disables saving and keeps the draft", async () => {
+    const { LiveConnectionProvider } = await import("../live/LiveConnectionProvider");
+    class FakeEventSource {
+      onopen = null;
+      onerror = null;
+      addEventListener() {}
+      close() {}
+    }
+    vi.stubGlobal("EventSource", FakeEventSource);
+    const online = vi.spyOn(window.navigator, "onLine", "get").mockReturnValue(false);
+    const onSubmit = vi.fn();
+    try {
+      render(
+        <LiveConnectionProvider meetingId="m1">
+          <EntryRiderForm
+            mode="create"
+            categories={[...CANONICAL_CATEGORIES]}
+            races={[]}
+            roles={["race_secretary"]}
+            showCsaIdField
+            pending={false}
+            formError={null}
+            onSubmit={onSubmit}
+            onCancel={() => undefined}
+          />
+        </LiveConnectionProvider>,
+      );
+      fireEvent.change(screen.getByLabelText(/First name/i), { target: { value: "Alex" } });
+      expect(await screen.findByTestId("offline-not-saved")).toHaveTextContent(
+        "Offline — not saved",
+      );
+      expect(screen.getByRole("button", { name: /Add entry/i })).toBeDisabled();
+      fireEvent.submit(screen.getByTestId("entry-rider-form"));
+      expect(onSubmit).not.toHaveBeenCalled();
+      expect(screen.getByLabelText(/First name/i)).toHaveValue("Alex");
+      expect(screen.getByTestId("connection-indicator")).toHaveAttribute("data-status", "offline");
+    } finally {
+      online.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+});

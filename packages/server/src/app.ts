@@ -15,6 +15,7 @@ import {
 } from "./auth/index.js";
 import type { SqliteDatabase } from "./db/open.js";
 import { registerEntryRoutes } from "./entries/index.js";
+import { LiveHub, registerLiveRoutes } from "./live/index.js";
 import { registerRecordRoutes } from "./records/index.js";
 import { registerMeetingRoutes } from "./meetings/index.js";
 import { registerRaceRoutes } from "./races/index.js";
@@ -54,6 +55,10 @@ export type BuildAppOptions = {
   demoMode?: boolean;
   /** TCS_PUBLIC_URL for QR login links. */
   publicUrl?: string | undefined;
+  /** Live-update hub; a fresh one (new event-id prefix) is made per app start when omitted. */
+  liveHub?: LiveHub;
+  /** Test hook: SSE heartbeat period in ms (default 15 000). */
+  liveHeartbeatIntervalMs?: number;
 };
 
 const NOT_FOUND_BODY = apiErrorResponse("not_found", "Not found");
@@ -97,6 +102,17 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const qrPublicKey = options.qrPublicKey;
     const qrPrivateKey = options.qrPrivateKey;
     const demoMode = options.demoMode === true;
+
+    // First, so its onResponse hook sees every write route registered below.
+    await registerLiveRoutes(app, {
+      getDb: () => db,
+      resolveAuth,
+      hub: options.liveHub ?? new LiveHub(),
+      demoMode,
+      ...(options.liveHeartbeatIntervalMs !== undefined
+        ? { heartbeatIntervalMs: options.liveHeartbeatIntervalMs }
+        : {}),
+    });
 
     logMissingAuthConfiguration({ db, sessionSecret, qrPublicKey });
 

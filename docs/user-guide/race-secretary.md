@@ -80,6 +80,17 @@ API: `GET /api/v1/programme/sample.csv`, `POST /api/v1/meetings/{id}/programme/i
 - The app shows a **Conflict on save** banner with a one-line summary of the server copy (race number, name, entry version, rider version). Tap **Reload entry from server** to replace your draft with that copy, then edit and save again. There is no side-by-side field diff on this screen yet.
 - If the save is not confirmed, the form stays open and keeps your draft in memory until you retry or cancel; reloading the page discards unsaved edits (SPEC.md 6.4).
 
+#### Connection indicator and offline (V0.3)
+
+A small pill at the bottom right of every meeting screen shows the connection:
+
+- **Connected** (green): live updates are flowing.
+- **Reconnecting…** (amber): the phone lost the connection or heard nothing for about 40 seconds. It retries by itself with growing pauses and picks up what it missed. It also re-checks when you unlock the phone.
+- **Offline — results are not saved** (red): several retries failed, or the phone has no network.
+
+- While **Offline**, **Add entry / Save changes** is disabled and the form shows **Offline — not saved**. What you typed stays on screen. Save again once the indicator is **Connected**.
+- Other forms (programme, start list, officials) do not block saving offline yet; a save that cannot reach the server simply fails and nothing is recorded.
+
 #### Import entries CSV
 
 - V1 import **adds new riders only**. A race number already in the meeting is rejected (dry run and commit). Merge-on-reimport is deferred to issue #146; correct existing rows on the **Entries** form instead.

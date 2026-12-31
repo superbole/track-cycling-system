@@ -50,7 +50,13 @@ _TODO: fill when Scratch / 1500m entry screens land._
 
 ## Connection
 
-If the phone shows **Offline**, do not enter results. Wait for reconnect; the screen reloads server state. Writes are never queued silently (SPEC.md 6.4).
+A small pill at the bottom right of every meeting screen shows the connection:
+
+- **Connected** (green): live updates are flowing.
+- **Reconnecting…** (amber): the phone lost the connection or heard nothing for about 40 seconds. It retries by itself with growing pauses and picks up what it missed. It also re-checks when you unlock the phone.
+- **Offline — results are not saved** (red): several retries failed, or the phone has no network.
+
+While **Offline**, saving is disabled and the form shows **Offline — not saved**. Nothing is queued silently, so never assume an offline result was recorded. Wait for **Connected**, then save again. On reconnect the screen reloads the latest state but never overwrites what you have typed and not yet saved (SPEC.md 6.4). Result entry screens will follow the same rule as they land.
 
 ## Screenshots
 

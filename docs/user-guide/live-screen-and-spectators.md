@@ -39,6 +39,10 @@ Not allowed:
 
 _TODO: fill layout details and screenshots when the live screen lands._
 
+## Live updates
+
+The live screen updates by itself over a live connection (Server-Sent Events) and recovers after Wi-Fi drops or a server restart. The live screen view is not built yet; the connection and snapshot endpoints it will use are, and they never include CSA IDs.
+
 ## Layout tips
 
 - Big-screen / projector layout for the infield display.
