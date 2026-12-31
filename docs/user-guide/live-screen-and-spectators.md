@@ -1,6 +1,6 @@
 # Combined live screen (commentator & spectators)
 
-**Status:** Skeleton. Fill in as features land.  
+**Status:** First slice built (issue #40). Branding and sponsor strip follow in #271 to #273.  
 **Spec:** SPEC.md sections 5.3, 5.6, 6.5 D.
 
 ## What this view does
@@ -11,7 +11,7 @@ V1 uses one combined live screen. Separate commentator and spectator views are a
 
 ## Open the screen
 
-1. Scan the venue live-screen QR, or open the assigned live-screen login link.
+1. Scan the venue live-screen QR, or open the assigned live-screen login link. A live-screen login opens the screen at `/meetings/<meeting>/live` by itself.
 2. Prefer a trusted HTTPS context on the big-screen device (cloud domain, or local CA installed). See [sysadmin.md](sysadmin.md) for local HTTPS.
 
 The live-screen token is anonymous (not bound to a named person), or a displayed QR at the venue (SPEC.md 5.1).
@@ -37,11 +37,19 @@ Not allowed:
 - 1500m record banner when a time matches or beats a record, marked awaiting sign-off until confirmed.
 - Next races list.
 
-_TODO: fill layout details and screenshots when the live screen lands._
+Which race: the screen shows the race that is **racing** (lowest event number if several). When none is racing, it shows the most recent race with results. To pin one race, add `?event=<event number>` to the address, for example `/meetings/<meeting>/live?event=4`.
+
+- **Header:** meeting name, race name and group, event number, distance and round.
+- **Banner:** always written out as well as coloured. `RACING · PROVISIONAL` and `PROVISIONAL` are amber, `OFFICIAL` green, `CORRECTED` blue, `CANCELLED: <reason>` red, `NOT STARTED` outlined (only when a race is pinned before it starts).
+- **Points Race:** running table with sprint number ("After sprint 2 of 4"). The *Last sprint* column shows the points each rider scored in the latest saved sprint.
+- **Scratch / 1500:** finishing order, with the winner's time when it is known.
+- **Combined races** (for example Elite and Junior together): one overall order while racing. The split by category appears only once the race is provisional or later. U23 places are not shown in V1.
+- **Record banner:** a 1500 time that matches or beats a record shows "Record? — awaiting sign-off" until the Judge Referee or PC confirms it. Where a race is not checked against records, the reason is shown under the banner.
+- **Next races:** up to six races still to come.
 
 ## Live updates
 
-The live screen updates by itself over a live connection (Server-Sent Events) and recovers after Wi-Fi drops or a server restart. The live screen view is not built yet; the connection and snapshot endpoints it will use are, and they never include CSA IDs.
+The live screen updates by itself over a live connection (Server-Sent Events) and recovers after Wi-Fi drops or a server restart. If the stream is down the screen reloads every 15 seconds by itself. The small indicator at the bottom right shows Connected, Reconnecting or Offline. The screen never writes anything.
 
 ## Layout tips
 
@@ -51,7 +59,7 @@ The live screen updates by itself over a live connection (Server-Sent Events) an
 
 ## Screenshots
 
-_TODO_
+Taken on the phone (375px) and big screen (1920px) in the pull request for issue #40.
 
 ## Look and feel
 

@@ -18,6 +18,7 @@ import {
   IDEMPOTENCY_KEY_HEADER,
   IF_MATCH_HEADER,
   IssuedTokenResponseSchema,
+  LiveDisplayResponseSchema,
   OfficialsListResponseSchema,
   MeetingResponseSchema,
   OfficialResponseSchema,
@@ -56,6 +57,7 @@ import {
   type EntryOfficialResponse,
   type HealthResponse,
   type IssuedTokenResponse,
+  type LiveDisplayResponse,
   type OfficialsListResponse,
   type MeetingResponse,
   type OfficialResponse,
@@ -544,6 +546,18 @@ export async function fetchRace(raceId: string): Promise<RaceResponse> {
 export async function fetchRaceResults(raceId: string): Promise<RaceResultsResponse> {
   return requestJson(`/api/v1/races/${raceId}/results`, { method: "GET" }, (data) =>
     RaceResultsResponseSchema.parse(data),
+  );
+}
+
+export async function fetchLiveDisplay(
+  meetingId: string,
+  eventNo?: number,
+): Promise<LiveDisplayResponse> {
+  const query = eventNo === undefined ? "" : `?eventNo=${eventNo}`;
+  return requestJson(
+    `/api/v1/live/${encodeURIComponent(meetingId)}/display${query}`,
+    { method: "GET" },
+    (data) => LiveDisplayResponseSchema.parse(data),
   );
 }
 

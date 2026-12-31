@@ -46,7 +46,11 @@ export function OfficialLoginPage() {
           return;
         }
         setState({ kind: "done", meetingId: me.meetingId });
-        window.location.replace(`/meetings/${me.meetingId}/entries`);
+        window.location.replace(
+          me.roles.length > 0 && me.roles.every((role) => role === "live_screen")
+            ? `/meetings/${me.meetingId}/live`
+            : `/meetings/${me.meetingId}/entries`,
+        );
       } catch (error) {
         if (cancelled) {
           return;
