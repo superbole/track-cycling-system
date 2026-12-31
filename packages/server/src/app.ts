@@ -1,3 +1,4 @@
+import { registerSetupBundleRoutes } from "./setup-bundle/index.js";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import type { KeyObject } from "node:crypto";
@@ -161,6 +162,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     await registerResultsRoutes(app, routeOpts);
 
     await registerRecordRoutes(app, routeOpts);
+
+    await registerSetupBundleRoutes(app, routeOpts);
   }
 
   const webDistPath = options.webDistPath;

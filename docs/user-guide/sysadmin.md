@@ -133,6 +133,22 @@ Until TLS is in front of the app, phones can still reach `http://<lan-ip>:8080` 
 
 `localhost` is a secure context in browsers, so a solo phone opening `http://localhost:<port>` does **not** need a TLS certificate (see Option 4). The same plain-HTTP cookie rule applies.
 
+### Move a meeting from the cloud to the race laptop (setup bundle)
+
+One device runs a meeting; there is no two-way sync (SPEC.md 2.6). Do this once, at home, before race day.
+
+1. **Export on the cloud server.** Signed in as System Admin, call `GET /api/v1/meetings/{id}/setup-bundle` and save the JSON. It holds the meeting, categories, officials and roles, riders and entries, programme, start lists and records. It never holds QR tokens, sessions, signing keys or the audit log.
+2. **Preview on the laptop.** Sign in as System Admin on the laptop and `POST` the file to `/api/v1/setup-bundle/import?dry_run=true`. The answer lists, for each section, how many rows would be added, changed, removed or left alone. Nothing is written. Leaving out `dry_run` is also a preview.
+3. **Apply.** Once the preview looks right, send the same file with `dry_run=false`. The reply shows what changed, and the import is written to the audit log.
+4. **Generate QR codes on the laptop, after the import.** Each QR contains the laptop's address and is signed with the laptop's key, so cloud QR codes will not work there.
+
+Things to know:
+
+- Import is **refused** (`409 import_refused_race_started`) once any race in the meeting on the laptop has gone past `start_list`, or if the bundle itself contains such a race. Race results are not part of a bundle.
+- Entries, races, start lists and records for the meeting are replaced with the bundle's. Categories, riders and officials are added or updated, never deleted; officials on the laptop that are not in the bundle are left as they are (the preview warns you).
+- Race Secretary, PC and Race Director may also run the export and import for their own meeting; System Admin is needed for first setup, when the meeting does not yet exist on the laptop.
+- Re-importing the same bundle is safe: the preview then shows no changes.
+
 ### Audit and wipe
 
 - [x] Open `/admin/audit` while signed in as System Admin to read the append-only audit log (who, what, when, before/after, reason). Other roles get 403; signed-out callers get 401.
