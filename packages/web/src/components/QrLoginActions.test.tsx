@@ -35,6 +35,10 @@ describe("QrLoginActions", () => {
     const link = screen.getByTestId("qr-open-here");
     expect(link).toHaveAttribute("href", loginUrl);
     expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute(
+      "aria-label",
+      "Open on this device as Synthetic Judge, opens in a new tab",
+    );
     expect(link).toHaveAttribute("rel", expect.stringContaining("noopener"));
     expect(screen.getByText(/signs this browser in as Synthetic Judge/)).toBeInTheDocument();
   });
@@ -44,7 +48,7 @@ describe("QrLoginActions", () => {
     expect(screen.queryByTestId("qr-sign-in-warning")).not.toBeInTheDocument();
     expect(screen.getByTestId("qr-copy-link")).toHaveAttribute(
       "aria-label",
-      "Copy login link for Synthetic Judge",
+      "Copy link for Synthetic Judge",
     );
   });
 });
