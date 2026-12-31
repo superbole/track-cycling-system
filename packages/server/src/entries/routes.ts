@@ -20,7 +20,13 @@ import {
   UpdateEntryInputSchema,
   UpdateRiderInputSchema,
 } from "@tcs/shared";
-import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import type {
+  FastifyInstance,
+  FastifyReply,
+  FastifyRequest,
+  preHandlerHookHandler,
+  preParsingAsyncHookHandler,
+} from "fastify";
 import { getMeetingById, type ResolveAuth } from "../auth/index.js";
 import { auditActorFromOfficialRequest } from "../audit/request-actor.js";
 import type { SqliteDatabase } from "../db/open.js";
@@ -172,20 +178,39 @@ export async function registerEntryRoutes(
   // Run auth, permission and meeting scope before Fastify buffers the body (#264),
   // so an unauthenticated or unauthorised caller cannot make the server read up to
   // ENTRIES_IMPORT_BODY_LIMIT_BYTES. The same guards still run in preHandler.
-  const rejectBeforeBodyRead = async (
+  const runPreHandlerGuard = (
+    guard: preHandlerHookHandler,
     request: FastifyRequest,
     reply: FastifyReply,
-    payload: unknown,
-  ): Promise<unknown> => {
-    const steps = [
-      attachAuth,
+  ): Promise<void> =>
+    new Promise<void>((resolve, reject) => {
+      const result: unknown = guard.call(app, request, reply, (err) => {
+        if (err) {
+          reject(err);
+          return;
+        }
+        resolve();
+      });
+      if (result instanceof Promise) {
+        result.then(() => resolve(), reject);
+      }
+    });
+
+  // When a guard has already sent a reply, Fastify stops the lifecycle (reply.sent),
+  // so returning no payload here is safe.
+  const rejectBeforeBodyRead: preParsingAsyncHookHandler = async (request, reply, payload) => {
+    await attachAuth(request, reply);
+    if (reply.sent) {
+      return;
+    }
+    const guardSteps = [
       guards.requirePermission("import_entries_or_records"),
       guards.requireMeetingScope,
-    ] as const;
-    for (const step of steps) {
-      await (step as (req: FastifyRequest, rep: FastifyReply) => Promise<unknown>)(request, reply);
+    ];
+    for (const guard of guardSteps) {
+      await runPreHandlerGuard(guard, request, reply);
       if (reply.sent) {
-        return reply;
+        return;
       }
     }
     return payload;
@@ -195,7 +220,7 @@ export async function registerEntryRoutes(
     "/api/v1/meetings/:meetingId/entries/import",
     {
       bodyLimit: ENTRIES_IMPORT_BODY_LIMIT_BYTES,
-      preParsing: [rejectBeforeBodyRead as never],
+      preParsing: [rejectBeforeBodyRead],
       preHandler: [
         attachAuth,
         guards.requirePermission("import_entries_or_records"),
