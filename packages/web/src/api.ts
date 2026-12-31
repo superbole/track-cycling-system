@@ -76,6 +76,9 @@ import {
   type StartListResponse,
   type UpdateStartListRiderStatusInput,
   SYSTEM_ADMIN_ROLE,
+  MintSlotCodesResponseSchema,
+  type MintSlotCodesBody,
+  type MintSlotCodesResponse,
 } from "@tcs/shared";
 import { clearAllDrafts } from "./lib/drafts";
 
@@ -517,6 +520,22 @@ export async function generateOfficialToken(
       body: JSON.stringify({ officialId }),
     },
     (data) => IssuedTokenResponseSchema.parse(data),
+  );
+}
+
+export async function mintSlotCodes(
+  meetingId: string,
+  body: MintSlotCodesBody,
+  idempotencyKey: string,
+): Promise<MintSlotCodesResponse> {
+  return requestJson(
+    `/api/v1/meetings/${meetingId}/slot-codes`,
+    {
+      method: "POST",
+      headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey },
+      body: JSON.stringify(body),
+    },
+    (data) => MintSlotCodesResponseSchema.parse(data),
   );
 }
 
