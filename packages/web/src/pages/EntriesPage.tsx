@@ -7,6 +7,7 @@ import {
   type RaceResponse,
 } from "@tcs/shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { deleteDraft, draftKey, isNoAnswerError, loadDraft, saveDraft } from "../lib/drafts";
 import {
   createEntry,
   fetchAuthMe,
@@ -86,7 +87,14 @@ export function EntriesPage({ meetingId }: EntriesPageProps) {
   const [raceNumberServerError, setRaceNumberServerError] = useState<string | null>(null);
   const [conflict, setConflict] = useState<ConflictState | null>(null);
   const [editVersionOverride, setEditVersionOverride] = useState<EditVersionOverride | null>(null);
+  const [notConfirmed, setNotConfirmed] = useState(false);
+  const [formResetCount, setFormResetCount] = useState(0);
   const idempotencyBindingRef = useRef<IdempotentWriteBinding | null>(null);
+  const lastPayloadRef = useRef<Parameters<EntryRiderFormProps["onSubmit"]>[0] | null>(null);
+  const resumedDraftRef = useRef(false);
+
+  const currentDraftKey = (state: EditorState): string =>
+    draftKey("entry", meetingId, state.kind === "edit" ? state.entry.id : "new");
 
   const resetWriteState = () => {
     idempotencyBindingRef.current = clearIdempotentWriteBinding();
@@ -127,6 +135,18 @@ export function EntriesPage({ meetingId }: EntriesPageProps) {
           categories: categories.categories,
           races: raceList.races,
         });
+        // After a reload, reopen a form that still has an unsaved draft (SPEC.md 6.4).
+        if (!resumedDraftRef.current) {
+          resumedDraftRef.current = true;
+          if (loadDraft(draftKey("entry", scopedId, "new"))) {
+            setEditor({ kind: "create" });
+          } else {
+            const withDraft = entries.find((row) => loadDraft(draftKey("entry", scopedId, row.id)));
+            if (withDraft) {
+              setEditor({ kind: "edit", entry: withDraft });
+            }
+          }
+        }
       } catch (error) {
         if (isApiError(error) && error.status === 401) {
           setPage({ kind: "denied", message: error.message });
@@ -176,6 +196,8 @@ export function EntriesPage({ meetingId }: EntriesPageProps) {
     setFormError(null);
     setRaceNumberServerError(null);
     setConflict(null);
+    setNotConfirmed(false);
+    lastPayloadRef.current = payload;
 
     const fingerprint =
       payload.mode === "create"
@@ -227,6 +249,7 @@ export function EntriesPage({ meetingId }: EntriesPageProps) {
       if (payload.mode === "create") {
         await createEntry(meetingId, payload.body, binding.key);
         resetWriteState();
+        deleteDraft(currentDraftKey(editor));
         setEditor({ kind: "closed" });
         await loadEntries({ showLoading: false });
         return;
@@ -255,6 +278,7 @@ export function EntriesPage({ meetingId }: EntriesPageProps) {
 
       await updateEntry(meetingId, payload.entryId, patch, binding.key, expectedVersion);
       resetWriteState();
+      deleteDraft(currentDraftKey(editor));
       setEditor({ kind: "closed" });
       await loadEntries({ showLoading: false });
     } catch (error) {
@@ -267,6 +291,11 @@ export function EntriesPage({ meetingId }: EntriesPageProps) {
       }
       if (isApiError(error) && error.code === "race_number_taken") {
         setRaceNumberServerError(error.message);
+        return;
+      }
+      if (isNoAnswerError(error)) {
+        // No answer: keep the same idempotency key so a retry cannot double-save.
+        setNotConfirmed(true);
         return;
       }
       setFormError(isApiError(error) ? error.message : "Save failed");
@@ -285,6 +314,36 @@ export function EntriesPage({ meetingId }: EntriesPageProps) {
     });
     setConflict(null);
     setFormError(null);
+    if (editor.kind === "edit" && editor.entry.id === conflict.serverCopy.id) {
+      // Re-base the stored draft on the server copy and remount the form from it, so the
+      // official is not asked the same keep/use-server question a second time.
+      const stored = loadDraft<Record<string, unknown>>(currentDraftKey(editor));
+      if (stored) {
+        saveDraft(currentDraftKey(editor), stored.values, conflict.serverCopy.version);
+      }
+      setEditor({ kind: "edit", entry: conflict.serverCopy });
+      setFormResetCount((n) => n + 1);
+    }
+    if (page.kind === "ok") {
+      setPage({
+        ...page,
+        entries: page.entries.map((row) =>
+          row.id === conflict.serverCopy.id ? conflict.serverCopy : row,
+        ),
+      });
+    }
+  };
+
+  const useServerCopyAfterConflict = () => {
+    if (!conflict) {
+      return;
+    }
+    deleteDraft(currentDraftKey(editor));
+    resetWriteState();
+    setConflict(null);
+    setFormError(null);
+    setEditor({ kind: "edit", entry: conflict.serverCopy });
+    setFormResetCount((n) => n + 1);
     if (page.kind === "ok") {
       setPage({
         ...page,
@@ -359,8 +418,46 @@ export function EntriesPage({ meetingId }: EntriesPageProps) {
                 {conflict.serverCopy.lastName} (entry v{conflict.serverCopy.version}, rider v
                 {conflict.serverCopy.riderVersion}).
               </p>
-              <button className="button" type="button" onClick={applyReloadFromServer}>
-                Reload entry from server
+              <div className="form__actions">
+                <button
+                  className="button"
+                  type="button"
+                  data-testid="entry-conflict-keep-draft"
+                  onClick={applyReloadFromServer}
+                >
+                  Keep my draft
+                </button>
+                <button
+                  className="button button--secondary"
+                  type="button"
+                  data-testid="entry-conflict-use-server"
+                  onClick={useServerCopyAfterConflict}
+                >
+                  Use server copy
+                </button>
+              </div>
+            </section>
+          ) : null}
+
+          {notConfirmed ? (
+            <section className="conflict" data-testid="entry-not-confirmed" role="alert">
+              <h2 className="status__heading">Not confirmed</h2>
+              <p className="status__body">
+                No answer from the server, so we do not know if this saved. Your draft is kept.
+                Retrying uses the same key, so it cannot save twice.
+              </p>
+              <button
+                className="button"
+                type="button"
+                data-testid="entry-retry"
+                disabled={pending}
+                onClick={() => {
+                  if (lastPayloadRef.current) {
+                    void onSubmit(lastPayloadRef.current);
+                  }
+                }}
+              >
+                Retry save
               </button>
             </section>
           ) : null}
@@ -375,6 +472,8 @@ export function EntriesPage({ meetingId }: EntriesPageProps) {
               )}
             </p>
             <Form
+              formKey={`${editor.kind === "edit" ? editor.entry.id : editor.kind}:${formResetCount}`}
+              draftKey={currentDraftKey(editor)}
               meetingId={meetingId}
               permissions={permissions}
               editor={editor}
@@ -451,6 +550,8 @@ export function EntriesPage({ meetingId }: EntriesPageProps) {
 }
 
 function Form({
+  formKey,
+  draftKey: formDraftKey,
   permissions,
   editor,
   page,
@@ -461,6 +562,8 @@ function Form({
   setEditor,
   meetingId,
 }: {
+  formKey: string;
+  draftKey: string;
   meetingId: string;
   permissions: {
     canWrite: boolean;
@@ -500,6 +603,8 @@ function Form({
 
   return (
     <EntryRiderForm
+      key={formKey}
+      draftKey={formDraftKey}
       mode={editor.kind}
       categories={page.categories}
       races={page.races}

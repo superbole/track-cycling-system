@@ -4,7 +4,12 @@ import type { KeyObject } from "node:crypto";
 import cookie from "@fastify/cookie";
 import rateLimit from "@fastify/rate-limit";
 import fastifyStatic from "@fastify/static";
-import { APP_VERSION, HealthResponseSchema, apiErrorResponse } from "@tcs/shared";
+import {
+  APP_VERSION,
+  HealthResponseSchema,
+  apiErrorResponse,
+  type BackupStatusResponse,
+} from "@tcs/shared";
 import Fastify, { type FastifyInstance } from "fastify";
 import { registerAuditRoutes } from "./audit/index.js";
 import {
@@ -21,6 +26,7 @@ import { registerRaceRoutes } from "./races/index.js";
 import { registerOfficialRoutes } from "./officials/index.js";
 import { registerStartListRoutes } from "./start-list/index.js";
 import { registerFinishOrderRoutes, registerResultsRoutes } from "./results/index.js";
+import { registerPointsRaceRoutes } from "./points-race/index.js";
 import { logMissingAuthConfiguration } from "./app-auth-warnings.js";
 import { registerSecurityHeaders } from "./security-headers.js";
 
@@ -55,6 +61,8 @@ export type BuildAppOptions = {
   demoMode?: boolean;
   /** TCS_PUBLIC_URL for QR login links. */
   publicUrl?: string | undefined;
+  /** Backup health for GET /api/v1/admin/backup/status. */
+  getBackupStatus?: () => BackupStatusResponse;
 };
 
 const NOT_FOUND_BODY = apiErrorResponse("not_found", "Not found");
@@ -131,6 +139,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         demoMode,
         publicUrl: options.publicUrl,
         qrPrivateKey,
+        getBackupStatus: options.getBackupStatus,
       });
 
       await registerOfficialRoutes(app, {
@@ -161,6 +170,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     await registerResultsRoutes(app, routeOpts);
 
     await registerFinishOrderRoutes(app, routeOpts);
+
+    await registerPointsRaceRoutes(app, routeOpts);
 
     await registerRecordRoutes(app, routeOpts);
   }

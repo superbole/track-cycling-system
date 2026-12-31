@@ -35,6 +35,10 @@ describe("QrLoginActions", () => {
     const link = screen.getByTestId("qr-open-here");
     expect(link).toHaveAttribute("href", loginUrl);
     expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute(
+      "aria-label",
+      "Open on this device as Synthetic Judge, opens in a new tab",
+    );
     expect(link).toHaveAttribute("rel", expect.stringContaining("noopener"));
     expect(screen.getByText(/signs this browser in as Synthetic Judge/)).toBeInTheDocument();
   });

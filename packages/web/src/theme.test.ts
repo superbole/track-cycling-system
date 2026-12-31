@@ -71,6 +71,26 @@ describe("theme tokens", () => {
   });
 });
 
+describe("static brand colours", () => {
+  // index.html and the PWA manifest cannot read CSS variables, so a test keeps them equal to --brand.
+  const brand = tokens().get("--brand")!.toLowerCase();
+  const indexHtml = readFileSync("index.html", "utf8");
+  const viteConfig = readFileSync("vite.config.ts", "utf8");
+
+  function manifestColour(key: string): string | undefined {
+    return new RegExp(`${key}:\\s*"(#[0-9a-fA-F]{6})"`).exec(viteConfig)?.[1]?.toLowerCase();
+  }
+
+  it("theme-color in index.html equals --brand", () => {
+    const m = /<meta\s+name="theme-color"\s+content="(#[0-9a-fA-F]{6})"/.exec(indexHtml);
+    expect(m?.[1]?.toLowerCase()).toBe(brand);
+  });
+
+  it.each(["theme_color", "background_color"])("manifest %s equals --brand", (key) => {
+    expect(manifestColour(key)).toBe(brand);
+  });
+});
+
 describe("live theme overrides", () => {
   it("drops tokens outside the live set and unsafe values", () => {
     expect(
