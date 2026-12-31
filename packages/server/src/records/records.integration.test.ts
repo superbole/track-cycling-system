@@ -586,6 +586,78 @@ describe("national records import", () => {
     }
   });
 
+  it("saves a partial import mapping with untouched unavailable defaults but rejects explicit bad choices (#300)", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = createNationalMeeting(db, "Partial mapping");
+      const cookie = await officialCookie(db, paths, sessionSecret, meeting.id, ["race_secretary"]);
+      const importSheet = async (csv: string, gender: "M" | "W", key: string) =>
+        app.inject({
+          method: "POST",
+          url: `/api/v1/meetings/${meeting.id}/records/import`,
+          headers: { cookie, [IDEMPOTENCY_KEY_HEADER]: key },
+          payload: {
+            fileName: "partial.csv",
+            fileBase64: Buffer.from(csv, "utf8").toString("base64"),
+            scope: "national" as const,
+            sheetGender: gender,
+          },
+        });
+      expect((await importSheet(syntheticMenCsv(), "M", "partial-m")).statusCode).toBe(200);
+      expect((await importSheet(syntheticWomenCsv(), "W", "partial-w")).statusCode).toBe(200);
+
+      const get = await app.inject({
+        method: "GET",
+        url: `/api/v1/meetings/${meeting.id}/records/mapping`,
+        headers: { cookie },
+      });
+      const body = RecordsMappingResponseSchema.parse(get.json());
+      const unavailable = body.mappings.filter(
+        (m) =>
+          m.recordCategory !== null &&
+          !body.availableRecordCategories[m.gender === "W" ? "W" : "M"].includes(m.recordCategory),
+      );
+      expect(unavailable.length).toBeGreaterThan(0);
+      expect(body.availableRecordCategories.M).not.toEqual(body.availableRecordCategories.W);
+
+      const exclude = body.mappings.find((m) => m.categoryId === "elite-men")!;
+      const ok = await app.inject({
+        method: "PUT",
+        url: `/api/v1/meetings/${meeting.id}/records/mapping`,
+        headers: { cookie, [IDEMPOTENCY_KEY_HEADER]: "partial-save" },
+        payload: {
+          version: body.version,
+          mappings: body.mappings.map((m) => ({
+            categoryId: m.categoryId,
+            recordCategory: m.categoryId === exclude.categoryId ? null : m.recordCategory,
+          })),
+        },
+      });
+      expect(ok.statusCode).toBe(200);
+      const saved = RecordsMappingResponseSchema.parse(ok.json());
+
+      const menOnly = body.availableRecordCategories.M.find(
+        (c) => !body.availableRecordCategories.W.includes(c),
+      )!;
+      const womenCat = body.mappings.find((m) => m.gender === "W" && m.recordCategory !== menOnly)!;
+      const cross = await app.inject({
+        method: "PUT",
+        url: `/api/v1/meetings/${meeting.id}/records/mapping`,
+        headers: { cookie, [IDEMPOTENCY_KEY_HEADER]: "partial-cross" },
+        payload: {
+          version: saved.version,
+          mappings: [{ categoryId: womenCat.categoryId, recordCategory: menOnly }],
+        },
+      });
+      expect(cross.statusCode).toBe(400);
+      expect(ApiErrorResponseSchema.parse(cross.json()).error.code).toBe("records_mapping_invalid");
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
   it("returns 409 when a second official saves with a stale mapping version", async () => {
     const { db, paths, sessionSecret } = await openTestDb();
     const app = await buildTestApp(db, paths, sessionSecret);

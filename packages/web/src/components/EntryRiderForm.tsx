@@ -1,5 +1,6 @@
 import {
   isNationalIdLike,
+  normalizeRaceNumber,
   type CategoryResponse,
   type CreateEntryInput,
   type EntryDiscipline,
@@ -56,6 +57,10 @@ export type EntryRiderFormProps = {
   showCsaIdField: boolean;
   pending: boolean;
   formError: string | null;
+  /** Entries already in the meeting, used for the live race number check. */
+  entries?: readonly EntryOfficialResponse[];
+  /** Server `race_number_taken` message, shown under the Race number field. */
+  raceNumberServerError?: string | null;
   onSubmit: (payload: SubmitPayload) => void;
   onCancel: () => void;
 };
@@ -107,6 +112,17 @@ function toCreateBody(values: EntryFormValues, gender: EntryRiderGender): Create
   };
 }
 
+/** Smallest positive race number not used by any entry (compared without leading zeroes). */
+function nextFreeRaceNumber(entries: readonly EntryOfficialResponse[]): string {
+  const used = new Set(entries.map((entry) => normalizeRaceNumber(entry.raceNumber)));
+  for (let n = 1; n <= 9999; n += 1) {
+    if (!used.has(String(n))) {
+      return String(n);
+    }
+  }
+  return "";
+}
+
 export function EntryRiderForm({
   mode,
   categories,
@@ -117,11 +133,34 @@ export function EntryRiderForm({
   showCsaIdField,
   pending,
   formError,
+  entries = [],
+  raceNumberServerError = null,
   onSubmit,
   onCancel,
 }: EntryRiderFormProps) {
   const [values, setValues] = useState<EntryFormValues>(() => valuesFromEntry(initial, races));
   const [localError, setLocalError] = useState<string | null>(null);
+  const [submittedRaceNumber, setSubmittedRaceNumber] = useState<string | null>(null);
+
+  const holder = useMemo(() => {
+    const normalized = normalizeRaceNumber(values.raceNumber);
+    if (!/^\d{1,4}$/.test(normalized)) {
+      return undefined;
+    }
+    return entries.find(
+      (entry) => entry.id !== initial?.id && normalizeRaceNumber(entry.raceNumber) === normalized,
+    );
+  }, [entries, initial?.id, values.raceNumber]);
+  const suggestion = useMemo(() => nextFreeRaceNumber(entries), [entries]);
+  const showServerRaceError =
+    raceNumberServerError !== null &&
+    submittedRaceNumber !== null &&
+    normalizeRaceNumber(values.raceNumber) === submittedRaceNumber;
+  const raceNumberMessage = holder
+    ? `Race number ${normalizeRaceNumber(values.raceNumber)} is already used by ${holder.firstName} ${holder.lastName}.`
+    : showServerRaceError
+      ? raceNumberServerError
+      : null;
 
   const filteredCategories = useMemo(
     () => categories.filter((category) => category.gender === values.gender),
@@ -177,6 +216,10 @@ export function EntryRiderForm({
   const onFormSubmit = (event: FormEvent) => {
     event.preventDefault();
     setLocalError(null);
+    if (holder) {
+      return;
+    }
+    setSubmittedRaceNumber(normalizeRaceNumber(values.raceNumber));
     const nationalIdError = rejectNationalIdFields(values);
     if (nationalIdError) {
       setLocalError(nationalIdError);
@@ -241,8 +284,33 @@ export function EntryRiderForm({
         required
         disabled={pending}
         value={values.raceNumber}
+        aria-invalid={raceNumberMessage ? true : undefined}
+        aria-describedby={raceNumberMessage ? "entry-race-number-error" : undefined}
         onChange={(event) => setValues({ ...values, raceNumber: event.target.value })}
       />
+      {raceNumberMessage ? (
+        <p
+          id="entry-race-number-error"
+          className="form__hint status__body--error"
+          role="alert"
+          data-testid="entry-race-number-error"
+        >
+          {raceNumberMessage}
+        </p>
+      ) : null}
+      {mode === "create" && values.raceNumber.trim() === "" && suggestion ? (
+        <p className="form__hint">
+          <button
+            type="button"
+            className="button button--secondary"
+            data-testid="entry-race-number-suggestion"
+            disabled={pending}
+            onClick={() => setValues({ ...values, raceNumber: suggestion })}
+          >
+            Use next free number: {suggestion}
+          </button>
+        </p>
+      ) : null}
 
       <div className="form__row">
         <div>
@@ -416,7 +484,7 @@ export function EntryRiderForm({
       </fieldset>
 
       <div className="form__actions">
-        <button className="button" type="submit" disabled={pending}>
+        <button className="button" type="submit" disabled={pending || Boolean(holder)}>
           {pending ? "Saving…" : mode === "create" ? "Add entry" : "Save changes"}
         </button>
         <button

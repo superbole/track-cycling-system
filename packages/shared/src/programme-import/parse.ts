@@ -1,0 +1,331 @@
+import type { CategoryResponse } from "../contracts/categories.js";
+import { DISCIPLINES, type EntryDiscipline } from "../contracts/entries.js";
+import {
+  PROGRAMME_IMPORT_MAX_ROWS,
+  type ProgrammeImportPreviewRace,
+  type ProgrammeImportRowError,
+} from "../contracts/programme-import.js";
+import type { CreateRaceInput, RaceDistanceUnit } from "../contracts/races.js";
+import { resolveDistanceFields, validateRiddenDistanceM } from "../programme/distance.js";
+
+/** Canonical header (SPEC.md 7.3). Required: all but `group_name` and `sprint_interval`. */
+export const PROGRAMME_IMPORT_HEADER = [
+  "event_no",
+  "discipline",
+  "group_name",
+  "categories",
+  "distance",
+  "unit",
+  "sprint_interval",
+] as const;
+
+const REQUIRED_COLUMNS = ["event_no", "discipline", "categories", "distance", "unit"] as const;
+
+export const PROGRAMME_IMPORT_SAMPLE_CSV = [
+  PROGRAMME_IMPORT_HEADER.join(","),
+  "1,scratch,,Elite Men,10,km,",
+  "2,points,,Elite Women,20,km,",
+  "3,points,Juniors combined,Junior Men; Junior Women,40,laps,8",
+  "4,1500m,,Elite Men,1500,m,",
+  "",
+].join("\n");
+
+export type ProgrammeImportParseOptions = {
+  /** Categories valid for the meeting level. */
+  categories: readonly CategoryResponse[];
+  trackLengthM: number;
+  /** Event numbers already in the programme. */
+  existingEventNos: ReadonlySet<number>;
+  maxRows?: number;
+};
+
+export type ProgrammeImportParseResult = {
+  valid: boolean;
+  rowCount: number;
+  errors: ProgrammeImportRowError[];
+  races: ProgrammeImportPreviewRace[];
+  /** Aligned with `races`; ready for `createRace`. */
+  inputs: CreateRaceInput[];
+};
+
+function normalizeLabel(label: string): string {
+  return label
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .replace(/^under\s+/i, "u")
+    .replace(/\bu\/(\d+)/gi, "u$1");
+}
+
+function normalizeHeader(cell: string): string {
+  return cell
+    .replace(/^\u{FEFF}/u, "")
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, "_");
+}
+
+const DISCIPLINE_ALIASES: Record<string, EntryDiscipline> = {
+  points: "points",
+  "points race": "points",
+  scratch: "scratch",
+  "scratch race": "scratch",
+  "1500m": "1500m",
+  "1500 m": "1500m",
+  "1500m rolling start": "1500m",
+};
+
+function parseDiscipline(raw: string): EntryDiscipline | undefined {
+  const key = raw.trim().toLowerCase().replace(/\s+/g, " ");
+  const alias = DISCIPLINE_ALIASES[key];
+  if (alias) {
+    return alias;
+  }
+  return DISCIPLINES.find((d) => d === key);
+}
+
+function parsePositiveInt(raw: string): number | undefined {
+  if (!/^\d+$/.test(raw.trim())) {
+    return undefined;
+  }
+  const value = Number(raw.trim());
+  return Number.isSafeInteger(value) && value > 0 ? value : undefined;
+}
+
+function parsePositiveNumber(raw: string): number | undefined {
+  const text = raw.trim().replace(",", ".");
+  if (!/^\d+(\.\d+)?$/.test(text)) {
+    return undefined;
+  }
+  const value = Number(text);
+  return Number.isFinite(value) && value > 0 ? value : undefined;
+}
+
+function resolveCategory(
+  label: string,
+  categories: readonly CategoryResponse[],
+): CategoryResponse | undefined {
+  const lowered = label.trim().toLowerCase();
+  const byId = categories.find((c) => c.id === lowered);
+  if (byId) {
+    return byId;
+  }
+  const normalized = normalizeLabel(label);
+  return categories.find((c) => normalizeLabel(c.name) === normalized);
+}
+
+/** Group name used when the file leaves it empty (names joined, SPEC.md 7.3). */
+export function generateRaceGroupName(categoryNames: readonly string[]): string {
+  return categoryNames.join(" / ");
+}
+
+/**
+ * Validate a programme sheet (already split into string cells; CSV and `.xlsx`
+ * share this path). Collects every row/column error before reporting.
+ */
+export function parseProgrammeRows(
+  rows: readonly (readonly string[])[],
+  options: ProgrammeImportParseOptions,
+): ProgrammeImportParseResult {
+  const errors: ProgrammeImportRowError[] = [];
+  const races: ProgrammeImportPreviewRace[] = [];
+  const inputs: CreateRaceInput[] = [];
+  const fail = (): ProgrammeImportParseResult => ({
+    valid: false,
+    rowCount: 0,
+    errors,
+    races: [],
+    inputs: [],
+  });
+
+  if (rows.length === 0) {
+    errors.push({ row: 0, column: "file", message: "File is empty" });
+    return fail();
+  }
+
+  const header = rows[0]!.map(normalizeHeader);
+  const index = new Map<string, number>();
+  header.forEach((name, i) => {
+    if (name && !index.has(name)) {
+      index.set(name, i);
+    }
+  });
+  for (const column of REQUIRED_COLUMNS) {
+    if (!index.has(column)) {
+      errors.push({ row: 1, column, message: `Missing required column "${column}"` });
+    }
+  }
+  if (errors.length > 0) {
+    return fail();
+  }
+
+  const cell = (row: readonly string[], column: string): string => {
+    const i = index.get(column);
+    return i === undefined ? "" : (row[i] ?? "").trim();
+  };
+
+  const dataRows: { sheetRow: number; cells: readonly string[] }[] = [];
+  rows.slice(1).forEach((cells, offset) => {
+    if (cells.every((value) => value.trim() === "")) {
+      return;
+    }
+    dataRows.push({ sheetRow: offset + 2, cells });
+  });
+
+  const maxRows = options.maxRows ?? PROGRAMME_IMPORT_MAX_ROWS;
+  if (dataRows.length > maxRows) {
+    errors.push({
+      row: 0,
+      column: "file",
+      message: `File has ${dataRows.length} races; the limit is ${maxRows} per import`,
+    });
+    return fail();
+  }
+  if (dataRows.length === 0) {
+    errors.push({ row: 0, column: "file", message: "File has no races" });
+    return fail();
+  }
+
+  const seenEventNos = new Map<number, number>();
+
+  for (const { sheetRow, cells } of dataRows) {
+    const rowErrors: ProgrammeImportRowError[] = [];
+    const bad = (column: string, message: string) =>
+      rowErrors.push({ row: sheetRow, column, message });
+
+    const eventNo = parsePositiveInt(cell(cells, "event_no"));
+    if (eventNo === undefined) {
+      bad("event_no", "Event number must be a positive whole number");
+    } else {
+      const firstRow = seenEventNos.get(eventNo);
+      if (firstRow !== undefined) {
+        bad("event_no", `Duplicate event number ${eventNo} (also on row ${firstRow})`);
+      } else {
+        seenEventNos.set(eventNo, sheetRow);
+        if (options.existingEventNos.has(eventNo)) {
+          bad("event_no", `Event number ${eventNo} is already in the programme`);
+        }
+      }
+    }
+
+    const discipline = parseDiscipline(cell(cells, "discipline"));
+    if (!discipline) {
+      bad("discipline", "Discipline must be points, scratch or 1500m");
+    }
+
+    const categoryLabels = cell(cells, "categories")
+      .split(/[;|,]/)
+      .map((label) => label.trim())
+      .filter((label) => label.length > 0);
+    const resolved: CategoryResponse[] = [];
+    if (categoryLabels.length === 0) {
+      bad("categories", "At least one category is required");
+    }
+    for (const label of categoryLabels) {
+      const category = resolveCategory(label, options.categories);
+      if (!category) {
+        bad("categories", `Unknown category "${label}" for this meeting`);
+      } else if (resolved.some((r) => r.id === category.id)) {
+        bad("categories", `Category "${category.name}" is listed twice`);
+      } else {
+        resolved.push(category);
+      }
+    }
+
+    const distanceValue = parsePositiveNumber(cell(cells, "distance"));
+    if (distanceValue === undefined) {
+      bad("distance", "Distance must be a number greater than zero");
+    }
+
+    const unitRaw = cell(cells, "unit").toLowerCase();
+    const unit: RaceDistanceUnit | undefined =
+      unitRaw === "m" || unitRaw === "km" || unitRaw === "laps" ? unitRaw : undefined;
+    if (!unit) {
+      bad("unit", "Unit must be m, km or laps");
+    }
+
+    let laps: number | undefined;
+    let distance: ReturnType<typeof resolveDistanceFields> | undefined;
+    if (distanceValue !== undefined && unit) {
+      if (unit === "laps" && !Number.isInteger(distanceValue)) {
+        bad("distance", "Distance in laps must be a whole number");
+      } else {
+        distance = resolveDistanceFields(distanceValue, unit, options.trackLengthM);
+        laps = distance.laps;
+        if (laps < 1) {
+          bad("distance", "Distance is shorter than one lap on this track");
+          distance = undefined;
+        } else {
+          const message = validateRiddenDistanceM(
+            distance.riddenDistanceM,
+            laps,
+            options.trackLengthM,
+          );
+          if (message) {
+            bad("distance", message);
+            distance = undefined;
+          }
+        }
+      }
+    }
+
+    const sprintRaw = cell(cells, "sprint_interval");
+    let sprintIntervalLaps: number | null = null;
+    if (sprintRaw !== "") {
+      const parsed = parsePositiveInt(sprintRaw);
+      if (parsed === undefined) {
+        bad("sprint_interval", "Sprint interval must be a positive whole number of laps");
+      } else if (discipline && discipline !== "points") {
+        bad("sprint_interval", "Sprint interval applies to Points Race only");
+      } else if (laps !== undefined && parsed > laps) {
+        bad("sprint_interval", `Sprint interval ${parsed} is longer than the race (${laps} laps)`);
+      } else {
+        sprintIntervalLaps = parsed;
+      }
+    }
+
+    const groupRaw = cell(cells, "group_name");
+    const generated = groupRaw === "";
+    const raceGroup = generated ? generateRaceGroupName(resolved.map((r) => r.name)) : groupRaw;
+    if (raceGroup.length > 200) {
+      bad("group_name", "Group name must be at most 200 characters");
+    }
+
+    if (rowErrors.length > 0) {
+      errors.push(...rowErrors);
+      continue;
+    }
+
+    races.push({
+      row: sheetRow,
+      eventNo: eventNo!,
+      discipline: discipline!,
+      raceGroup,
+      raceGroupGenerated: generated,
+      categories: resolved.map((r) => r.id),
+      distanceValue: distance!.distanceValue,
+      distanceUnit: distance!.distanceUnit,
+      laps: distance!.laps,
+      riddenDistanceM: distance!.riddenDistanceM,
+      sprintIntervalLaps,
+    });
+    inputs.push({
+      eventNo: eventNo!,
+      discipline: discipline!,
+      raceGroup,
+      categories: resolved.map((r) => r.id),
+      distanceValue: distance!.distanceValue,
+      distanceUnit: distance!.distanceUnit,
+      sprintIntervalLaps,
+    });
+  }
+
+  const valid = errors.length === 0;
+  return {
+    valid,
+    rowCount: dataRows.length,
+    errors,
+    races: valid ? races : [],
+    inputs: valid ? inputs : [],
+  };
+}

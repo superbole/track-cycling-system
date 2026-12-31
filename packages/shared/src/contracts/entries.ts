@@ -29,11 +29,27 @@ export const DISCIPLINES = ["points", "scratch", "1500m"] as const;
 export const DisciplineSchema = z.enum(DISCIPLINES);
 export type EntryDiscipline = z.infer<typeof DisciplineSchema>;
 
-/** Event-day race number: 1–4 digits (SPEC.md 7.1 proposed default). */
+/**
+ * Canonical form of a race number: leading zeroes are not significant, so `01`
+ * and `1` are the same number (#289). `0`/`00` canonicalise to `0`.
+ */
+export function normalizeRaceNumber(value: string): string {
+  const trimmed = value.trim();
+  if (!/^\d+$/.test(trimmed)) {
+    return trimmed;
+  }
+  return trimmed.replace(/^0+(?=\d)/, "");
+}
+
+/**
+ * Event-day race number: 1–4 digits (SPEC.md 7.1 proposed default), stored in
+ * canonical form without leading zeroes.
+ */
 export const RaceNumberSchema = z
   .string()
   .trim()
-  .regex(/^\d{1,4}$/, "Must be 1–4 digits");
+  .regex(/^\d{1,4}$/, "Must be 1–4 digits")
+  .transform(normalizeRaceNumber);
 
 const NATIONAL_ID_LIKE = /^\d{13}$/;
 
