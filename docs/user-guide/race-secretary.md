@@ -52,12 +52,14 @@ Not allowed:
 - [ ] **Who may cancel (SPEC.md 5.6):** Race Secretary before racing starts; Race Director before the programme is published; PC in any state. If you hold more than one of those roles, you may cancel when any of them allows it.
 - [ ] **Publish programme** when ready (`POST /api/v1/meetings/{id}/publish` with `Idempotency-Key` and meeting `version`). After publication, distance fields are locked for every role.
 
-API: `GET/POST /api/v1/meetings/{id}/races`, `GET/PATCH /api/v1/races/{id}`, `PATCH /api/v1/races/{id}/status`. Programme edits need Race Secretary (or PC/Race Director) permission before publication; writes use optimistic locking and idempotency like entries.
+- [ ] **Import programme** (button on the draft Programme page, `/meetings/{meetingId}/programme/import`): add many races from an `.xlsx` or `.csv` file. Download the sample, fill in `event_no`, `discipline`, `group_name` (leave empty to build it from the categories), `categories` (separate several with `;`), `distance`, `unit` and optional `sprint_interval` (Points Race only). Run **Dry run** to preview every race with its computed laps and to see row and column errors (unknown categories, duplicate event numbers in the file or already in the programme). Nothing is saved until you press **Import programme**; the import is all-or-nothing and is refused after publication. Works offline at the venue. Limit: 500 races per file.
+
+API: `GET /api/v1/programme/sample.csv`, `POST /api/v1/meetings/{id}/programme/import` (`?dry_run=true` to preview; commit needs `Idempotency-Key`). `GET/POST /api/v1/meetings/{id}/races`, `GET/PATCH /api/v1/races/{id}`, `PATCH /api/v1/races/{id}/status`. Programme edits need Race Secretary (or PC/Race Director) permission before publication; writes use optimistic locking and idempotency like entries.
 
 ### Entries
 
 - Canonical categories are seeded, including U23 Men and U23 Women as national-level-only sub-classifications of Elite (`parent_category_id`).
-- Race numbers are unique within a meeting.
+- Race numbers are unique within a meeting. Leading zeroes do not count: `01` and `1` are the same number, and numbers are saved without leading zeroes.
 - Optional CSA ID is stored for official use and is never shown on the live screen. National ID numbers are never stored.
 - API: `GET/POST /api/v1/meetings/{id}/entries`, `PATCH /api/v1/meetings/{id}/entries/{entryId}`, and rider read/edit under `/riders`. Writes need Race Secretary (or PC) permission, meeting scope, `Idempotency-Key`, and a version on edits.
 - [x] **Add or edit day entries** in the app at `/meetings/{meetingId}/entries` after QR sign-in (Race Secretary or PC).
@@ -67,6 +69,7 @@ API: `GET/POST /api/v1/meetings/{id}/races`, `GET/PATCH /api/v1/races/{id}`, `PA
 1. Open **Entries** from the home screen after QR login, or go to `/meetings/{meetingId}/entries`.
 2. Tap **Add rider** or **Edit** on an existing row.
 3. Fill in race number, names, gender (Men or Women), category, province/club, optional CSA ID, and events (Points, Scratch, 1500 m). There is no national ID field; a 13-digit lookalike in any text box is rejected.
+   While you type the race number, the form checks it against the meeting: if another rider already has it, a message under the field names that rider and **Add entry** / **Save changes** stays disabled until you change it (typing `12` while `1` is used is fine). On a new rider, **Use next free number** fills in the lowest unused number. If the server still rejects a duplicate (for example two officials saving at once), the message appears under Race number and your other entries are kept.
 4. **Category, gender, and events:** The app loads programme races and locks category, gender, and events when a relevant start list is closed or racing has started (same category and discipline eligibility as the start list). Race Secretary may still fix names, club, race number, and CSA ID after close. Only the PC may add or remove riders, change events, or change category or gender once locked.
 5. Tap **Save**. The app sends an `Idempotency-Key` and the entry `version` (and `If-Match`). The PATCH includes only fields you changed. When a rider field (name, gender, or CSA ID) changes, the request also sends `riderVersion` from the version you last loaded or reloaded from the server.
 
@@ -91,6 +94,7 @@ API: `GET/POST /api/v1/meetings/{id}/races`, `GET/PATCH /api/v1/races/{id}`, `PA
 1. Open **Records** from the home screen or **Entries** nav (`/meetings/{meetingId}/records`).
 2. **Import file:** upload the Cycling SA workbook (`.xlsx`) or a CSV export. V1 reads the men's and women's **1500 m (Rolling Start)** blocks only. Use dry run, fix errors, then commit (audited, idempotent).
 3. **Category mapping:** match each event category to a workbook category (for example Masters Women Open → Open Masters). Leave **Excluded** for bands you do not use (for example 30–34). Finish mapping before the PC locks records.
+   - If a default (or saved) band was not in your imported workbook for that gender (for example after a partial import), the row shows a red note and the band is labelled **not in imported records**. You can still save other changes; the unchanged value is kept. Choosing a different unavailable band is rejected with **400** `records_mapping_invalid`.
    - `GET .../records/mapping` returns a meeting-level **`version`**. Every `PUT` must send that `version`; if another official saved first, the server responds with **409 Conflict** and the current mapping so you can reload and retry (same pattern as meeting entry versions).
    - Only men's and women's event categories can be mapped to a workbook band; unknown category ids or record bands are rejected before save.
 4. **Dry run** responses list **`lockedUnchanged`** when a locked record keeps the same time but incoming holder, location, or date differ (the row stays unchanged; this is informational, not a hard error). **`lockedConflicts`** still block a time change on a locked row.

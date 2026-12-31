@@ -1,4 +1,5 @@
 import {
+  normalizeRaceNumber,
   parseEntriesCsv,
   type EntriesImportCommitResponse,
   type PermissionAction,
@@ -11,7 +12,9 @@ import { createEntry, listCategories, listEntriesForMeeting } from "./store.js";
 import { assertAddScratchPermission, loadMeetingWriteRaces } from "./write-guards.js";
 
 export function buildExistingRaceNumberSet(db: SqliteDatabase, meetingId: string): Set<string> {
-  return new Set(listEntriesForMeeting(db, meetingId).map((entry) => entry.raceNumber));
+  return new Set(
+    listEntriesForMeeting(db, meetingId).map((entry) => normalizeRaceNumber(entry.raceNumber)),
+  );
 }
 
 export function parseMeetingEntriesCsv(

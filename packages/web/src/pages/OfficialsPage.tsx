@@ -19,6 +19,7 @@ import {
   updateOfficial,
 } from "../api";
 import { DemoRoleBanner } from "../components/DemoRoleBanner";
+import { QrLoginActions } from "../components/QrLoginActions";
 import { newIdempotencyKey } from "../lib/idempotency";
 import { resolveIdempotencyKey, type IdempotentWriteBinding } from "../lib/idempotentWrite";
 import { OFFICIAL_ROLE_LABELS } from "../lib/officialRoleLabels.js";
@@ -525,6 +526,14 @@ export function OfficialsPage({ meetingId }: OfficialsPageProps) {
                       src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(item.token.qrSvg)}`}
                     />
                     <p className="qr-print__url">{item.token.loginUrl}</p>
+                    <QrLoginActions
+                      loginUrl={item.token.loginUrl}
+                      who={
+                        item.isLiveScreen
+                          ? "the combined live screen"
+                          : (item.personName ?? "this official")
+                      }
+                    />
                   </>
                 ) : (
                   <p className="status__body status__body--error">Generate a token first</p>

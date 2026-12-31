@@ -1,5 +1,6 @@
 import {
   isNationalIdLike,
+  normalizeRaceNumber,
   type CategoryResponse,
   type CreateEntryInput,
   type EntryDiscipline,
@@ -57,10 +58,10 @@ export type EntryRiderFormProps = {
   showCsaIdField: boolean;
   pending: boolean;
   formError: string | null;
-  /** API error code for `formError`; `race_number_taken` is shown under Race number. */
-  formErrorCode?: string | null;
-  /** Race numbers already used in this meeting (the edited entry's own number is ignored). */
-  takenRaceNumbers?: readonly string[];
+  /** Entries already in the meeting, used for the live race number check. */
+  entries?: readonly EntryOfficialResponse[];
+  /** Server `race_number_taken` message, shown under the Race number field. */
+  raceNumberServerError?: string | null;
   onSubmit: (payload: SubmitPayload) => void;
   onCancel: () => void;
 };
@@ -109,6 +110,17 @@ function toCreateBody(values: EntryFormValues, gender: EntryRiderGender): Create
   };
 }
 
+/** Smallest positive race number not used by any entry (compared without leading zeroes). */
+function nextFreeRaceNumber(entries: readonly EntryOfficialResponse[]): string {
+  const used = new Set(entries.map((entry) => normalizeRaceNumber(entry.raceNumber)));
+  for (let n = 1; n <= 9999; n += 1) {
+    if (!used.has(String(n))) {
+      return String(n);
+    }
+  }
+  return "";
+}
+
 export function EntryRiderForm({
   mode,
   categories,
@@ -118,8 +130,8 @@ export function EntryRiderForm({
   showCsaIdField,
   pending,
   formError,
-  formErrorCode = null,
-  takenRaceNumbers = [],
+  entries = [],
+  raceNumberServerError = null,
   onSubmit,
   onCancel,
 }: EntryRiderFormProps) {
@@ -127,16 +139,36 @@ export function EntryRiderForm({
   const [localError, setLocalError] = useState<FieldError | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const [focusTick, setFocusTick] = useState(0);
-  // Server error the user has since edited away from; hidden until the next submit.
-  const [dismissedServerKey, setDismissedServerKey] = useState("");
+  const [submittedRaceNumber, setSubmittedRaceNumber] = useState<string | null>(null);
+
+  const holder = useMemo(() => {
+    const normalized = normalizeRaceNumber(values.raceNumber);
+    if (!/^\d{1,4}$/.test(normalized)) {
+      return undefined;
+    }
+    return entries.find(
+      (entry) => entry.id !== initial?.id && normalizeRaceNumber(entry.raceNumber) === normalized,
+    );
+  }, [entries, initial?.id, values.raceNumber]);
+  const suggestion = useMemo(() => nextFreeRaceNumber(entries), [entries]);
+  const showServerRaceError =
+    raceNumberServerError !== null &&
+    submittedRaceNumber !== null &&
+    normalizeRaceNumber(values.raceNumber) === submittedRaceNumber;
+  const raceNumberMessage = holder
+    ? `Race number ${normalizeRaceNumber(values.raceNumber)} is already used by ${holder.firstName} ${holder.lastName}.`
+    : showServerRaceError
+      ? raceNumberServerError
+      : null;
+  // A server error the user has not yet edited away from, shown where it belongs.
+  const serverFocusKey = `${formError ?? ""}|${showServerRaceError ? raceNumberServerError : ""}`;
 
   // Move focus to the first invalid field (or the error text) when a submit fails.
-  const serverErrorKey = formError ? `${formErrorCode ?? ""}:${formError}` : "";
   useEffect(() => {
-    if (focusTick > 0 || serverErrorKey) {
+    if (focusTick > 0 || serverFocusKey !== "|") {
       focusFirstError(formRef.current);
     }
-  }, [focusTick, serverErrorKey]);
+  }, [focusTick, serverFocusKey]);
 
   const fail = (error: FieldError) => {
     setLocalError(error);
@@ -184,19 +216,14 @@ export function EntryRiderForm({
   const onFormSubmit = (event: FormEvent) => {
     event.preventDefault();
     setLocalError(null);
-    setDismissedServerKey("");
+    if (holder) {
+      setFocusTick((tick) => tick + 1);
+      return;
+    }
+    setSubmittedRaceNumber(normalizeRaceNumber(values.raceNumber));
     const nationalIdError = rejectNationalIdFields(values);
     if (nationalIdError) {
       fail(nationalIdError);
-      return;
-    }
-    const enteredNumber = values.raceNumber.trim();
-    const ownNumber = initial?.raceNumber;
-    if (enteredNumber && enteredNumber !== ownNumber && takenRaceNumbers.includes(enteredNumber)) {
-      fail({
-        field: "raceNumber",
-        message: `Race number ${enteredNumber} is already used in this meeting. Choose another.`,
-      });
       return;
     }
     if (values.events.length === 0) {
@@ -232,12 +259,10 @@ export function EntryRiderForm({
   };
 
   // A local (client-side) error is newer than the last server error once shown.
-  const serverField: EntryFormField | null =
-    formErrorCode === "race_number_taken" ? "raceNumber" : null;
   const active: FieldError | null = localError
     ? localError
-    : formError && serverErrorKey !== dismissedServerKey
-      ? { field: serverField, message: formError }
+    : formError
+      ? { field: null, message: formError }
       : null;
   const errorFor = (field: EntryFormField): string | null =>
     active?.field === field ? active.message : null;
@@ -269,17 +294,35 @@ export function EntryRiderForm({
         required
         disabled={pending}
         value={values.raceNumber}
-        aria-invalid={invalid("raceNumber")}
-        aria-describedby={describe("raceNumber")}
+        aria-invalid={raceNumberMessage || invalid("raceNumber") ? true : undefined}
+        aria-describedby={describedBy(
+          raceNumberMessage && "entry-race-number-error",
+          errorFor("raceNumber") && "entry-raceNumber-error",
+        )}
         onChange={(event) => {
           setLocalError(null);
-          if (serverField === "raceNumber") {
-            setDismissedServerKey(serverErrorKey);
-          }
           setValues({ ...values, raceNumber: event.target.value });
         }}
       />
+      <InlineError
+        id="entry-race-number-error"
+        message={raceNumberMessage}
+        testId="entry-race-number-error"
+      />
       {fieldError("raceNumber")}
+      {mode === "create" && values.raceNumber.trim() === "" && suggestion ? (
+        <p className="form__hint">
+          <button
+            type="button"
+            className="button button--secondary"
+            data-testid="entry-race-number-suggestion"
+            disabled={pending}
+            onClick={() => setValues({ ...values, raceNumber: suggestion })}
+          >
+            Use next free number: {suggestion}
+          </button>
+        </p>
+      ) : null}
 
       <div className="form__row">
         <div>
@@ -457,7 +500,7 @@ export function EntryRiderForm({
       <InlineError id="entry-form-action-error" message={generalError} testId="entry-form-error" />
 
       <div className="form__actions">
-        <button className="button" type="submit" disabled={pending}>
+        <button className="button" type="submit" disabled={pending || Boolean(holder)}>
           {pending ? "Saving…" : mode === "create" ? "Add entry" : "Save changes"}
         </button>
         <button
