@@ -174,8 +174,8 @@ describe("OfficialsPage confirmations", () => {
     expect(screen.queryByTestId("qr-sign-in-warning")).not.toBeInTheDocument();
     expect(screen.getAllByTestId("qr-copy-link")).toHaveLength(2);
     expect(screen.getAllByTestId("qr-open-here")).toHaveLength(2);
-    expect(screen.getByLabelText("Copy login link for Synthetic Judge")).toBeInTheDocument();
-    expect(screen.getByLabelText("Copy login link for Synthetic Referee")).toBeInTheDocument();
+    expect(screen.getByLabelText("Copy link for Synthetic Judge")).toBeInTheDocument();
+    expect(screen.getByLabelText("Copy link for Synthetic Referee")).toBeInTheDocument();
     expect(screen.getAllByTestId("qr-open-here")[0]).toHaveAttribute(
       "href",
       "https://tcs.example.test/login?t=synthetic",
