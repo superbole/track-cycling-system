@@ -133,7 +133,9 @@ describe("ProgrammeImportPage", () => {
 
   it("refuses the page after publication", async () => {
     vi.mocked(api.fetchAuthMe).mockResolvedValue(secretary);
-    vi.mocked(api.fetchMeeting).mockResolvedValue(meeting("2026-01-01T00:00:00.000Z"));
+    vi.mocked(api.fetchMeeting).mockResolvedValue(
+      meeting(new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()),
+    );
     vi.mocked(api.fetchRaces).mockResolvedValue({ races: [] });
     render(<ProgrammeImportPage meetingId={meetingId} />);
     await waitFor(() =>
