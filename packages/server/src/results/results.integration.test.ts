@@ -483,6 +483,7 @@ describe("GET /api/v1/races/:raceId/results (issue #36)", () => {
       expect(created.statusCode).toBe(201);
       const race = RaceResponseSchema.parse(created.json());
       const rider = await createEntry(app, meeting.id, pc, "201", "elite-men");
+      putOnStartList(db, race.id, [rider.id]);
       db.prepare(`UPDATE Race SET status = 'provisional' WHERE id = ?`).run(race.id);
 
       const score = (timeMs: number) =>
