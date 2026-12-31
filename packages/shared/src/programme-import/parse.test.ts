@@ -1,0 +1,78 @@
+import { describe, expect, it } from "vitest";
+import { CANONICAL_CATEGORIES, type CategoryResponse } from "../contracts/categories.js";
+import { parseCsvRows } from "../entries-csv/rfc4180.js";
+import { PROGRAMME_IMPORT_SAMPLE_CSV, parseProgrammeRows } from "./parse.js";
+
+const categories = CANONICAL_CATEGORIES.map((c) => ({ ...c })) as unknown as CategoryResponse[];
+
+const base = { categories, trackLengthM: 250, existingEventNos: new Set<number>() };
+const HEADER = "event_no,discipline,group_name,categories,distance,unit,sprint_interval";
+
+function parse(lines: string[], opts: Partial<typeof base> & { maxRows?: number } = {}) {
+  return parseProgrammeRows(parseCsvRows([HEADER, ...lines].join("\n")), { ...base, ...opts });
+}
+
+describe("parseProgrammeRows", () => {
+  it("accepts the sample template and computes laps", () => {
+    const result = parseProgrammeRows(parseCsvRows(PROGRAMME_IMPORT_SAMPLE_CSV), base);
+    expect(result.errors).toEqual([]);
+    expect(result.valid).toBe(true);
+    expect(result.races).toHaveLength(4);
+    expect(result.races[0]).toMatchObject({
+      laps: 40,
+      raceGroup: "Elite Men",
+      raceGroupGenerated: true,
+    });
+    expect(result.races[2]).toMatchObject({
+      categories: ["junior-men", "junior-women"],
+      sprintIntervalLaps: 8,
+      raceGroupGenerated: false,
+    });
+  });
+
+  it("reports unknown category, bad unit and bad discipline per column", () => {
+    const result = parse(["1,sprint,,Nope Men,10,furlongs,"]);
+    expect(result.valid).toBe(false);
+    expect(result.errors.map((e) => `${e.row}:${e.column}`)).toEqual([
+      "2:discipline",
+      "2:categories",
+      "2:unit",
+    ]);
+  });
+
+  it("flags duplicate event numbers in the file and against the programme", () => {
+    const result = parse(
+      [
+        "1,scratch,,Elite Men,10,km,",
+        "1,scratch,,Elite Women,10,km,",
+        "2,scratch,,Elite Men,10,km,",
+      ],
+      {
+        existingEventNos: new Set([2]),
+      },
+    );
+    expect(result.errors.map((e) => e.message)).toEqual([
+      "Duplicate event number 1 (also on row 2)",
+      "Event number 2 is already in the programme",
+    ]);
+  });
+
+  it("rejects sprint interval on non-points and over-long intervals", () => {
+    const result = parse(["1,scratch,,Elite Men,10,km,5", "2,points,,Elite Men,10,laps,20"]);
+    expect(result.errors.map((e) => e.column)).toEqual(["sprint_interval", "sprint_interval"]);
+  });
+
+  it("requires columns and respects the row limit", () => {
+    expect(parseProgrammeRows([["event_no"]], base).errors.length).toBe(4);
+    const limited = parse(["1,scratch,,Elite Men,10,km,", "2,scratch,,Elite Men,10,km,"], {
+      maxRows: 1,
+    });
+    expect(limited.valid).toBe(false);
+    expect(limited.errors[0]?.message).toContain("limit");
+  });
+
+  it("skips blank rows and rejects shorter-than-one-lap distances", () => {
+    const result = parse(["", "1,scratch,,Elite Men,100,m,"]);
+    expect(result.errors[0]).toMatchObject({ row: 3, column: "distance" });
+  });
+});

@@ -6,6 +6,8 @@ import {
   CreateEntryInputSchema,
   CreateRaceInputSchema,
   EntriesImportDryRunResponseSchema,
+  ProgrammeImportDryRunResponseSchema,
+  ProgrammeImportResponseSchema,
   EntriesImportResponseSchema,
   EntriesListResponseSchema,
   EntryOfficialResponseSchema,
@@ -40,6 +42,8 @@ import {
   type CreateMeetingInput,
   type CreateMeetingOfficialBody,
   type EntriesImportDryRunResponse,
+  type ProgrammeImportDryRunResponse,
+  type ProgrammeImportResponse,
   type EntriesImportResponse,
   type EntriesListResponse,
   type EntryOfficialResponse,
@@ -358,6 +362,46 @@ export async function commitEntriesImport(
       headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey },
     },
     (data) => EntriesImportResponseSchema.parse(data),
+  );
+}
+
+export async function downloadSampleProgrammeCsv(): Promise<Blob> {
+  const response = await fetch("/api/v1/programme/sample.csv", {
+    method: "GET",
+    credentials: "same-origin",
+  });
+  if (!response.ok) {
+    throw await parseError(response);
+  }
+  return response.blob();
+}
+
+export async function dryRunProgrammeImport(
+  meetingId: string,
+  fileName: string,
+  fileBase64: string,
+): Promise<ProgrammeImportDryRunResponse> {
+  return requestJson(
+    `/api/v1/meetings/${encodeId(meetingId)}/programme/import?dry_run=true`,
+    { method: "POST", body: JSON.stringify({ fileName, fileBase64 }) },
+    (data) => ProgrammeImportDryRunResponseSchema.parse(data),
+  );
+}
+
+export async function commitProgrammeImport(
+  meetingId: string,
+  fileName: string,
+  fileBase64: string,
+  idempotencyKey: string,
+): Promise<ProgrammeImportResponse> {
+  return requestJson(
+    `/api/v1/meetings/${encodeId(meetingId)}/programme/import`,
+    {
+      method: "POST",
+      body: JSON.stringify({ fileName, fileBase64 }),
+      headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey },
+    },
+    (data) => ProgrammeImportResponseSchema.parse(data),
   );
 }
 

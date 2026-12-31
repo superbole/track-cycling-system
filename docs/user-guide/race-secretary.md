@@ -52,7 +52,9 @@ Not allowed:
 - [ ] **Who may cancel (SPEC.md 5.6):** Race Secretary before racing starts; Race Director before the programme is published; PC in any state. If you hold more than one of those roles, you may cancel when any of them allows it.
 - [ ] **Publish programme** when ready (`POST /api/v1/meetings/{id}/publish` with `Idempotency-Key` and meeting `version`). After publication, distance fields are locked for every role.
 
-API: `GET/POST /api/v1/meetings/{id}/races`, `GET/PATCH /api/v1/races/{id}`, `PATCH /api/v1/races/{id}/status`. Programme edits need Race Secretary (or PC/Race Director) permission before publication; writes use optimistic locking and idempotency like entries.
+- [ ] **Import programme** (button on the draft Programme page, `/meetings/{meetingId}/programme/import`): add many races from an `.xlsx` or `.csv` file. Download the sample, fill in `event_no`, `discipline`, `group_name` (leave empty to build it from the categories), `categories` (separate several with `;`), `distance`, `unit` and optional `sprint_interval` (Points Race only). Run **Dry run** to preview every race with its computed laps and to see row and column errors (unknown categories, duplicate event numbers in the file or already in the programme). Nothing is saved until you press **Import programme**; the import is all-or-nothing and is refused after publication. Works offline at the venue. Limit: 500 races per file.
+
+API: `GET /api/v1/programme/sample.csv`, `POST /api/v1/meetings/{id}/programme/import` (`?dry_run=true` to preview; commit needs `Idempotency-Key`). `GET/POST /api/v1/meetings/{id}/races`, `GET/PATCH /api/v1/races/{id}`, `PATCH /api/v1/races/{id}/status`. Programme edits need Race Secretary (or PC/Race Director) permission before publication; writes use optimistic locking and idempotency like entries.
 
 ### Entries
 

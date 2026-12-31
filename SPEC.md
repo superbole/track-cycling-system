@@ -708,6 +708,9 @@ Pending TD notes:
 | GET | `/api/v1/entries/sample.csv` | `import_entries_or_records` | Download sample entries CSV (decided). Path override: `TCS_SAMPLE_ENTRIES_CSV`. |
 | POST | `/api/v1/meetings/{id}/entries/import?dry_run=true` | `import_entries_or_records` | Validate CSV (`dry_run` query `true` or `1` only), return row errors |
 | POST | `/api/v1/meetings/{id}/entries/import` | `import_entries_or_records` + entry write rules per row | Commit import (max 5 MiB CSV UTF-8; `ENTRIES_IMPORT_MAX_ROWS` = 5_000 data rows on dry run and commit) |
+| GET | `/api/v1/programme/sample.csv` | `build_programme_before_publication` | Download sample programme CSV (section 7.3) |
+| POST | `/api/v1/meetings/{id}/programme/import?dry_run=true` | `build_programme_before_publication` | Validate and preview a programme file (`{ fileName, fileBase64 }`), return races and row errors |
+| POST | `/api/v1/meetings/{id}/programme/import` | `build_programme_before_publication` | Commit the programme import, all-or-nothing (section 7.3) |
 | GET | `/api/v1/categories` | `view_races` | List canonical category definitions |
 | GET | `/api/v1/meetings/{id}/categories` | `view_races` | List categories for the meeting's level |
 | GET | `/api/v1/meetings/{id}/entries` | `view_races` | List entries for the meeting |
@@ -811,7 +814,7 @@ General: mobile-first, large tap targets (at least 48 px), high contrast, large 
 
 ---
 
-## 7. Import Formats (Entries CSV & National Records)
+## 7. Import Formats (Entries CSV, National Records & Programme)
 
 ### 7.1 Entries CSV (decided 24 Dec)
 
@@ -852,6 +855,15 @@ race_number,first_name,last_name,gender,category,province_or_club,csa_id,events
 
 ---
 
+### 7.3 Programme import (V1, proposed default)
+
+- Races can be bulk-added from an `.xlsx` (first sheet) or `.csv` file on the draft Programme page (**Import programme**). Same people and rule as building the programme by hand: `build_programme_before_publication`, refused with **409** `programme_locked` once the programme is published.
+- Columns (header row, case-insensitive): `event_no`, `discipline` (`points`, `scratch`, `1500m`), `group_name` (optional), `categories` (one or more category ids or names, separated by `;`), `distance`, `unit` (`m`, `km`, `laps`), `sprint_interval` (optional, Points Race only). An empty `group_name` is built from the category names joined with " / " (the shared naming rule of issue #293 may replace this).
+- Dry run first: previews every race with computed laps and ridden distance, and lists every row/column error (invalid values, unknown categories for the meeting level, duplicate event numbers in the file or against the existing programme). Nothing is saved until the official confirms.
+- Commit re-validates against the current programme and creates all races in one transaction (all-or-nothing). It needs an `Idempotency-Key` (**400** `idempotency_key_required` when missing) and writes one `programme.import` audit row. Import only adds races; it never edits or replaces existing ones.
+- Limits: 4 MiB upload (base64 JSON body), 16 MiB uncompressed `.xlsx`, `PROGRAMME_IMPORT_MAX_ROWS` = 500 races per file.
+- A downloadable sample is served by the API (`GET /api/v1/programme/sample.csv`); it works fully offline.
+
 ## 8. Security, POPIA, Audit Trail & Non-Functional Requirements
 
 ### 8.1 Security
@@ -889,7 +901,7 @@ race_number,first_name,last_name,gender,category,province_or_club,csa_id,events
 - A full laptop wipe is the only way audit rows are removed, because they contain personal data. The new audit log starts with an entry recording the wipe (**design review**).
 - Records who (token, role, name), what (action, entity, before/after), when (server time), and reason where given.
 - Logged: result entries and corrections, status changes, state changes, sign-offs, reopens, imports, token issue/revoke, record locks, demo-mode switches, backups, restores, wipes.
-- **Entry and rider write actions (V0.2):** `entry.create`, `entry.update` (structural programme change), `entry.correct` (correction fields only), `entry.change_category`, and `entries.import`. Rider `PATCH` corrections use the same `entry.*` action names (not `rider.update`), with `entity` `rider` where the rider row changed.
+- **Entry and rider write actions (V0.2):** `entry.create`, `entry.update` (structural programme change), `entry.correct` (correction fields only), `entry.change_category`, and `entries.import`. Programme bulk import writes `programme.import`. Rider `PATCH` corrections use the same `entry.*` action names (not `rider.update`), with `entity` `rider` where the rider row changed.
 - **Viewable by System Admin only** (decided 24 Dec).
 
 ### 8.4 Non-functional requirements
