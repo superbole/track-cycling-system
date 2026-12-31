@@ -21,6 +21,7 @@ import {
 import { DemoRoleBanner } from "../components/DemoRoleBanner";
 import { officialEyebrowFromAuth } from "../lib/officialRoleLabels.js";
 import { EntryRiderForm, type EntryRiderFormProps } from "../components/EntryRiderForm";
+import { hasProgramme } from "../lib/entryEventOptions";
 import { buildEntryUpdatePatch, entryWriteFingerprint } from "../lib/entryWritePayload";
 import {
   canAddOrEditEntries,
@@ -365,7 +366,16 @@ export function EntriesPage({ meetingId }: EntriesPageProps) {
           ) : null}
 
           <section className="status">
+            <p className="status__body" data-testid="entries-order-hint">
+              Recommended order: build the programme first, then take entries.{" "}
+              {hasProgramme(page.races) ? null : (
+                <a href={`/meetings/${meetingId}/programme`} data-testid="entries-programme-link">
+                  No races yet — open Programme
+                </a>
+              )}
+            </p>
             <Form
+              meetingId={meetingId}
               permissions={permissions}
               editor={editor}
               page={page}
@@ -449,7 +459,9 @@ function Form({
   raceNumberServerError,
   onSubmit,
   setEditor,
+  meetingId,
 }: {
+  meetingId: string;
   permissions: {
     canWrite: boolean;
     roles: ReturnType<typeof effectiveOfficialRoles>;
@@ -491,6 +503,7 @@ function Form({
       mode={editor.kind}
       categories={page.categories}
       races={page.races}
+      meetingId={meetingId}
       roles={permissions.roles}
       {...(editor.kind === "edit" ? { initial: editor.entry } : {})}
       showCsaIdField={permissions.showCsaId}
