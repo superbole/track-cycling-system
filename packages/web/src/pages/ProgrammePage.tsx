@@ -112,12 +112,22 @@ function categoryLabel(categories: CategoryResponse[], id: string): string {
   return categories.find((category) => category.id === id)?.name ?? id;
 }
 
+/** Short table value: entered distance plus lap count (not repeated when entered in laps). */
 function formatDistance(race: RaceResponse): string {
-  const value =
-    race.distanceUnit === "laps"
-      ? `${race.laps} laps`
-      : `${race.distanceValue} ${race.distanceUnit}`;
-  return `${value} (${race.laps} laps, ${race.riddenDistanceM} m ridden)`;
+  if (race.distanceUnit === "laps") {
+    return `${race.laps} laps`;
+  }
+  return `${race.distanceValue} ${race.distanceUnit} \u00b7 ${race.laps} laps`;
+}
+
+/** Full calculated detail, for the tooltip and the ridden-distance difference note. */
+function formatRiddenDetail(race: RaceResponse): string {
+  return `${race.laps} laps, ${race.riddenDistanceM} m ridden`;
+}
+
+/** Ridden distance set by hand (start line moved) differs from laps x track length. */
+function riddenDiffersFromCalculated(race: RaceResponse, trackLengthM: number): boolean {
+  return Math.abs(race.riddenDistanceM - race.laps * trackLengthM) > 0.5;
 }
 
 export function ProgrammePage({ meetingId }: ProgrammePageProps) {
@@ -695,6 +705,14 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                           Open
                         </a>
                       ) : null}
+                      {canPerform(roles, "view_races") ? (
+                        <a
+                          href={`/meetings/${page.meeting.id}/races/${race.id}/results`}
+                          className="button button--ghost button--small"
+                        >
+                          Results
+                        </a>
+                      ) : null}
                     </td>
                     <td data-label="Group">
                       {race.raceGroup}
@@ -704,7 +722,17 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                       </small>
                     </td>
                     <td data-label="Discipline">{disciplineLabel(race.discipline)}</td>
-                    <td data-label="Distance">{formatDistance(race)}</td>
+                    <td data-label="Distance">
+                      <span title={formatRiddenDetail(race)}>{formatDistance(race)}</span>
+                      {riddenDiffersFromCalculated(race, page.meeting.trackLengthM) ? (
+                        <>
+                          <br />
+                          <small className="programme-ridden-note">
+                            Ridden {race.riddenDistanceM} m (differs from {race.laps} laps)
+                          </small>
+                        </>
+                      ) : null}
+                    </td>
                     <td data-label="Status">
                       <select
                         className="input programme-status-select"

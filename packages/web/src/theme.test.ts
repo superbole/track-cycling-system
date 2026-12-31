@@ -1,0 +1,97 @@
+/// <reference types="node" />
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { applyLiveTheme, sanitizeLiveTheme } from "./lib/liveTheme";
+
+function tokens(): Map<string, string> {
+  const map = new Map<string, string>();
+  for (const m of themeCss.matchAll(/^\s*(--[\w-]+):\s*([^;]+);/gm)) map.set(m[1]!, m[2]!.trim());
+  return map;
+}
+
+function resolve(value: string, map: Map<string, string>): string {
+  const ref = /^var\((--[\w-]+)\)$/.exec(value);
+  return ref ? resolve(map.get(ref[1]!)!, map) : value;
+}
+
+function lum(hex: string): number {
+  const h = hex.slice(1, 7);
+  const [r, g, b] = [0, 2, 4].map((i) => {
+    const c = parseInt(h.slice(i, i + 2), 16) / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  }) as [number, number, number];
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function ratio(a: string, b: string): number {
+  const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p) as [number, number];
+  return (x + 0.05) / (y + 0.05);
+}
+
+const themeCss = readFileSync("src/theme.css", "utf8");
+const stylesCss = readFileSync("src/styles.css", "utf8");
+
+describe("theme tokens", () => {
+  it("styles.css has no hard-coded colours", () => {
+    expect(stylesCss.match(/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/g)).toBeNull();
+  });
+
+  it("every var() used in styles.css is defined", () => {
+    const map = tokens();
+    const used = new Set([...stylesCss.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]!));
+    for (const name of used) expect(map.has(name), name).toBe(true);
+  });
+
+  const pairs: Array<[string, string]> = [
+    ["--ink", "--bg"],
+    ["--ink", "--surface-solid"],
+    ["--muted", "--bg"],
+    ["--muted", "--surface-solid"],
+    ["--brand", "--bg"],
+    ["--brand", "--surface-solid"],
+    ["--text-subtle", "--surface-solid"],
+    ["--text-subtle", "--surface-soft"],
+    ["--text-subtle", "--bg"],
+    ["--text-subtle-strong", "--surface-muted"],
+    ["--text-on-brand", "--brand"],
+    ["--text-on-danger", "--danger"],
+    ["--text-ok", "--surface-ok"],
+    ["--text-danger", "--surface-danger-soft"],
+    ["--text-danger-strong", "--surface-danger"],
+    ["--text-info", "--surface-info"],
+    ["--error", "--surface-solid"],
+    ["--ok", "--surface-solid"],
+    ["--live-ink", "--live-bg"],
+  ];
+  it.each(pairs)("%s on %s meets WCAG AA (4.5:1)", (fg, bg) => {
+    const map = tokens();
+    expect(ratio(resolve(map.get(fg)!, map), resolve(map.get(bg)!, map))).toBeGreaterThanOrEqual(
+      4.5,
+    );
+  });
+});
+
+describe("live theme overrides", () => {
+  it("drops tokens outside the live set and unsafe values", () => {
+    expect(
+      sanitizeLiveTheme({ "--live-bg": "#123456", "--ink": "red", "--live-accent": "url(x)" }),
+    ).toEqual({ "--live-bg": "#123456" });
+  });
+
+  it("keeps a safe font family and rejects injection, comments, empty and long values", () => {
+    expect(sanitizeLiveTheme({ "--live-font-family": '"Oswald", sans-serif' })).toEqual({
+      "--live-font-family": '"Oswald", sans-serif',
+    });
+    const bads = ["red; color: blue", "red /* x */", "@import 'x'", "", "  ", "a".repeat(121)];
+    for (const bad of bads) {
+      expect(sanitizeLiveTheme({ "--live-ink": bad }), bad).toEqual({});
+    }
+  });
+
+  it("applies only allowed tokens to an element", () => {
+    const el = document.createElement("div");
+    applyLiveTheme(el, { "--live-bg": "#000000", "--brand": "#fff" });
+    expect(el.style.getPropertyValue("--live-bg")).toBe("#000000");
+    expect(el.style.getPropertyValue("--brand")).toBe("");
+  });
+});

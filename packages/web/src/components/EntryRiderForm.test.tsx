@@ -162,6 +162,67 @@ describe("EntryRiderForm", () => {
     expect(onSubmit).toHaveBeenCalled();
   });
 
+  const baseProps = {
+    categories: [...CANONICAL_CATEGORIES],
+    roles: ["race_secretary"] as const,
+    showCsaIdField: false,
+    pending: false,
+    formError: null,
+    onSubmit: () => undefined,
+    onCancel: () => undefined,
+  };
+  const openRace = (discipline: "points" | "scratch" | "1500m", categories: string[]) => ({
+    ...races[0]!,
+    status: "scheduled" as const,
+    discipline,
+    categories,
+  });
+
+  it("explains the programme-first order when no programme exists", () => {
+    render(<EntryRiderForm mode="create" races={[]} meetingId="m1" {...baseProps} />);
+    expect(screen.getByTestId("entry-events-no-programme")).toBeInTheDocument();
+    expect(screen.getByLabelText("Points Race")).toBeChecked();
+    expect(screen.getByLabelText("Scratch Race")).toBeInTheDocument();
+    expect(screen.getByLabelText("1500")).toBeInTheDocument();
+  });
+
+  it("offers only disciplines with a race for the category and avoids default Points", () => {
+    render(
+      <EntryRiderForm mode="create" races={[openRace("scratch", ["elite-men"])]} {...baseProps} />,
+    );
+    expect(screen.queryByLabelText("Points Race")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Scratch Race")).toBeChecked();
+    expect(screen.queryByTestId("entry-events-no-programme")).not.toBeInTheDocument();
+  });
+
+  it("updates event choices when the category changes", () => {
+    render(
+      <EntryRiderForm
+        mode="create"
+        races={[openRace("points", ["elite-men"]), openRace("1500m", ["elite-women"])]}
+        {...baseProps}
+      />,
+    );
+    expect(screen.getByLabelText("Points Race")).toBeChecked();
+    fireEvent.change(screen.getByLabelText(/Gender/i), { target: { value: "W" } });
+    expect(screen.queryByLabelText("Points Race")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("1500")).toBeChecked();
+  });
+
+  it("keeps and marks a stored discipline with no matching race when editing", () => {
+    render(
+      <EntryRiderForm
+        mode="edit"
+        races={[openRace("scratch", ["elite-men"])]}
+        initial={lockedEntry}
+        {...baseProps}
+      />,
+    );
+    expect(screen.getByLabelText(/Points Race/)).toBeChecked();
+    expect(screen.getByTestId("entry-event-unmatched-points")).toBeInTheDocument();
+    expect(screen.getByLabelText("Scratch Race")).not.toBeChecked();
+  });
+
   it("shows general server errors beside the submit button, not on a field", () => {
     render(
       <EntryRiderForm

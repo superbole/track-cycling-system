@@ -115,7 +115,7 @@ If the laptop was lost or stolen, SPEC.md 2.4 requires restore with a **new** si
 - [ ] Create the meeting, add the first official (normally the Race Secretary) and generate their QR code. They do the rest: the System Admin only creates the meeting and first official; the Race Secretary continues the setup (entries, programme, start lists) from their own login.
 - [ ] On step 3, "Hand out the login", pick whichever suits: **Print** the QR code, **Copy link** (a "Copied" note confirms) to send the login link, or **Open on this device** to open the link in a new tab. Printing is optional; the QR and link are already on screen.
 
-**Warning:** "Open on this device" signs this browser in as that official. Use a private window if you want to stay signed in as System Admin. The same two buttons appear on each card of the Officials printable QR sheet (they do not print).
+**Warning:** "Open on this device" signs this browser in as that official. Use a private window if you want to stay signed in as System Admin. The same two buttons appear on each card of the Officials printable QR sheet, with this warning shown once above the cards (neither the buttons nor the warning print).
 
 ### Local HTTPS (multi-device at a venue)
 

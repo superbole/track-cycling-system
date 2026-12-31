@@ -222,10 +222,51 @@ jobs:
           annotations: "true"
           token: ${{ github.token }}
 
+  e2e:
+    name: Viewport E2E
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: ".nvmrc"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Build
+        run: npm run build
+
+      - name: Viewport checks (375px and 1920px)
+        run: npm run test:e2e
+
+      - name: Upload screenshots
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-screenshots
+          path: |
+            e2e-results/screenshots
+            playwright-report
+          if-no-files-found: ignore
+          retention-days: 14
+
   notify-scheduled-failure:
     name: Nightly CI failure issue
     needs:
       - build
+      - e2e
       - docker-smoke
       - docker-scan
       - secret-scan

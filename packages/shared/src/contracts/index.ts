@@ -296,3 +296,15 @@ export {
   type ProgrammeImportResponse,
   type ProgrammeImportRowError,
 } from "./programme-import.js";
+
+export {
+  RECORD_FLAGS,
+  RaceResultRowSchema,
+  RaceResultsCategorySchema,
+  RaceResultsResponseSchema,
+  RaceResultsSubClassificationSchema,
+  RecordFlagSchema,
+  type RaceResultRow,
+  type RaceResultsCategory,
+  type RaceResultsResponse,
+} from "./results.js";
