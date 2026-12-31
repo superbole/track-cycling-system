@@ -75,8 +75,17 @@ test.describe("QR login per role", () => {
 
       const errors = trackConsoleErrors(page);
       await page.goto(loginUrl);
-      await expect(page.getByRole("heading", { name: "Entries" })).toBeVisible();
-      await expect(page).toHaveURL(new RegExp(`/meetings/${meetingId}/entries`));
+      if (role === "live_screen") {
+        // Live-screen logins land on the combined live screen (issue #40).
+        await expect(page.getByTestId("live-screen")).toBeVisible();
+        await expect(page).toHaveURL(new RegExp(`/meetings/${meetingId}/live`));
+        // The read-only entries page stays reachable for the checks below.
+        await page.goto(`/meetings/${meetingId}/entries`);
+        await expect(page.getByRole("heading", { name: "Entries" })).toBeVisible();
+      } else {
+        await expect(page.getByRole("heading", { name: "Entries" })).toBeVisible();
+        await expect(page).toHaveURL(new RegExp(`/meetings/${meetingId}/entries`));
+      }
       expect(page.url(), "token fragment removed from the address bar").not.toContain("#t=");
 
       const me = await page.request.get("/api/v1/auth/me");
@@ -216,6 +225,8 @@ test.describe("permission denials (SPEC.md 8.6 example 5)", () => {
   test("a Live Screen session cannot add riders through the UI", async ({ browser, page }) => {
     const admin = await adminApi(browser);
     await page.goto(await issueLoginUrl(admin, "live_screen"));
+    await expect(page.getByTestId("live-screen")).toBeVisible();
+    await page.goto(`/meetings/${meetingId}/entries`);
     await expect(page.getByRole("heading", { name: "Entries" })).toBeVisible();
     await expect(page.getByTestId("entries-readonly")).toBeVisible();
     await expect(page.getByTestId("entries-add")).toHaveCount(0);
