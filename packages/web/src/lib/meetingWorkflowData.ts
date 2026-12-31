@@ -1,5 +1,6 @@
 import type { RaceResponse } from "@tcs/shared";
 import { fetchEntries, fetchMeeting, fetchRaces, fetchStartList } from "../api";
+import { countMissingEligible } from "./startListDraft";
 import type { RaceListSummary, WorkflowData } from "./workflowGuidance";
 
 /** Entry count and per-race start list counts. A failed request leaves that value unknown. */
@@ -24,7 +25,7 @@ export async function loadWorkflowExtras(
     summaries[race.id] = {
       eligible: list.eligibleEntryCount,
       listed: list.entries.length,
-      missing: Math.max(0, list.eligibleEntryCount - list.entries.length),
+      missing: countMissingEligible(list),
       closed: list.startListClosedAt != null,
     };
   });

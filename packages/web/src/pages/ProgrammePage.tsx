@@ -700,6 +700,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
               <button
                 type="button"
                 className="button button--ghost"
+                autoFocus
                 onClick={() => setBulk({ kind: "idle" })}
               >
                 Cancel
