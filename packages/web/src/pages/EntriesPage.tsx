@@ -496,7 +496,12 @@ export function EntriesPage({ meetingId }: EntriesPageProps) {
                 No entries yet. Add the first rider above.
               </p>
             ) : (
-              <div className="entries-table-wrap">
+              <div
+                className="entries-table-wrap"
+                tabIndex={0}
+                role="region"
+                aria-label="Entries table"
+              >
                 <table className="entries-table" data-testid="entries-table">
                   <thead>
                     <tr>
