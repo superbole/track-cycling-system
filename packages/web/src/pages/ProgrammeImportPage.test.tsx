@@ -111,6 +111,32 @@ describe("ProgrammeImportPage", () => {
     );
   });
 
+  it("shows display names in the preview Discipline column", async () => {
+    vi.mocked(api.fetchAuthMe).mockResolvedValue(secretary);
+    vi.mocked(api.fetchMeeting).mockResolvedValue(meeting());
+    vi.mocked(api.fetchRaces).mockResolvedValue({ races: [] });
+    vi.mocked(api.dryRunProgrammeImport).mockResolvedValue({
+      dryRun: true,
+      valid: true,
+      rowCount: 3,
+      errors: [],
+      races: [
+        { ...previewRace, row: 2, eventNo: 1, discipline: "points" as const },
+        { ...previewRace, row: 3, eventNo: 2, discipline: "scratch" as const },
+        { ...previewRace, row: 4, eventNo: 3, discipline: "1500m" as const },
+      ],
+    });
+
+    render(<ProgrammeImportPage meetingId={meetingId} />);
+    await pickFile();
+    fireEvent.click(screen.getByTestId("dry-run-import"));
+    const preview = await screen.findByTestId("import-preview");
+    const cells = Array.from(preview.querySelectorAll("tbody tr")).map(
+      (row) => row.querySelectorAll("td")[1]?.textContent,
+    );
+    expect(cells).toEqual(["Points Race", "Scratch Race", "1500"]);
+  });
+
   it("shows row and column errors and keeps import disabled", async () => {
     vi.mocked(api.fetchAuthMe).mockResolvedValue(secretary);
     vi.mocked(api.fetchMeeting).mockResolvedValue(meeting());
@@ -133,7 +159,9 @@ describe("ProgrammeImportPage", () => {
 
   it("refuses the page after publication", async () => {
     vi.mocked(api.fetchAuthMe).mockResolvedValue(secretary);
-    vi.mocked(api.fetchMeeting).mockResolvedValue(meeting("2026-01-01T00:00:00.000Z"));
+    vi.mocked(api.fetchMeeting).mockResolvedValue(
+      meeting(new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()),
+    );
     vi.mocked(api.fetchRaces).mockResolvedValue({ races: [] });
     render(<ProgrammeImportPage meetingId={meetingId} />);
     await waitFor(() =>

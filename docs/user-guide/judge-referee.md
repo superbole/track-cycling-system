@@ -34,6 +34,7 @@ Not allowed:
 
 - [ ] On the start list, swipe **right** (or use the desktop control) to mark **DNS** before the start; clear DNS from the scratch section when needed.
 - [ ] Set DNF, DSQ, WBC (and REL when used) on the race screen.
+- [ ] For REL, set the place the rider is relegated to. Each relegated rider ends exactly on their own place. If two riders are relegated to the same place, the one who finished higher keeps it, the other goes one place lower, and a warning is shown. Relegating a rider out of a drawn place gives the remaining riders a strict order (ties by entry id) until the TD rules otherwise (#18).
 - [ ] Record lap gains and losses on Points Race (confirm with PC/TD if unsure).
 - [ ] Review computed results and category split.
 - [ ] Sign off provisional → official; confirm record flags on 1500m when shown.

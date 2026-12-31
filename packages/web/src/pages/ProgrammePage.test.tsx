@@ -112,6 +112,37 @@ describe("nextFreeEventNo", () => {
   });
 });
 
+describe("ProgrammePage Distance column", () => {
+  const lapsRace = RaceResponseSchema.parse({
+    ...makeRace(3),
+    distanceValue: 40,
+    distanceUnit: "laps",
+  });
+  const shiftedRace = RaceResponseSchema.parse({ ...makeRace(4), riddenDistanceM: 9_950 });
+
+  it("shows a short value without repeating laps or ridden distance", async () => {
+    vi.mocked(api.fetchRaces).mockResolvedValue({
+      races: [makeRace(1), lapsRace],
+    } as Awaited<ReturnType<typeof api.fetchRaces>>);
+    render(<ProgrammePage meetingId={meetingId} />);
+    await screen.findByTestId("programme-page");
+    const cells = screen.getAllByRole("cell").filter((c) => c.dataset.label === "Distance");
+    expect(cells[0]).toHaveTextContent(/^10 km \u00b7 40 laps$/);
+    expect(cells[1]).toHaveTextContent(/^40 laps$/);
+    expect(screen.getAllByTitle("40 laps, 10000 m ridden")[0]).toBeInTheDocument();
+  });
+
+  it("flags a ridden distance that differs from laps x track length", async () => {
+    vi.mocked(api.fetchRaces).mockResolvedValue({
+      races: [makeRace(1), shiftedRace],
+    } as Awaited<ReturnType<typeof api.fetchRaces>>);
+    render(<ProgrammePage meetingId={meetingId} />);
+    await screen.findByTestId("programme-page");
+    expect(screen.getAllByText(/differs from 40 laps/)).toHaveLength(1);
+    expect(screen.getByText(/Ridden 9950 m/)).toBeInTheDocument();
+  });
+});
+
 describe("ProgrammePage inline errors", () => {
   it("prefills a new race with the next free event number", async () => {
     const editor = await openEditor("Add race");
@@ -221,5 +252,88 @@ describe("ProgrammePage inline errors", () => {
     const dialog = await screen.findByTestId("cancel-dialog");
     fireEvent.click(within(dialog).getByRole("button", { name: "Confirm cancel" }));
     expect(within(dialog).getByTestId("cancel-error")).toHaveTextContent(/reason is required/i);
+  });
+
+  it("marks the cancel reason invalid from validation state and describes it by the inline error", async () => {
+    render(<ProgrammePage meetingId={meetingId} />);
+    fireEvent.change(await screen.findByLabelText("Status for event 1"), {
+      target: { value: "cancelled" },
+    });
+    const dialog = await screen.findByTestId("cancel-dialog");
+    const textarea = within(dialog).getByRole("textbox");
+    expect(textarea).not.toHaveAttribute("aria-invalid");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm cancel" }));
+    const error = within(dialog).getByTestId("cancel-error");
+    expect(textarea).toHaveAttribute("aria-invalid", "true");
+    expect(textarea).toHaveAttribute("aria-describedby", error.id);
+  });
+
+  it("shows a server cancel failure in the panel without marking the reason invalid", async () => {
+    vi.mocked(api.updateRaceStatus).mockRejectedValueOnce({
+      status: 500,
+      code: "server_error",
+      message: "Cancel exploded",
+    });
+    render(<ProgrammePage meetingId={meetingId} />);
+    fireEvent.change(await screen.findByLabelText("Status for event 1"), {
+      target: { value: "cancelled" },
+    });
+    const dialog = await screen.findByTestId("cancel-dialog");
+    const textarea = within(dialog).getByRole("textbox");
+    fireEvent.change(textarea, { target: { value: "Rain" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm cancel" }));
+    const error = await within(dialog).findByTestId("cancel-error");
+    expect(error).toHaveTextContent("Cancel exploded");
+    expect(textarea).not.toHaveAttribute("aria-invalid");
+    expect(textarea).toHaveAttribute("aria-describedby", error.id);
+  });
+
+  it("shows a rail and blue band update failure under the checkbox and clears it on success", async () => {
+    vi.mocked(api.patchMeeting).mockRejectedValueOnce({
+      status: 409,
+      code: "version_conflict",
+      message: "Meeting changed elsewhere",
+    });
+    render(<ProgrammePage meetingId={meetingId} />);
+    const checkbox = await screen.findByLabelText("Use rail and blue band on start lists");
+    fireEvent.click(checkbox);
+
+    const error = await screen.findByTestId("rail-sides-error");
+    expect(error).toHaveTextContent("Meeting changed elsewhere");
+    expect(error).toHaveAttribute("role", "alert");
+    expect(checkbox).toHaveAttribute("aria-invalid", "true");
+    expect(checkbox).toHaveAttribute("aria-describedby", error.id);
+    expect(screen.getByTestId("start-list-rail-sides").parentElement).toContainElement(error);
+    expect(screen.queryByTestId("publish-error")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("race-editor-error")).not.toBeInTheDocument();
+
+    vi.mocked(api.patchMeeting).mockResolvedValueOnce({ ...meeting, startListUseRailSides: true });
+    fireEvent.click(checkbox);
+    await waitFor(() => expect(screen.queryByTestId("rail-sides-error")).not.toBeInTheDocument());
+    expect(checkbox).not.toHaveAttribute("aria-invalid");
+  });
+
+  it("keeps aria-invalid off the Categories fieldset but describes and focuses it", async () => {
+    const editor = await openEditor("Add race");
+    fireEvent.change(within(editor).getByLabelText("Group name"), { target: { value: "Open" } });
+    fireEvent.change(within(editor).getByLabelText("Distance"), { target: { value: "10" } });
+    fireEvent.click(within(editor).getByRole("button", { name: "Save race" }));
+
+    const error = within(editor).getByTestId("race-categories-error");
+    const group = within(editor).getByRole("group", { name: "Categories" });
+    expect(group).not.toHaveAttribute("aria-invalid");
+    expect(group).toHaveAttribute("aria-describedby", error.id);
+    expect(group).toHaveFocus();
+    expect(api.createRace).not.toHaveBeenCalled();
+  });
+
+  it("focuses Categories when it is the first invalid control, ahead of later invalid fields", async () => {
+    const editor = await openEditor("Add race");
+    fireEvent.change(within(editor).getByLabelText("Group name"), { target: { value: "Open" } });
+    fireEvent.change(within(editor).getByLabelText("Distance"), { target: { value: "" } });
+    fireEvent.click(within(editor).getByRole("button", { name: "Save race" }));
+
+    expect(within(editor).getByLabelText("Distance")).toHaveAttribute("aria-invalid", "true");
+    expect(within(editor).getByRole("group", { name: "Categories" })).toHaveFocus();
   });
 });

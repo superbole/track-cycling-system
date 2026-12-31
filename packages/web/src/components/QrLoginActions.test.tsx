@@ -38,4 +38,13 @@ describe("QrLoginActions", () => {
     expect(link).toHaveAttribute("rel", expect.stringContaining("noopener"));
     expect(screen.getByText(/signs this browser in as Synthetic Judge/)).toBeInTheDocument();
   });
+
+  it("omits the warning when the caller shows it once", () => {
+    render(<QrLoginActions loginUrl={loginUrl} who="Synthetic Judge" showWarning={false} />);
+    expect(screen.queryByTestId("qr-sign-in-warning")).not.toBeInTheDocument();
+    expect(screen.getByTestId("qr-copy-link")).toHaveAttribute(
+      "aria-label",
+      "Copy login link for Synthetic Judge",
+    );
+  });
 });

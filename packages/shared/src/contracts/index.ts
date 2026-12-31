@@ -187,7 +187,12 @@ export {
 } from "./start-list.js";
 
 export {
+  CREATE_RACES_BATCH_MAX,
   CreateRaceInputSchema,
+  CreateRacesBatchInputSchema,
+  CreateRacesBatchResponseSchema,
+  type CreateRacesBatchInput,
+  type CreateRacesBatchResponse,
   DistanceUnitSchema,
   RACE_STATUSES,
   RACE_STATUS_API_SETTABLE,
@@ -297,3 +302,15 @@ export {
   type LiveSnapshotRace,
   type LiveSnapshotResponse,
 } from "./live.js";
+
+export {
+  RECORD_FLAGS,
+  RaceResultRowSchema,
+  RaceResultsCategorySchema,
+  RaceResultsResponseSchema,
+  RaceResultsSubClassificationSchema,
+  RecordFlagSchema,
+  type RaceResultRow,
+  type RaceResultsCategory,
+  type RaceResultsResponse,
+} from "./results.js";
