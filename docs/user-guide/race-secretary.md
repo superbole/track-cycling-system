@@ -14,6 +14,8 @@ Entries, CSV import, start lists, day entries, WD on the start list, officials l
 
 QR codes are generated on the device that runs the meeting (SPEC.md 2.6). There is no password for this role.
 
+The home screen rechecks your session every 15 seconds. If the server cannot be reached, or it returns an error other than "signed out", you stay signed in on screen and a red "Offline or session not confirmed" banner appears under **Your session**. The banner clears by itself once a recheck succeeds. If the server says you are signed out, the session block disappears and you need to scan your QR code again.
+
 ## Permissions (V1)
 
 Allowed (see SPEC.md 5.6 for the full matrix):
