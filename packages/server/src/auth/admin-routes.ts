@@ -8,10 +8,15 @@ import {
   DemoSwitchRoleRequestSchema,
   MeetingResponseSchema,
   MeetingsListResponseSchema,
+  WipeRequestSchema,
+  WipeResponseSchema,
 } from "@tcs/shared";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { KeyObject } from "node:crypto";
+import { writeAuditEntry } from "../audit/write.js";
 import type { SqliteDatabase } from "../db/open.js";
+import type { DataPaths } from "../db/paths.js";
+import { wipeLaptop } from "../db/wipe.js";
 import {
   mapHttpClientError,
   parseWithSchema,
@@ -38,6 +43,10 @@ export type RegisterAdminRoutesOptions = {
   demoMode: boolean;
   publicUrl: string | undefined;
   qrPrivateKey: KeyObject;
+  /** Data locations for POST /api/v1/admin/wipe. Wipe returns 503 when unset. */
+  dataPaths?: DataPaths;
+  /** Called after a wipe reply is sent; the real server shuts down to reload new keys. */
+  onWiped?: () => void;
   /** Current backup health for the System Admin warning (SPEC.md 2.3, 2.4). */
   getBackupStatus?: (() => BackupStatusResponse) | undefined;
 };
@@ -380,5 +389,90 @@ export async function registerAdminRoutes(
         console.error(_message, cause);
       });
     }
+  });
+
+  // SPEC.md 5.6, 6.2, 8.3: System Admin only; the body must carry the confirmation phrase and the admin password.
+  app.post("/api/v1/admin/wipe", async (request, reply) => {
+    if (!(await attachAuth(request, reply, options.resolveAuth))) {
+      return;
+    }
+    await requireSystemAdmin(request, reply);
+    if (reply.sent) {
+      return;
+    }
+
+    const parsed = validateRequest(WipeRequestSchema, request.body, reply);
+    if (!parsed.ok) {
+      return parsed.response;
+    }
+
+    if (!options.dataPaths || !verifyAdminPassword) {
+      return sendApiError(reply, 503, "wipe_unavailable", "Wipe is not available on this server");
+    }
+
+    // SPEC.md 5.6: re-enter the System Admin password. Failures share the login
+    // failure budget (by IP) and are audit-logged; nothing is wiped.
+    const ip = clientIp(request);
+    if (adminLoginLimiter.isLimited(ip)) {
+      return sendApiError(
+        reply,
+        429,
+        "rate_limited",
+        "Too many failed password attempts; try again shortly",
+      );
+    }
+    let passwordOk: boolean;
+    try {
+      passwordOk = await verifyOnce(parsed.data.password);
+    } catch (error) {
+      if (error instanceof AdminLoginBusyError) {
+        return sendApiError(
+          reply,
+          429,
+          "rate_limited",
+          "Too many failed password attempts; try again shortly",
+        );
+      }
+      throw error;
+    }
+    if (!passwordOk) {
+      adminLoginLimiter.recordFailure(ip);
+      writeAuditEntry(options.getDb(), {
+        meetingId: null,
+        actor: { role: "system_admin" },
+        action: "admin.wipe_failed",
+        entity: "database",
+        entityId: "wipe",
+        after: { code: "invalid_password" },
+      });
+      return sendApiError(
+        reply,
+        403,
+        "invalid_password",
+        "Password is incorrect; nothing was wiped",
+      );
+    }
+    adminLoginLimiter.clear(ip);
+
+    let result;
+    try {
+      result = wipeLaptop({ paths: options.dataPaths, db: options.getDb() });
+    } catch (error) {
+      console.error("Laptop wipe failed", error);
+      return sendApiError(reply, 500, "internal_error", "Internal server error");
+    }
+
+    const onWiped = options.onWiped;
+    const body = WipeResponseSchema.parse({
+      wiped: true,
+      ...result,
+      restartRequired: onWiped !== undefined,
+    });
+    if (onWiped) {
+      reply.raw.once("finish", () => {
+        setImmediate(onWiped);
+      });
+    }
+    return reply.send(body);
   });
 }

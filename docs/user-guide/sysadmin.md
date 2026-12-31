@@ -202,9 +202,24 @@ Until TLS is in front of the app, phones can still reach `http://<lan-ip>:8080` 
 - [x] Filter via `GET /api/v1/admin/audit` query params when needed: `meeting_id`, `race_id`, `action`, `entity`, `entity_id`, `actor_role`, `from`, `to`, `limit`, `offset`.
 - [x] Audit rows cannot be edited or deleted in the app; only a full laptop wipe removes them (with the database file).
 
-Wipe UI is spec'd but not built yet (_TODO_):
+Laptop wipe (API only for now; the button in the admin screen is not built yet):
 
-- [ ] Wipe laptop data only with confirmation; never mid-meeting without a restore plan. SPEC.md 8.3: a wipe covers the database, audit log, `/data/backups`, sessions and signing keys. The app should then list what it cannot reach (`TCS_BACKUP_DIR` and any cloud copy). Wipe those separately. Until the wipe UI exists, `docker compose down -v` removes the named volume only.
+- [x] Only System Admin can wipe: `POST /api/v1/admin/wipe` with body `{ "confirm": "WIPE THIS LAPTOP", "password": "<admin password>" }`. You must re-enter the System Admin password even though you are signed in, so an unattended unlocked session cannot wipe the laptop. A wrong password gets **403** (`invalid_password`), is written to the audit log as `admin.wipe_failed`, counts toward the admin-login failure limit (429 after 10 in a minute), and removes nothing. Every other role gets **403**, signed-out callers **401**, and a missing or different phrase, or a missing password, gets **400** with nothing removed.
+- [x] The wipe removes the database including the audit log, `/data/backups`, all sessions and the signing keys (QR signing key and session secret). Every QR code issued before the wipe stops working and everyone, including you, is signed out.
+- [x] The new audit log starts with one `admin.wipe` entry.
+- [x] The reply lists what the app cannot reach, which you must wipe yourself: the copies in `TCS_BACKUP_DIR` (the USB or second disk) and any cloud copy.
+- [x] After replying, the server shuts down so it can create new keys. The Docker Compose setup restarts it (`restart: unless-stopped`); if you run it by hand, start it again.
+- [ ] Never wipe mid-meeting without a restore plan. Export results first (retention: SPEC.md 8.2).
+
+Example (use your own session cookie):
+
+```bash
+curl -X POST http://localhost:8080/api/v1/admin/wipe \
+  -H "Content-Type: application/json" -H "Cookie: tcs_session=<your session>" \
+  -d '{"confirm":"WIPE THIS LAPTOP","password":"<TCS_ADMIN_PASSWORD>"}'
+```
+
+`docker compose down -v` also removes the named volume, but it does not tell you about other copies.
 
 ## Secrets
 

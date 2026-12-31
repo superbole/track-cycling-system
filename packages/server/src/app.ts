@@ -19,6 +19,7 @@ import {
   type ResolveAuth,
 } from "./auth/index.js";
 import type { SqliteDatabase } from "./db/open.js";
+import type { DataPaths } from "./db/paths.js";
 import { registerEntryRoutes } from "./entries/index.js";
 import { LiveHub, registerLiveRoutes } from "./live/index.js";
 import { registerRecordRoutes } from "./records/index.js";
@@ -62,6 +63,10 @@ export type BuildAppOptions = {
   demoMode?: boolean;
   /** TCS_PUBLIC_URL for QR login links. */
   publicUrl?: string | undefined;
+  /** Data locations; enables POST /api/v1/admin/wipe. */
+  dataPaths?: DataPaths;
+  /** Called after a wipe reply is sent (the server restarts to load new keys). */
+  onWiped?: () => void;
   /** Live-update hub; a fresh one (new event-id prefix) is made per app start when omitted. */
   liveHub?: LiveHub;
   /** Test hook: SSE heartbeat period in ms (default 15 000). */
@@ -155,6 +160,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         demoMode,
         publicUrl: options.publicUrl,
         qrPrivateKey,
+        ...(options.dataPaths !== undefined ? { dataPaths: options.dataPaths } : {}),
+        ...(options.onWiped !== undefined ? { onWiped: options.onWiped } : {}),
         getBackupStatus: options.getBackupStatus,
       });
 
