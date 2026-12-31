@@ -2,7 +2,9 @@ import {
   type AuthMeResponse,
   type MeetingResponse,
   type RaceResponse,
+  RIDER_STATUS_CODES,
   type RiderStatusCode,
+  type UpdateStartListRiderStatusInput,
   type StartListEntryOfficial,
   type StartListResponse,
 } from "@tcs/shared";
@@ -22,6 +24,8 @@ import {
 import { DemoRoleBanner } from "../components/DemoRoleBanner";
 import { StartListRiderRow } from "../components/start-list/StartListRiderRow";
 import { disciplineLabel } from "../lib/disciplineLabel";
+import { RiderStatusLegend } from "../components/RiderStatusLegend";
+import { RiderStatusPanel } from "../components/RiderStatusPanel";
 import { effectiveOfficialRoles } from "../lib/entryPermissions";
 import {
   clearIdempotentWriteBinding,
@@ -42,6 +46,7 @@ import {
 } from "../lib/startListDraft";
 import {
   canChangeRiderStatus,
+  canSetRiderStatus,
   canCloseOrOpenStartList,
   canEditStartListRows,
   canManageStartList,
@@ -199,6 +204,11 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
     return map;
   }, [draft, useRailSides]);
 
+  const canSetAnyStatus =
+    page.kind === "ok" &&
+    !statusLocked &&
+    RIDER_STATUS_CODES.some((code) => canSetRiderStatus(roles, code, raceStatus));
+
   const scratchRows = useMemo(() => {
     if (page.kind !== "ok") {
       return [];
@@ -295,7 +305,11 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
     setPage({ kind: "ok", auth: page.auth, meeting: page.meeting, race: page.race, startList });
   };
 
-  const setStatus = async (row: StartListEntryOfficial, nextStatus: RiderStatusCode | null) => {
+  const setStatus = async (
+    row: StartListEntryOfficial,
+    nextStatus: RiderStatusCode | null,
+    extra?: Omit<UpdateStartListRiderStatusInput, "status" | "version">,
+  ) => {
     if (page.kind !== "ok") {
       return;
     }
@@ -306,13 +320,13 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
     setFormError(null);
     const binding = resolveIdempotencyKey(
       idempotencyBindingRef.current,
-      `status-${row.entryId}-${nextStatus ?? "clear"}-${row.version}`,
+      `status-${row.entryId}-${nextStatus ?? "clear"}-${row.version}-${JSON.stringify(extra ?? {})}`,
     );
     try {
       const startList = await updateStartListRiderStatus(
         raceId,
         row.entryId,
-        { status: nextStatus },
+        { ...extra, status: nextStatus },
         binding.key,
         row.version,
       );
@@ -599,6 +613,19 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
           </>
         )}
       </section>
+
+      {canSetAnyStatus ? (
+        <RiderStatusPanel
+          rows={officialRows(page.startList)}
+          pending={pending}
+          canChange={(from, to) => canChangeRiderStatus(roles, from, to, page.race.status)}
+          onApply={(row, input) => {
+            const { status, ...extra } = input;
+            void setStatus(row, status, extra);
+          }}
+        />
+      ) : null}
+      <RiderStatusLegend />
     </div>
   );
 }

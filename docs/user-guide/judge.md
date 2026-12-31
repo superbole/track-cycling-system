@@ -24,10 +24,24 @@ Allowed (see SPEC.md 5.6):
 Not allowed:
 
 - Sign off or reopen official results
-- Set DNF / DSQ / WBC / REL (Judge Referee / PC)
+- Set DNF / DSQ / WBC / REL (Judge Referee / PC); the status legend below explains each code
 - Record lap gains / losses (Judge Referee / PC; pending TD confirmation)
 - Edit start lists, entries, officials, or programme after publication
 - Audit log, wipe, or demo mode (System Admin)
+
+### Status legend
+
+| Code | Meaning | Result |
+|---|---|---|
+| DNS | Did not start | Listed with the code, no place |
+| DNF | Did not finish | Listed after placed riders, no place |
+| DSQ | Disqualified | Listed after placed riders, no place; riders below move up; sprints already scored stand |
+| WBC | Withdrawn by commissaires | Takes the last place still available on the track and counts as an official finish; the rider withdrawn first is placed lowest |
+| REL | Relegated | Moves down to the given place, in the final result only |
+| WD | Withdrawn | Listed with the code, no place |
+| DNQ | Did not qualify | Listed with the code, no place |
+
+The same legend is shown under the start list on officials' screens. Use the **Rider status** panel to set or clear a code, add an optional note, and (for REL) the place the rider moves to. DNF, DSQ, WBC and REL need the race to be under way (PC can set them at any time). Every change is audited.
 
 ## V1 workflows
 

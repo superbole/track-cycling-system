@@ -298,6 +298,7 @@ export {
   permissionForRiderStatus,
   RIDER_STATUS_PERMISSION_ACTIONS,
 } from "./rider-status-permission.js";
+export { RIDER_STATUS_LEGEND, type RiderStatusLegendItem } from "./rider-status-legend.js";
 export {
   FINAL_SPRINT_POINTS,
   FULL_1500M_TARGET_M,
