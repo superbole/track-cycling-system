@@ -14,6 +14,7 @@ import { ProgrammeImportPage } from "./pages/ProgrammeImportPage";
 import { ProgrammePage } from "./pages/ProgrammePage";
 import { RaceResultsReviewPage } from "./pages/RaceResultsReviewPage";
 import { StartListPage } from "./pages/StartListPage";
+import { LiveConnectionProvider } from "./live/LiveConnectionProvider";
 import { tryRecordsRoute } from "./recordsAppRoutes";
 
 type ConnectionState =
@@ -213,7 +214,7 @@ function matchResultsRoute(pathname: string): { meetingId: string; raceId: strin
   return { meetingId: match[1], raceId: match[2] };
 }
 
-export function App() {
+function AppRoutes() {
   const pathname = currentPathname();
   const recordsPage = tryRecordsRoute(pathname);
   if (recordsPage) {
@@ -265,4 +266,19 @@ export function App() {
     return <AdminHomePage />;
   }
   return <HomePage />;
+}
+
+function matchMeetingId(pathname: string): string | null {
+  const match = /^\/meetings\/([^/]+)(?:\/|$)/.exec(pathname);
+  return match?.[1] ?? null;
+}
+
+/** Meeting pages share one live connection and the SPEC.md 6.4 indicator. */
+export function App() {
+  const meetingId = matchMeetingId(currentPathname());
+  return (
+    <LiveConnectionProvider key={meetingId} meetingId={meetingId}>
+      <AppRoutes />
+    </LiveConnectionProvider>
+  );
 }

@@ -307,6 +307,22 @@ export {
 } from "./programme-import.js";
 
 export {
+  LIVE_EVENT_TYPES,
+  LIVE_HEARTBEAT_INTERVAL_MS,
+  LIVE_STALE_AFTER_MS,
+  LiveEventDataSchema,
+  LiveEventTypeSchema,
+  LiveEventsQuerySchema,
+  LiveSnapshotRaceSchema,
+  LiveSnapshotResponseSchema,
+  type LiveEventData,
+  type LiveEventType,
+  type LiveEventsQuery,
+  type LiveSnapshotRace,
+  type LiveSnapshotResponse,
+} from "./live.js";
+
+export {
   RECORD_CHECK_STATUSES,
   RECORD_FLAGS,
   RaceResultRowSchema,
