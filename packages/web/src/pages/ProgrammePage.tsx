@@ -713,6 +713,16 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                           Results
                         </a>
                       ) : null}
+                      {race.discipline === "points" &&
+                      (canPerform(roles, "enter_sprint_places") ||
+                        canPerform(roles, "record_lap_gain_loss")) ? (
+                        <a
+                          href={`/meetings/${page.meeting.id}/races/${race.id}/points-entry`}
+                          className="button button--ghost button--small"
+                        >
+                          Enter points
+                        </a>
+                      ) : null}
                     </td>
                     <td data-label="Group">
                       {race.raceGroup}
