@@ -6,6 +6,7 @@ import {
   IDEMPOTENCY_KEY_HEADER,
   IF_MATCH_HEADER,
   MeetingResponseSchema,
+  CreateRacesBatchResponseSchema,
   RaceResponseSchema,
   RacesListResponseSchema,
   type RaceStatus,
@@ -1182,6 +1183,127 @@ describe("race PATCH idempotency (#171)", () => {
     }
   });
 });
+
+describe("programme batch create (#295)", () => {
+  async function setup(roles: OfficialRoleName[] = ["race_secretary"]) {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    const meeting = sampleMeeting(db);
+    const cookie = await officialCookie(db, paths, sessionSecret, meeting.id, roles, "Synthetic");
+    return { db, app, meeting, cookie };
+  }
+
+  const batch = (cookie: string, key: string, races: unknown[]) => ({
+    method: "POST" as const,
+    headers: { cookie, [IDEMPOTENCY_KEY_HEADER]: key },
+    payload: { races },
+  });
+
+  it("creates several races atomically, audits once and replays on the same key", async () => {
+    const { db, app, meeting, cookie } = await setup();
+    try {
+      const url = `/api/v1/meetings/${meeting.id}/races/batch`;
+      const races = [
+        sampleRaceBody({ eventNo: 1 }),
+        sampleRaceBody({ eventNo: 2, discipline: "scratch", sprintIntervalLaps: null }),
+      ];
+      const first = await app.inject({ url, ...batch(cookie, "batch-1", races) });
+      expect(first.statusCode).toBe(201);
+      const body = CreateRacesBatchResponseSchema.parse(first.json());
+      expect(body.races.map((r) => r.eventNo)).toEqual([1, 2]);
+
+      const replay = await app.inject({ url, ...batch(cookie, "batch-1", races) });
+      expect(replay.statusCode).toBe(201);
+      expect(CreateRacesBatchResponseSchema.parse(replay.json())).toEqual(body);
+      expect(listRacesCount(db, meeting.id)).toBe(2);
+      expect(listAuditEntries(db, { action: "race.create_batch" }).total).toBe(1);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("rolls everything back when one race fails", async () => {
+    const { db, app, meeting, cookie } = await setup();
+    try {
+      await createRaceHttp(app, meeting.id, cookie, "existing", { eventNo: 5 });
+      const response = await app.inject({
+        url: `/api/v1/meetings/${meeting.id}/races/batch`,
+        ...batch(cookie, "batch-2", [
+          sampleRaceBody({ eventNo: 6 }),
+          sampleRaceBody({ eventNo: 5 }),
+        ]),
+      });
+      expect(response.statusCode).toBe(409);
+      expect(ApiErrorResponseSchema.parse(response.json()).error.code).toBe("event_no_taken");
+      expect(listRacesCount(db, meeting.id)).toBe(1);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("rejects duplicate event numbers in the request and an empty batch", async () => {
+    const { db, app, meeting, cookie } = await setup();
+    try {
+      const url = `/api/v1/meetings/${meeting.id}/races/batch`;
+      const dup = await app.inject({
+        url,
+        ...batch(cookie, "batch-3", [sampleRaceBody(), sampleRaceBody()]),
+      });
+      expect(dup.statusCode).toBe(400);
+      ApiErrorResponseSchema.parse(dup.json());
+      const empty = await app.inject({ url, ...batch(cookie, "batch-4", []) });
+      expect(empty.statusCode).toBe(400);
+      expect(listRacesCount(db, meeting.id)).toBe(0);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("requires programme permission and an unpublished programme", async () => {
+    const judge = await setup(["judge"]);
+    try {
+      const denied = await judge.app.inject({
+        url: `/api/v1/meetings/${judge.meeting.id}/races/batch`,
+        ...batch(judge.cookie, "batch-5", [sampleRaceBody()]),
+      });
+      expect(denied.statusCode).toBe(403);
+    } finally {
+      await judge.app.close();
+      judge.db.close();
+    }
+
+    const { db, app, meeting, cookie } = await setup();
+    try {
+      publishMeetingInDb(db, meeting.id);
+      const locked = await app.inject({
+        url: `/api/v1/meetings/${meeting.id}/races/batch`,
+        ...batch(cookie, "batch-6", [sampleRaceBody()]),
+      });
+      expect(locked.statusCode).toBe(409);
+      expect(ApiErrorResponseSchema.parse(locked.json()).error.code).toBe("programme_locked");
+      const missingKey = await app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meeting.id}/races/batch`,
+        headers: { cookie },
+        payload: { races: [sampleRaceBody()] },
+      });
+      expect(missingKey.statusCode).toBe(400);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+});
+
+function listRacesCount(db: SqliteDatabase, meetingId: string): number {
+  const row = db.prepare(`SELECT COUNT(*) AS n FROM Race WHERE meeting_id = ?`).get(meetingId) as {
+    n: number;
+  };
+  return row.n;
+}
 
 function getRaceVersion(db: SqliteDatabase, raceId: string): number {
   const row = db.prepare(`SELECT version FROM Race WHERE id = ?`).get(raceId) as
