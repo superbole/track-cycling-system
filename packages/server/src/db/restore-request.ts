@@ -158,7 +158,12 @@ export async function requestOrRestore(
 
   const lock = acquireServerLock(paths);
   try {
-    const outcome = await runRestore(paths, path.resolve(bundlePath), "cli", options.newKey === true);
+    const outcome = await runRestore(
+      paths,
+      path.resolve(bundlePath),
+      "cli",
+      options.newKey === true,
+    );
     writeOutcome(paths, outcome);
     return outcome;
   } finally {
