@@ -162,6 +162,26 @@ describe("EntryRiderForm", () => {
     expect(onSubmit).toHaveBeenCalled();
   });
 
+  it("shows general server errors beside the submit button, not on a field", () => {
+    render(
+      <EntryRiderForm
+        mode="create"
+        categories={[...CANONICAL_CATEGORIES]}
+        races={[]}
+        roles={["race_secretary"]}
+        showCsaIdField={false}
+        pending={false}
+        formError="Save failed"
+        onSubmit={vi.fn()}
+        onCancel={() => undefined}
+      />,
+    );
+    const error = screen.getByTestId("entry-form-error");
+    const submit = screen.getByRole("button", { name: "Add entry" });
+    expect(screen.getByLabelText("Race number")).not.toHaveAttribute("aria-invalid");
+    expect(error.compareDocumentPosition(submit) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   describe("race number check (#289)", () => {
     const other = EntryOfficialResponseSchema.parse({
       ...lockedEntry,
