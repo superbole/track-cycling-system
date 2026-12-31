@@ -1015,7 +1015,7 @@ body {
   }
 }
 
-/* Race Secretary workflow guidance (issue #299) */
+/* Race Secretary workflow guidance (issue 299) */
 .workflow__steps {
   list-style: none;
   margin: 0.5rem 0 0;
@@ -1052,7 +1052,7 @@ body {
 .workflow__step--done .workflow__marker {
   background: var(--ok);
   border-color: var(--ok);
-  color: #fff;
+  color: var(--text-on-brand);
 }
 
 .workflow__title {
