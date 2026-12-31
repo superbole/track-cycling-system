@@ -6,10 +6,14 @@ import {
   DemoSwitchRoleRequestSchema,
   MeetingResponseSchema,
   MeetingsListResponseSchema,
+  WipeRequestSchema,
+  WipeResponseSchema,
 } from "@tcs/shared";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { KeyObject } from "node:crypto";
 import type { SqliteDatabase } from "../db/open.js";
+import type { DataPaths } from "../db/paths.js";
+import { wipeLaptop } from "../db/wipe.js";
 import {
   mapHttpClientError,
   parseWithSchema,
@@ -36,6 +40,10 @@ export type RegisterAdminRoutesOptions = {
   demoMode: boolean;
   publicUrl: string | undefined;
   qrPrivateKey: KeyObject;
+  /** Data locations for POST /api/v1/admin/wipe. Wipe returns 503 when unset. */
+  dataPaths?: DataPaths;
+  /** Called after a wipe reply is sent; the real server shuts down to reload new keys. */
+  onWiped?: () => void;
 };
 
 class AdminLoginBusyError extends Error {
@@ -358,5 +366,46 @@ export async function registerAdminRoutes(
         console.error(_message, cause);
       });
     }
+  });
+
+  // SPEC.md 5.6, 6.2, 8.3: System Admin only; the body must carry the confirmation phrase.
+  app.post("/api/v1/admin/wipe", async (request, reply) => {
+    if (!(await attachAuth(request, reply, options.resolveAuth))) {
+      return;
+    }
+    await requireSystemAdmin(request, reply);
+    if (reply.sent) {
+      return;
+    }
+
+    const parsed = validateRequest(WipeRequestSchema, request.body, reply);
+    if (!parsed.ok) {
+      return parsed.response;
+    }
+
+    if (!options.dataPaths) {
+      return sendApiError(reply, 503, "wipe_unavailable", "Wipe is not available on this server");
+    }
+
+    let result;
+    try {
+      result = wipeLaptop({ paths: options.dataPaths, db: options.getDb() });
+    } catch (error) {
+      console.error("Laptop wipe failed", error);
+      return sendApiError(reply, 500, "internal_error", "Internal server error");
+    }
+
+    const onWiped = options.onWiped;
+    const body = WipeResponseSchema.parse({
+      wiped: true,
+      ...result,
+      restartRequired: onWiped !== undefined,
+    });
+    if (onWiped) {
+      reply.raw.once("finish", () => {
+        setImmediate(onWiped);
+      });
+    }
+    return reply.send(body);
   });
 }

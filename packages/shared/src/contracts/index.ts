@@ -49,6 +49,10 @@ export {
   MeetingsListResponseSchema,
   OfficialResponseSchema,
   TrackLengthMSchema,
+  WIPE_CONFIRMATION_PHRASE,
+  WipeRequestSchema,
+  WipeResponseSchema,
+  WipeUnreachableCopySchema,
   type AdminSetupStatus,
   type CreateMeetingInput,
   type CreateMeetingOfficialBody,
@@ -59,6 +63,9 @@ export {
   type MeetingResponse,
   type MeetingsListResponse,
   type OfficialResponse,
+  type WipeRequest,
+  type WipeResponse,
+  type WipeUnreachableCopy,
 } from "./admin.js";
 
 export {

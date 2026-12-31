@@ -116,3 +116,35 @@ export const AdminSetupStatusSchema = z.object({
 });
 
 export type AdminSetupStatus = z.infer<typeof AdminSetupStatusSchema>;
+
+/** Exact phrase the System Admin must send to confirm a laptop wipe (SPEC.md 6.2, 8.3). */
+export const WIPE_CONFIRMATION_PHRASE = "WIPE THIS LAPTOP";
+
+/** POST /api/v1/admin/wipe request body. */
+export const WipeRequestSchema = z.object({
+  confirm: z.literal(WIPE_CONFIRMATION_PHRASE),
+});
+
+export type WipeRequest = z.infer<typeof WipeRequestSchema>;
+
+/** A copy of the data the app cannot reach, to be wiped separately (SPEC.md 8.3). */
+export const WipeUnreachableCopySchema = z.object({
+  kind: z.enum(["backup_dir", "cloud_copy"]),
+  /** `TCS_BACKUP_DIR` when configured; null for the cloud copy or when unset. */
+  location: z.string().nullable(),
+  message: z.string(),
+});
+
+export type WipeUnreachableCopy = z.infer<typeof WipeUnreachableCopySchema>;
+
+/** POST /api/v1/admin/wipe success response. */
+export const WipeResponseSchema = z.object({
+  wiped: z.literal(true),
+  wipedAt: z.string(),
+  removed: z.array(z.string()),
+  cannotReach: z.array(WipeUnreachableCopySchema),
+  /** True when the server shuts down after replying so it restarts with new keys. */
+  restartRequired: z.boolean(),
+});
+
+export type WipeResponse = z.infer<typeof WipeResponseSchema>;

@@ -14,6 +14,7 @@ import {
   type ResolveAuth,
 } from "./auth/index.js";
 import type { SqliteDatabase } from "./db/open.js";
+import type { DataPaths } from "./db/paths.js";
 import { registerEntryRoutes } from "./entries/index.js";
 import { registerRecordRoutes } from "./records/index.js";
 import { registerMeetingRoutes } from "./meetings/index.js";
@@ -55,6 +56,10 @@ export type BuildAppOptions = {
   demoMode?: boolean;
   /** TCS_PUBLIC_URL for QR login links. */
   publicUrl?: string | undefined;
+  /** Data locations; enables POST /api/v1/admin/wipe. */
+  dataPaths?: DataPaths;
+  /** Called after a wipe reply is sent (the server restarts to load new keys). */
+  onWiped?: () => void;
 };
 
 const NOT_FOUND_BODY = apiErrorResponse("not_found", "Not found");
@@ -131,6 +136,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         demoMode,
         publicUrl: options.publicUrl,
         qrPrivateKey,
+        ...(options.dataPaths !== undefined ? { dataPaths: options.dataPaths } : {}),
+        ...(options.onWiped !== undefined ? { onWiped: options.onWiped } : {}),
       });
 
       await registerOfficialRoutes(app, {
