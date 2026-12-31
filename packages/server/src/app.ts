@@ -20,13 +20,14 @@ import {
 } from "./auth/index.js";
 import type { SqliteDatabase } from "./db/open.js";
 import { registerEntryRoutes } from "./entries/index.js";
+import { LiveHub, registerLiveRoutes } from "./live/index.js";
 import { registerRecordRoutes } from "./records/index.js";
 import { registerBrandingRoutes } from "./branding/index.js";
 import { registerMeetingRoutes } from "./meetings/index.js";
 import { registerRaceRoutes } from "./races/index.js";
 import { registerOfficialRoutes } from "./officials/index.js";
 import { registerStartListRoutes } from "./start-list/index.js";
-import { registerResultsRoutes } from "./results/index.js";
+import { registerFinishOrderRoutes, registerResultsRoutes } from "./results/index.js";
 import { registerPointsRaceRoutes } from "./points-race/index.js";
 import { logMissingAuthConfiguration } from "./app-auth-warnings.js";
 import { registerSecurityHeaders } from "./security-headers.js";
@@ -62,6 +63,10 @@ export type BuildAppOptions = {
   demoMode?: boolean;
   /** TCS_PUBLIC_URL for QR login links. */
   publicUrl?: string | undefined;
+  /** Live-update hub; a fresh one (new event-id prefix) is made per app start when omitted. */
+  liveHub?: LiveHub;
+  /** Test hook: SSE heartbeat period in ms (default 15 000). */
+  liveHeartbeatIntervalMs?: number;
   /** Backup health for GET /api/v1/admin/backup/status. */
   getBackupStatus?: () => BackupStatusResponse;
 };
@@ -107,6 +112,17 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const qrPublicKey = options.qrPublicKey;
     const qrPrivateKey = options.qrPrivateKey;
     const demoMode = options.demoMode === true;
+
+    // First, so its onResponse hook sees every write route registered below.
+    await registerLiveRoutes(app, {
+      getDb: () => db,
+      resolveAuth,
+      hub: options.liveHub ?? new LiveHub(),
+      demoMode,
+      ...(options.liveHeartbeatIntervalMs !== undefined
+        ? { heartbeatIntervalMs: options.liveHeartbeatIntervalMs }
+        : {}),
+    });
 
     logMissingAuthConfiguration({ db, sessionSecret, qrPublicKey });
 
@@ -171,6 +187,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     await registerStartListRoutes(app, routeOpts);
 
     await registerResultsRoutes(app, routeOpts);
+
+    await registerFinishOrderRoutes(app, routeOpts);
 
     await registerPointsRaceRoutes(app, routeOpts);
 

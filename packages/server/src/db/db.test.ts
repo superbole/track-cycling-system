@@ -61,6 +61,8 @@ const V02_TABLES = [
   "FinalLapOrder",
 ] as const;
 
+const V03_TABLES = ["FinishOrder", "WinnerTime"] as const;
+
 const tempDirs: string[] = [];
 
 function makeTempDir(): string {
@@ -222,14 +224,15 @@ describe("migrations", () => {
         "013_v03_race_results.sql",
         "014_v03_points_race_entry.sql",
         "015_single_use_slot_codes.sql",
-        "016_v03_branding.sql",
+        "016_v03_finish_order.sql",
+        "018_v03_branding.sql",
       ]);
       expect(migrateResult.backedUp).toBe(false);
 
       const names = tableNames(db);
-      expect(names).toHaveLength(V01_TABLES.length + V02_TABLES.length + 1);
+      expect(names).toHaveLength(V01_TABLES.length + V02_TABLES.length + V03_TABLES.length + 1);
       expect(names).toEqual(
-        expect.arrayContaining([...V01_TABLES, ...V02_TABLES, "schema_migrations"]),
+        expect.arrayContaining([...V01_TABLES, ...V02_TABLES, ...V03_TABLES, "schema_migrations"]),
       );
 
       const idempotencyIndexes = db
@@ -423,6 +426,92 @@ describe("backup and restore", () => {
       );
     } finally {
       db.close();
+    }
+  });
+
+  it("restore with newKey replaces the signing key and session secret and keeps data and revocations", async () => {
+    const root = makeTempDir();
+    const paths = makePaths(root, makeTempDir());
+    const { db } = await initDatabase({ paths });
+    writeSecretFile(paths.qrSigningKeyPath, "qr-key-bundle");
+    writeSecretFile(paths.sessionSecretPath, "session-bundle");
+    const ids = seedMeetingGraph(db);
+    const bundle = await createBackup({ paths, db, now: new Date("2026-12-25T02:00:00.000Z") });
+    db.close();
+
+    const result = await restoreFromBackup({
+      paths,
+      bundlePath: bundle.bundlePath,
+      now: new Date("2026-12-25T04:00:00.000Z"),
+      newKey: true,
+    });
+
+    expect(result.newKey).toBe(true);
+    const qr = readFileSync(paths.qrSigningKeyPath, "utf8");
+    expect(qr).not.toBe("qr-key-bundle");
+    expect(qr).toContain("BEGIN PRIVATE KEY");
+    const secret = readFileSync(paths.sessionSecretPath, "utf8");
+    expect(secret).not.toBe("session-bundle");
+    expect(secret).toMatch(/^[0-9a-f]{64}$/);
+    // The bundle itself is untouched.
+    expect(readFileSync(path.join(bundle.bundlePath, "qr_signing_key"), "utf8")).toBe(
+      "qr-key-bundle",
+    );
+    expect(statSync(paths.qrSigningKeyPath).mode & 0o777).toBe(0o600);
+    expect(statSync(paths.sessionSecretPath).mode & 0o777).toBe(0o600);
+
+    const restored = openDatabase(paths.dbPath);
+    try {
+      const revoked = restored
+        .prepare(`SELECT revoked_at FROM QrToken WHERE id = ?`)
+        .get(ids.revokedTokenId) as { revoked_at: string | null };
+      expect(revoked.revoked_at).not.toBeNull();
+      const meetings = restored.prepare(`SELECT COUNT(*) AS c FROM Meeting`).get() as {
+        c: number;
+      };
+      expect(meetings.c).toBeGreaterThan(0);
+      const audit = restored
+        .prepare(`SELECT after FROM AuditLog WHERE action = 'backup.restore'`)
+        .get() as { after: string };
+      expect(JSON.parse(audit.after)).toMatchObject({ newKey: true });
+    } finally {
+      restored.close();
+    }
+  });
+
+  it("a normal restore keeps the bundle signing key and session secret", async () => {
+    const root = makeTempDir();
+    const paths = makePaths(root, makeTempDir());
+    const { db } = await initDatabase({ paths });
+    writeSecretFile(paths.qrSigningKeyPath, "qr-key-bundle");
+    writeSecretFile(paths.sessionSecretPath, "session-bundle");
+    const bundle = await createBackup({ paths, db });
+    db.close();
+
+    const result = await restoreFromBackup({ paths, bundlePath: bundle.bundlePath });
+    expect(result.newKey).toBe(false);
+    expect(readFileSync(paths.qrSigningKeyPath, "utf8")).toBe("qr-key-bundle");
+    expect(readFileSync(paths.sessionSecretPath, "utf8")).toBe("session-bundle");
+  });
+
+  it("requestOrRestore with newKey refuses while the server holds the data directory", async () => {
+    const root = makeTempDir();
+    const paths = makePaths(root, makeTempDir());
+    const { db } = await initDatabase({ paths });
+    writeSecretFile(paths.qrSigningKeyPath, "qr-key-bundle");
+    writeSecretFile(paths.sessionSecretPath, "session-bundle");
+    const bundle = await createBackup({ paths, db });
+    db.close();
+
+    const lock = acquireServerLock(paths);
+    try {
+      const outcome = await requestOrRestore(paths, bundle.bundlePath, 100, { newKey: true });
+      expect(outcome.status).toBe("error");
+      expect(existsSync(restoreRequestPath(paths))).toBe(false);
+      expect(readFileSync(paths.qrSigningKeyPath, "utf8")).toBe("qr-key-bundle");
+      expect(readFileSync(paths.sessionSecretPath, "utf8")).toBe("session-bundle");
+    } finally {
+      lock.release();
     }
   });
 

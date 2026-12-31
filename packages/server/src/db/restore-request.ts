@@ -93,9 +93,10 @@ async function runRestore(
   paths: DataPaths,
   bundlePath: string,
   handledBy: RestoreOutcome["handledBy"],
+  newKey = false,
 ): Promise<RestoreOutcome> {
   try {
-    const result = await restoreFromBackup({ paths, bundlePath });
+    const result = await restoreFromBackup({ paths, bundlePath, newKey });
     return { status: "ok", result, handledBy };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -123,7 +124,18 @@ export async function requestOrRestore(
   paths: DataPaths,
   bundlePath: string,
   waitMs = 30_000,
+  options: { newKey?: boolean } = {},
 ): Promise<RestoreOutcome> {
+  if (isServerLockHeld(paths) && options.newKey) {
+    // The running server holds the old keys in memory, and a handed-over request
+    // never rotates keys. Refuse rather than leave a half-rotated state.
+    return {
+      status: "error",
+      message:
+        "The server is running. Stop it before restoring with --new-key (for Docker: docker compose stop tcs, then docker compose run --rm tcs npm run restore -- <bundle> --new-key).",
+      handledBy: "cli",
+    };
+  }
   if (isServerLockHeld(paths)) {
     writeRestoreRequest(paths, bundlePath);
     const started = Date.now();
@@ -146,7 +158,12 @@ export async function requestOrRestore(
 
   const lock = acquireServerLock(paths);
   try {
-    const outcome = await runRestore(paths, path.resolve(bundlePath), "cli");
+    const outcome = await runRestore(
+      paths,
+      path.resolve(bundlePath),
+      "cli",
+      options.newKey === true,
+    );
     writeOutcome(paths, outcome);
     return outcome;
   } finally {

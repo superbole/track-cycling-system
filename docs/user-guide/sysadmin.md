@@ -122,12 +122,16 @@ Run this at the dry run, before race day, with the real spare laptop and the rea
 
 The old signing key may be in someone else's hands, so no old QR code can be trusted (SPEC.md 2.4). Restore the data, but with a **new** signing key, and re-issue every QR code.
 
-There is no single restore command for this yet, so do it by hand:
+Use `restore --new-key`. It restores the bundle, then replaces `qr_signing_key` and `session_secret` with new ones. The normal restore (without `--new-key`) keeps the bundle's keys, so existing QR codes still work.
 
-1. Prepare the replacement laptop as in the restore drill, but do not start it yet.
-2. Restore the latest bundle from the second disk (`npm run restore -- <bundle>`). If the server is stopped, restore runs immediately.
-3. With the server **stopped**, delete `qr_signing_key` and `session_secret` from `TCS_DATA_DIR` (`/data` in Docker). Start the server; it creates new ones. Every old QR code now fails signature checks and every session is invalid.
-4. Sign in as System Admin, issue a new QR code for every official, and print them. Hand out the new codes and destroy the old paper.
+1. Prepare the replacement laptop as in the restore drill, but do not start the server.
+2. Make sure the server is **stopped**. `--new-key` refuses to run while the server holds the data directory.
+3. Restore the latest bundle with a new key:
+   - Local: `npm run restore -- <bundle> --new-key`
+   - Docker: `docker compose run --rm tcs npm run restore -- /backup/<timestamp> --new-key`
+
+   The command asks you to type `new key` to confirm (add `--yes` to skip the prompt in a script). Only someone with shell access to the laptop can run it, and the restore is recorded in the audit log (`backup.restore`, with `newKey: true`). Revoked tokens stay revoked. If `TCS_SESSION_SECRET` is set, it overrides the stored session secret at start-up, so change that value as well.
+4. Start the server. Every old QR code now fails signature checks and every session is invalid. Sign in as System Admin, issue a new QR code for every official, and print them. Hand out the new codes and destroy the old paper.
 5. Change `TCS_ADMIN_PASSWORD` if the stolen laptop held it.
 6. Take a fresh backup (`npm run backup`) so the second disk holds the new keys.
 
@@ -158,6 +162,10 @@ There is no single restore command for this yet, so do it by hand:
 - [ ] On step 3, "Hand out the login", pick whichever suits: **Print** the QR code, **Copy link** (a "Copied" note confirms) to send the login link, or **Open on this device** to open the link in a new tab. Printing is optional; the QR and link are already on screen.
 
 **Warning:** "Open on this device" signs this browser in as that official. Use a private window if you want to stay signed in as System Admin. The same two buttons appear on each card of the Officials printable QR sheet, with this warning shown once above the cards (neither the buttons nor the warning print).
+
+### When something fails
+
+Errors on forms (admin sign-in, the officials editor, QR actions and the printable sheet button, entries and records import, record lock and mapping) appear **inline next to the button or form that caused them**, not at the top of the page. A failed QR action shows under that official's card.
 
 ### Local HTTPS (multi-device at a venue)
 

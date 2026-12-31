@@ -10,6 +10,8 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { writeAuditEntry } from "../audit/write.js";
+import { replaceQrSigningKey } from "../auth/keys.js";
+import { replaceSessionSecret } from "./secrets.js";
 import { createBackup } from "./backup.js";
 import { MANIFEST_FILENAME, type BackupManifest } from "./backup.js";
 import type { DataPaths } from "./paths.js";
@@ -42,6 +44,8 @@ export type RestoreResult = {
   /** Always true: the admin must check the active-token list after every restore. */
   needsTokenReview: boolean;
   damagedDatabasePath: string | undefined;
+  /** True when the QR signing key and session secret were replaced (lost or stolen laptop). */
+  newKey: boolean;
 };
 
 export type RestoreOptions = {
@@ -50,6 +54,12 @@ export type RestoreOptions = {
   /** Open handle to the live database. Closed by restore before the swap. */
   db?: SqliteDatabase;
   now?: Date;
+  /**
+   * Replace the QR signing key and session secret after restoring, so every old
+   * QR code and session stops working (SPEC.md 2.4, lost or stolen laptop).
+   * Only for a stopped server; the normal restore keeps the bundle keys.
+   */
+  newKey?: boolean;
 };
 
 function readManifest(bundlePath: string): BackupManifest {
@@ -170,6 +180,7 @@ function writeAuditRestore(
     bundlePath: string;
     carriedRevocations: number;
     needsTokenReview: boolean;
+    newKey: boolean;
   },
   at: string,
 ): void {
@@ -373,6 +384,11 @@ export async function restoreFromBackup(options: RestoreOptions): Promise<Restor
       paths.sessionSecretPath,
       manifest.includesSessionSecret,
     );
+    const newKey = options.newKey === true;
+    if (newKey) {
+      replaceQrSigningKey(paths);
+      replaceSessionSecret(paths);
+    }
 
     const restored = openDatabase(paths.dbPath);
     try {
@@ -388,6 +404,7 @@ export async function restoreFromBackup(options: RestoreOptions): Promise<Restor
           bundlePath,
           carriedRevocations,
           needsTokenReview,
+          newKey,
         },
         at,
       );
@@ -400,6 +417,7 @@ export async function restoreFromBackup(options: RestoreOptions): Promise<Restor
         activeTokens,
         needsTokenReview,
         damagedDatabasePath,
+        newKey,
       };
     } finally {
       restored.close();

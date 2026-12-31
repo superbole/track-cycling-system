@@ -214,6 +214,7 @@ export {
   RaceStatusSettableSchema,
   RaceVersionConflictResponseSchema,
   RacesListResponseSchema,
+  ReorderRacesInputSchema,
   UpdateRaceInputSchema,
   UpdateRaceStatusInputSchema,
   ShortenRaceInputSchema,
@@ -223,6 +224,7 @@ export {
   type RaceResponse,
   type RaceStatus,
   type RacesListResponse,
+  type ReorderRacesInput,
   type UpdateRaceInput,
   type UpdateRaceStatusInput,
   type ShortenRaceInput,
@@ -305,6 +307,40 @@ export {
   type ProgrammeImportResponse,
   type ProgrammeImportRowError,
 } from "./programme-import.js";
+
+export {
+  CategoryWinnerTimeInputSchema,
+  FinishOrderResponseSchema,
+  FinishOrderRowInputSchema,
+  FinishOrderRowSchema,
+  FinishOrderVersionConflictResponseSchema,
+  PutFinishOrderInputSchema,
+  PutWinnerTimeInputSchema,
+  ResultsIssueSchema,
+  WINNER_TIME_MAX_MS,
+  WinnerTimeEntrySchema,
+  WinnerTimeMsSchema,
+  type FinishOrderResponse,
+  type PutFinishOrderInput,
+  type PutWinnerTimeInput,
+  type ResultsIssue,
+} from "./finish-order.js";
+
+export {
+  LIVE_EVENT_TYPES,
+  LIVE_HEARTBEAT_INTERVAL_MS,
+  LIVE_STALE_AFTER_MS,
+  LiveEventDataSchema,
+  LiveEventTypeSchema,
+  LiveEventsQuerySchema,
+  LiveSnapshotRaceSchema,
+  LiveSnapshotResponseSchema,
+  type LiveEventData,
+  type LiveEventType,
+  type LiveEventsQuery,
+  type LiveSnapshotRace,
+  type LiveSnapshotResponse,
+} from "./live.js";
 
 export {
   RECORD_CHECK_STATUSES,

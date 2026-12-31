@@ -113,14 +113,18 @@ export function RaceResultsReviewPage({ meetingId, raceId }: RaceResultsReviewPa
   if (page.kind === "loading") {
     return (
       <div className="shell shell--wide" data-testid="results-review-page">
-        <p className="status__body">Loading results…</p>
+        <p className="status__body" role="status">
+          Loading results…
+        </p>
       </div>
     );
   }
   if (page.kind === "denied" || page.kind === "error") {
     return (
       <div className="shell shell--wide" data-testid="results-review-page">
-        <p className="status__body status__body--error">{page.message}</p>
+        <p className="status__body status__body--error" role="alert">
+          {page.message}
+        </p>
       </div>
     );
   }
