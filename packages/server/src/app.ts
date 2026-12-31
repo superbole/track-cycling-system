@@ -22,6 +22,7 @@ import { registerRaceRoutes } from "./races/index.js";
 import { registerOfficialRoutes } from "./officials/index.js";
 import { registerStartListRoutes } from "./start-list/index.js";
 import { registerResultsRoutes } from "./results/index.js";
+import { registerPointsRaceRoutes } from "./points-race/index.js";
 import { logMissingAuthConfiguration } from "./app-auth-warnings.js";
 import { registerSecurityHeaders } from "./security-headers.js";
 
@@ -175,6 +176,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     await registerStartListRoutes(app, routeOpts);
 
     await registerResultsRoutes(app, routeOpts);
+
+    await registerPointsRaceRoutes(app, routeOpts);
 
     await registerRecordRoutes(app, routeOpts);
   }
