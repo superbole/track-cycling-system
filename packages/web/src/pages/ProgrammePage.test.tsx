@@ -197,8 +197,6 @@ describe("ProgrammePage reorder (#297)", () => {
     fireEvent.keyDown(handle, { key: "ArrowUp" });
     await waitFor(() => expect(api.reorderRaces).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(document.activeElement).toHaveClass("programme-drag-handle"));
-    expect(document.activeElement?.closest("tr")?.getAttribute("data-race-id")).toBe(
-      races[2]!.id,
-    );
+    expect(document.activeElement?.closest("tr")?.getAttribute("data-race-id")).toBe(races[2]!.id);
   });
 });
