@@ -5,6 +5,7 @@ import {
   canPerform,
   computeLaps,
   defaultSprintIntervalLaps,
+  generateRaceGroupName,
   suggestCombinedDistance,
   type AuthMeResponse,
   type CategoryResponse,
@@ -12,6 +13,7 @@ import {
   type RaceResponse,
 } from "@tcs/shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { FieldHelp } from "../components/FieldHelp";
 import { InlineError } from "../components/InlineError";
 import { describedBy, focusFirstError, nextFreeEventNo } from "../lib/formErrors";
 import {
@@ -70,6 +72,8 @@ type RaceFormState = {
   eventNo: string;
   discipline: "points" | "scratch" | "1500m";
   raceGroup: string;
+  /** True once the official typed their own group name (or edits a saved race). */
+  raceGroupEdited: boolean;
   categoryIds: string[];
   distanceValue: string;
   distanceUnit: "m" | "km" | "laps";
@@ -88,6 +92,7 @@ function emptyForm(): RaceFormState {
     eventNo: "",
     discipline: "points",
     raceGroup: "",
+    raceGroupEdited: false,
     categoryIds: [],
     distanceValue: "",
     distanceUnit: "km",
@@ -100,11 +105,18 @@ function formFromRace(race: RaceResponse): RaceFormState {
     eventNo: String(race.eventNo),
     discipline: race.discipline,
     raceGroup: race.raceGroup,
+    raceGroupEdited: true,
     categoryIds: [...race.categories],
     distanceValue: String(race.distanceValue),
     distanceUnit: race.distanceUnit,
     sprintIntervalLaps: race.sprintIntervalLaps != null ? String(race.sprintIntervalLaps) : "",
   };
+}
+
+function suggestedGroupName(categories: CategoryResponse[], ids: string[]): string {
+  return generateRaceGroupName(
+    categories.filter((category) => ids.includes(category.id)).map((category) => category.name),
+  );
 }
 
 function categoryLabel(categories: CategoryResponse[], id: string): string {
@@ -269,7 +281,14 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
       } else {
         set.add(categoryId);
       }
-      return { ...current, categoryIds: [...set] };
+      const categoryIds = [...set];
+      return {
+        ...current,
+        categoryIds,
+        raceGroup: current.raceGroupEdited
+          ? current.raceGroup
+          : suggestedGroupName(page.kind === "ok" ? page.categories : [], categoryIds),
+      };
     });
   };
 
@@ -762,10 +781,17 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
               inputMode="numeric"
               value={form.eventNo}
               aria-invalid={fieldErrors.eventNo ? true : undefined}
-              aria-describedby={describedBy(fieldErrors.eventNo && "race-event-no-error")}
+              aria-describedby={describedBy(
+                fieldErrors.eventNo && "race-event-no-error",
+                "help-event-no",
+              )}
               onChange={(event) => setForm({ ...form, eventNo: event.target.value })}
             />
           </label>
+          <FieldHelp id="help-event-no" label="Event number">
+            The race's number in the programme. It must be unique in this meeting and sets the
+            running order shown to officials and riders.
+          </FieldHelp>
           <InlineError
             id="race-event-no-error"
             message={fieldErrors.eventNo}
@@ -794,10 +820,44 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
               className="input"
               value={form.raceGroup}
               aria-invalid={fieldErrors.raceGroup ? true : undefined}
-              aria-describedby={describedBy(fieldErrors.raceGroup && "race-group-error")}
-              onChange={(event) => setForm({ ...form, raceGroup: event.target.value })}
+              aria-describedby={describedBy(
+                fieldErrors.raceGroup && "race-group-error",
+                "race-group-usage",
+                "help-race-group",
+              )}
+              onChange={(event) =>
+                setForm({ ...form, raceGroup: event.target.value, raceGroupEdited: true })
+              }
             />
           </label>
+          <FieldHelp id="help-race-group" label="Group name">
+            The display name for this race, for example "Elite &amp; U23 Men". It is built from the
+            categories you select and you can edit it.
+          </FieldHelp>
+          <p id="race-group-usage" className="status__body status__body--compact">
+            The group name is shown in the Programme table, the start-list heading and the live
+            screen. It does not decide who can ride: the Categories you select (and the discipline)
+            do.
+            {form.raceGroupEdited && form.categoryIds.length > 0 ? (
+              <>
+                {" "}
+                <button
+                  type="button"
+                  className="button button--ghost"
+                  data-testid="race-group-restore"
+                  onClick={() =>
+                    setForm((current) => ({
+                      ...current,
+                      raceGroup: suggestedGroupName(page.categories, current.categoryIds),
+                      raceGroupEdited: false,
+                    }))
+                  }
+                >
+                  Restore generated name
+                </button>
+              </>
+            ) : null}
+          </p>
           <InlineError
             id="race-group-error"
             message={fieldErrors.raceGroup}
@@ -810,6 +870,10 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
             tabIndex={fieldErrors.categories ? -1 : undefined}
           >
             <legend>Categories</legend>
+            <FieldHelp id="help-categories" label="Categories">
+              Riders in the selected categories are eligible for this race. Select more than one to
+              combine categories into a single race.
+            </FieldHelp>
             {page.categories.map((category) => (
               <label key={category.id} className="checkbox-row">
                 <input
@@ -842,7 +906,10 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                 inputMode="decimal"
                 value={form.distanceValue}
                 aria-invalid={fieldErrors.distance ? true : undefined}
-                aria-describedby={describedBy(fieldErrors.distance && "race-distance-error")}
+                aria-describedby={describedBy(
+                  fieldErrors.distance && "race-distance-error",
+                  "help-distance",
+                )}
                 onChange={(event) => setForm({ ...form, distanceValue: event.target.value })}
               />
             </label>
@@ -864,6 +931,10 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
               </select>
             </label>
           </div>
+          <FieldHelp id="help-distance" label="Distance and unit">
+            Race length in metres, kilometres or laps. Laps and ridden distance are worked out from
+            the track length. For combined categories the shortest distance is usually used.
+          </FieldHelp>
           <InlineError
             id="race-distance-error"
             message={fieldErrors.distance}
@@ -878,20 +949,27 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
             </p>
           ) : null}
           {form.discipline === "points" ? (
-            <label className="field">
-              <span>Sprint interval (laps, optional)</span>
-              <input
-                className="input"
-                inputMode="numeric"
-                placeholder={
-                  computedPreview?.defaultSprint != null
-                    ? String(computedPreview.defaultSprint)
-                    : ""
-                }
-                value={form.sprintIntervalLaps}
-                onChange={(event) => setForm({ ...form, sprintIntervalLaps: event.target.value })}
-              />
-            </label>
+            <>
+              <label className="field">
+                <span>Sprint interval (laps, optional)</span>
+                <input
+                  className="input"
+                  inputMode="numeric"
+                  placeholder={
+                    computedPreview?.defaultSprint != null
+                      ? String(computedPreview.defaultSprint)
+                      : ""
+                  }
+                  value={form.sprintIntervalLaps}
+                  aria-describedby="help-sprint"
+                  onChange={(event) => setForm({ ...form, sprintIntervalLaps: event.target.value })}
+                />
+              </label>
+              <FieldHelp id="help-sprint" label="Sprint interval">
+                A points sprint is scored every this many laps. Leave empty to use the default for
+                the track length.
+              </FieldHelp>
+            </>
           ) : null}
           <InlineError id="race-editor-error" message={editorError} testId="race-editor-error" />
           <div className="entries-toolbar">

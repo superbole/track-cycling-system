@@ -114,9 +114,25 @@ function resolveCategory(
   return categories.find((c) => normalizeLabel(c.name) === normalized);
 }
 
-/** Group name used when the file leaves it empty (names joined, SPEC.md 7.3). */
+/**
+ * Shared group-name rule (issue #293): one category keeps its name ("Elite Men");
+ * several categories that end in the same word merge ("Elite & U23 Men"); any other
+ * combination joins the names with " / ". Used by the programme form and the importer.
+ */
 export function generateRaceGroupName(categoryNames: readonly string[]): string {
-  return categoryNames.join(" / ");
+  const names = categoryNames.map((name) => name.trim()).filter((name) => name !== "");
+  if (names.length <= 1) {
+    return names[0] ?? "";
+  }
+  const lastWords = names.map((name) => name.split(/\s+/).slice(-1)[0]!.toLowerCase());
+  const sharedSuffix = lastWords.every((word) => word === lastWords[0]);
+  const allMultiWord = names.every((name) => /\s/.test(name));
+  if (sharedSuffix && allMultiWord) {
+    const suffix = names[0]!.split(/\s+/).slice(-1)[0]!;
+    const stems = names.map((name) => name.replace(/\s+\S+$/, ""));
+    return `${stems.join(" & ")} ${suffix}`;
+  }
+  return names.join(" / ");
 }
 
 /**
