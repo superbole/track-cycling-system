@@ -1006,6 +1006,7 @@ body {
 
   .shell__nav,
   .demo-banner,
+  .qr-actions,
   .button {
     display: none !important;
   }
@@ -1022,4 +1023,33 @@ body {
     border: 0;
     padding: 0;
   }
+}
+
+.qr-actions {
+  display: grid;
+  gap: 0.5rem;
+  justify-items: start;
+}
+
+.qr-actions__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.qr-actions__buttons a.button {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
+.qr-actions__status {
+  min-height: 1.25rem;
+  margin: 0;
+}
+
+.qr-actions__warning {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--muted);
 }
