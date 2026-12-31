@@ -129,7 +129,24 @@ describe("ProgrammePage Distance column", () => {
     const cells = screen.getAllByRole("cell").filter((c) => c.dataset.label === "Distance");
     expect(cells[0]).toHaveTextContent(/^10 km \u00b7 40 laps$/);
     expect(cells[1]).toHaveTextContent(/^40 laps$/);
-    expect(screen.getAllByTitle("40 laps, 10000 m ridden")[0]).toBeInTheDocument();
+  });
+
+  it("reveals full laps and ridden distance by click or keyboard activation, without hover", async () => {
+    render(<ProgrammePage meetingId={meetingId} />);
+    await screen.findByTestId("programme-page");
+    const toggle = screen.getAllByRole("button", { name: /^10 km · 40 laps\./ })[0]!;
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText("40 laps, 10000 m ridden")).not.toBeInTheDocument();
+
+    toggle.focus();
+    expect(toggle).toHaveFocus();
+    fireEvent.click(toggle); // Enter/Space on a native button dispatch click
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    const detail = screen.getByText("40 laps, 10000 m ridden");
+    expect(toggle.getAttribute("aria-controls")).toBe(detail.id);
+
+    fireEvent.click(toggle);
+    expect(screen.queryByText("40 laps, 10000 m ridden")).not.toBeInTheDocument();
   });
 
   it("flags a ridden distance that differs from laps x track length", async () => {

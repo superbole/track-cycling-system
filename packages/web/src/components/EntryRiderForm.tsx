@@ -9,6 +9,7 @@ import {
   type RaceResponse,
   type Role,
 } from "@tcs/shared";
+import { OFFLINE_NOT_SAVED_MESSAGE, useLiveStatus } from "../live/liveContext";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { InlineError } from "./InlineError";
 import { deleteDraft, loadDraft, saveDraft } from "../lib/drafts";
@@ -277,6 +278,9 @@ export function EntryRiderForm({
       setFocusTick((tick) => tick + 1);
       return;
     }
+    if (writesBlocked) {
+      return;
+    }
     setSubmittedRaceNumber(normalizeRaceNumber(values.raceNumber));
     const nationalIdError = rejectNationalIdFields(values);
     if (nationalIdError) {
@@ -315,6 +319,8 @@ export function EntryRiderForm({
     });
   };
 
+  // SPEC.md 6.4: offline, saving is blocked; the typed values stay here as a draft.
+  const { writesBlocked } = useLiveStatus();
   // A local (client-side) error is newer than the last server error once shown.
   const active: FieldError | null = localError
     ? localError
@@ -339,6 +345,13 @@ export function EntryRiderForm({
       onSubmit={(event) => onFormSubmit(event)}
     >
       <h3 className="status__heading">{mode === "create" ? "Add day entry" : "Edit rider"}</h3>
+
+      {writesBlocked ? (
+        <p className="offline-banner" role="alert" data-testid="offline-not-saved">
+          {OFFLINE_NOT_SAVED_MESSAGE}. Your entries stay on this screen. Save again once the
+          connection is back.
+        </p>
+      ) : null}
 
       {dirty ? (
         <p className="status__body" role="status" data-testid="entry-draft-marker">
@@ -610,7 +623,11 @@ export function EntryRiderForm({
       <InlineError id="entry-form-action-error" message={generalError} testId="entry-form-error" />
 
       <div className="form__actions">
-        <button className="button" type="submit" disabled={pending || Boolean(holder)}>
+        <button
+          className="button"
+          type="submit"
+          disabled={pending || Boolean(holder) || writesBlocked}
+        >
           {pending ? "Saving…" : mode === "create" ? "Add entry" : "Save changes"}
         </button>
         <button

@@ -13,12 +13,15 @@ type TokenRow = {
   issued_at: string;
   expires_at: string;
   revoked_at: string | null;
+  single_use: number;
+  label: string | null;
+  claimed_at: string | null;
 };
 
 function readLatestToken(db: SqliteDatabase, officialId: string): TokenRow | undefined {
   return db
     .prepare(
-      `SELECT id, issued_at, expires_at, revoked_at
+      `SELECT id, issued_at, expires_at, revoked_at, single_use, label, claimed_at
        FROM QrToken
        WHERE official_id = ?
        ORDER BY issued_at DESC
@@ -58,6 +61,9 @@ function tokenSummary(db: SqliteDatabase, officialId: string): OfficialListItem[
     revokedAt: token.revoked_at,
     activeSessionCount: stats.activeSessionCount,
     lastSeenAt: stats.lastSeenAt,
+    singleUse: token.single_use === 1,
+    label: token.label,
+    claimedAt: token.claimed_at,
   };
 }
 
