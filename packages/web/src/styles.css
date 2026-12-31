@@ -334,6 +334,19 @@ body {
   min-width: 9.5rem;
 }
 
+.programme-distance-toggle {
+  min-height: 2.75rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: underline dotted;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+
 .programme-col-start-list {
   position: sticky;
   left: 0;
