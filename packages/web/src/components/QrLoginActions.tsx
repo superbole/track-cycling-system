@@ -58,7 +58,7 @@ export function QrLoginActions({ loginUrl, who, showWarning = true }: QrLoginAct
           href={loginUrl}
           target="_blank"
           rel="noopener noreferrer"
-          aria-label={`Open on this device for ${who} (new tab)`}
+          aria-label={`Open on this device as ${who}, opens in a new tab`}
           data-testid="qr-open-here"
         >
           Open on this device

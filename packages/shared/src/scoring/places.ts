@@ -57,7 +57,11 @@ export function applyRelegations(
   const placeOf = new Map(ordered.map((r) => [r.entryId, r.place]));
 
   const moving: { entryId: string; target: number }[] = [];
+  const seenRel = new Set<string>();
   for (const entry of relEntries) {
+    // A duplicate REL row for the same entry is ignored: first row wins.
+    if (seenRel.has(entry.entryId)) continue;
+    seenRel.add(entry.entryId);
     if (entry.relToPlace === null) {
       warnings.push({
         code: "rel_missing_place",
@@ -96,18 +100,25 @@ export function applyRelegations(
   );
 
   const taken = new Set<number>();
+  const conflicts: { entryId: string; target: number }[] = [];
   for (const m of moving) {
     let slot = m.target;
     while (taken.has(slot)) slot += 1;
     if (slot !== m.target) {
-      warnings.push({
-        code: "rel_place_conflict",
-        message: `REL rider ${m.entryId}: place ${m.target} is already taken by another relegated rider; placed ${slot} instead.`,
-        entryIds: [m.entryId],
-      });
+      conflicts.push({ entryId: m.entryId, target: m.target });
     }
     taken.add(slot);
     sequence.splice(Math.min(slot - 1, sequence.length), 0, m.entryId);
+  }
+
+  // Report the place the rider actually got (never past the field size).
+  for (const c of conflicts) {
+    const finalPlace = sequence.indexOf(c.entryId) + 1;
+    warnings.push({
+      code: "rel_place_conflict",
+      message: `REL rider ${c.entryId}: place ${c.target} is already taken by another relegated rider; placed ${finalPlace} instead.`,
+      entryIds: [c.entryId],
+    });
   }
 
   return {
