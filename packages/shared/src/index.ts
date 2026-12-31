@@ -362,3 +362,28 @@ export type {
   ScoringSprintResult,
   ScoringStartListEntry,
 } from "./scoring/index.js";
+
+export {
+  CreateLapEventInputSchema,
+  FinalLapOrderSchema,
+  FinalLapOrderWriteResponseSchema,
+  LapEventParamsSchema,
+  LapEventSchema,
+  LapEventWriteResponseSchema,
+  PointsRaceEntryResponseSchema,
+  PutFinalLapOrderInputSchema,
+  PutSprintInputSchema,
+  SprintNoParamsSchema,
+  SprintResultSchema,
+  SprintWriteResponseSchema,
+  type CreateLapEventInput,
+  type FinalLapOrder,
+  type FinalLapOrderWriteResponse,
+  type LapEvent,
+  type LapEventWriteResponse,
+  type PointsRaceEntryResponse,
+  type PutFinalLapOrderInput,
+  type PutSprintInput,
+  type SprintResult,
+  type SprintWriteResponse,
+} from "./contracts/index.js";
