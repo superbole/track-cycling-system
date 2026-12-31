@@ -60,6 +60,9 @@ export async function registerAuthRoutes(
       ...(validated.data.deviceLabel !== undefined
         ? { deviceLabel: validated.data.deviceLabel }
         : {}),
+      ...(validated.data.devicePublicKey !== undefined
+        ? { devicePublicKey: validated.data.devicePublicKey }
+        : {}),
       auditFailures: !limited,
     });
 
