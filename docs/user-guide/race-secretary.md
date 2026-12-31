@@ -82,8 +82,9 @@ API: `GET /api/v1/programme/sample.csv`, `POST /api/v1/meetings/{id}/programme/i
 
 - Every save uses an **Idempotency-Key** tied to that exact request body. If the network drops after the server saved but before your phone got the response, retry the same save (same fields) and the same key returns the original success instead of duplicating the change. If you change the form after a failed save, the app issues a new key so the server does not respond with `idempotency_key_reuse`.
 - If someone else changed the same entry first, the server returns **409 Conflict** with the current entry (including fresh `version` and `riderVersion`).
-- The app shows a **Conflict on save** banner with a one-line summary of the server copy (race number, name, entry version, rider version). Tap **Reload entry from server** to replace your draft with that copy, then edit and save again. There is no side-by-side field diff on this screen yet.
-- If the save is not confirmed, the form stays open and keeps your draft in memory until you retry or cancel; reloading the page discards unsaved edits (SPEC.md 6.4).
+- The app shows a **Conflict on save** banner with a one-line summary of the server copy (race number, name, entry version, rider version) above your draft. Choose **Keep my draft** (save again on top of the server version) or **Use server copy** (throw your draft away). There is no side-by-side field diff on this screen yet.
+- A half-entered rider form is kept on the phone as a draft marked **Not saved**. It survives a dropped connection, a page reload (the form reopens with your draft) and a conflict. It is deleted when you save, tap **Discard draft**, or log out, and is never sent automatically. If the server changed the entry since you started the draft, you are asked to **Keep my draft** or **Use server copy**.
+- If a save gets no answer, the page shows **Not confirmed** and your draft stays. Tap **Retry save**; it reuses the same idempotency key, so it cannot save twice (SPEC.md 6.4).
 
 #### Import entries CSV
 
@@ -132,6 +133,17 @@ API: `GET/PUT /api/v1/races/{id}/start-list`, `POST .../start-list/close` and `.
 - [x] **Generate QR** or **Re-issue QR** (revokes the previous active token and issues a new one). **Revoke** invalidates a leaked token without re-issuing. Both actions ask you to confirm and name the official; confirming your own login warns that you will be logged out on this device.
 - [x] **Printable QR sheet** shows every official with an active token, including the anonymous combined live screen card.
 - [ ] Check active session counts on each token; more than one device may mean a copied QR code.
+
+#### Single-use role codes (API; screen to follow)
+
+- [x] Mint one code per slot for a role, for example three Judge codes, one PC code and one Commentator code: `POST /api/v1/meetings/{id}/slot-codes` with `{ role, slots, labels? }` (needs `Idempotency-Key`). Codes are not tied to a person.
+- [x] The **first device that scans a code claims it**. The code is bound to that device, and every later scan, from any device, is refused with "This code has already been used".
+- [x] **Labels are optional.** Use the least information that helps: a number such as "Judge 1" or initials. Avoid full names and never enter phone numbers (POPIA).
+- [x] If a phone is lost, or the browser data is cleared, **Re-issue** that slot: the old code, its device binding and its sessions are ended and a fresh code is created.
+- [x] Single-use codes never appear on the printable QR sheet. The live screen keeps its anonymous read-only token.
+- [x] If a phone scans its own code a second time (for example after the login cookie was lost), it is still refused. Do not try again: **Re-issue** the slot and give the official the new code.
+- [x] Slot codes will replace the printable QR sheet. The sheet is removed in a follow-up once the mint screen ships.
+- [ ] A mint screen in the app is still to come; until then use the API.
 
 QR login (API): scan opens `https://<host>/login#t=<token>` (fragment only). Writes use `Idempotency-Key`. Endpoints: `GET/POST/PATCH /api/v1/meetings/{id}/officials`, `GET .../officials/printable-qr-sheet`, `POST .../tokens/generate`, `POST /api/v1/tokens/{id}/revoke` (optional `reissue`).
 
