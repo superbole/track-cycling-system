@@ -129,6 +129,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
   const [railError, setRailError] = useState<string | null>(null);
   const [rowError, setRowError] = useState<RowError | null>(null);
   const [cancelError, setCancelError] = useState<string | null>(null);
+  const [cancelReasonInvalid, setCancelReasonInvalid] = useState(false);
   const [focusRequest, setFocusRequest] = useState<{ tick: number; scope: string } | null>(null);
   const [pending, setPending] = useState(false);
   const [cancelReason, setCancelReason] = useState("");
@@ -200,6 +201,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
     setRailError(null);
     setRowError(null);
     setCancelError(null);
+    setCancelReasonInvalid(false);
     setShortenError(null);
   };
 
@@ -495,6 +497,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
     if (!cancelReason.trim()) {
       clearAllErrors();
       setCancelError("Cancel reason is required.");
+      setCancelReasonInvalid(true);
       requestFocus("cancel");
       return;
     }
@@ -805,7 +808,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
           />
           <fieldset
             className="field"
-            aria-invalid={fieldErrors.categories ? true : undefined}
+            data-invalid-group={fieldErrors.categories ? true : undefined}
             aria-describedby={describedBy(fieldErrors.categories && "race-categories-error")}
             tabIndex={fieldErrors.categories ? -1 : undefined}
           >
@@ -990,7 +993,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
               className="input"
               rows={3}
               value={cancelReason}
-              aria-invalid={cancelError === "Cancel reason is required." ? true : undefined}
+              aria-invalid={cancelReasonInvalid ? true : undefined}
               aria-describedby={describedBy(cancelError && "cancel-error")}
               onChange={(event) => setCancelReason(event.target.value)}
             />
