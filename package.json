@@ -41,6 +41,9 @@
     "vitest": "^5.1.2"
   },
   "overrides": {
-    "vite": "$vite"
+    "vite": "$vite",
+    "@fastify/static": {
+      "glob": "^15.0.14"
+    }
   }
 }
