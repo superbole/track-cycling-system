@@ -49,7 +49,11 @@ describe("RiderStatusPanel", () => {
   it("clears a status and sends a null note", async () => {
     const user = userEvent.setup();
     const onApply = vi.fn();
-    const withStatus = { ...row, status: "DNF", statusNote: "Crash" } as unknown as StartListEntryOfficial;
+    const withStatus = {
+      ...row,
+      status: "DNF",
+      statusNote: "Crash",
+    } as unknown as StartListEntryOfficial;
     render(
       <RiderStatusPanel
         rows={[withStatus]}
