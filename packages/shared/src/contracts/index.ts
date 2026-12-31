@@ -142,6 +142,7 @@ export {
   MeetingEntryParamsSchema,
   MeetingRiderParamsSchema,
   RaceNumberSchema,
+  normalizeRaceNumber,
   RiderOfficialResponseSchema,
   RiderPublicResponseSchema,
   RidersListResponseSchema,
