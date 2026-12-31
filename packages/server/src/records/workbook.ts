@@ -6,7 +6,7 @@ import {
   type RecordsParseResult,
   type SheetRows,
 } from "@tcs/shared";
-import { readSheet } from "read-excel-file/node";
+import { readSheet, SheetNotFoundError } from "read-excel-file/node";
 import { RecordWriteError } from "./errors.js";
 import { assertRecordsSheetRowBudget, assertRecordsXlsxBudget } from "./xlsx-budget.js";
 
@@ -99,7 +99,12 @@ export async function parseRecordsFile(args: {
             sheet: target.sheetName,
             row: 0,
             column: "sheet",
-            message: `Sheet not found: ${target.sheetName}`,
+            message:
+              error instanceof SheetNotFoundError
+                ? `Sheet not found: ${target.sheetName}`
+                : `Could not read sheet ${target.sheetName}: ${
+                    error instanceof Error ? error.message : "unreadable sheet"
+                  }`,
           },
         ],
       });
