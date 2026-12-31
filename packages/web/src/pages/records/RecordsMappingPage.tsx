@@ -180,42 +180,63 @@ export function RecordsMappingPage({ meetingId }: RecordsMappingPageProps) {
                 </tr>
               </thead>
               <tbody>
-                {mapping.mappings.map((row) => (
-                  <tr key={row.categoryId}>
-                    <td>{row.categoryName}</td>
-                    <td>{genderLabel(row.gender)}</td>
-                    <td>
-                      <select
-                        aria-label={`Record category for ${row.categoryName} (${genderLabel(row.gender)})`}
-                        className="form-field__input"
-                        value={draft[row.categoryId] ?? ""}
-                        disabled={!mappingEditable || row.gender === "X"}
-                        onChange={(event) => {
-                          const value = event.target.value;
-                          setDraft((prev) => ({
-                            ...prev,
-                            [row.categoryId]: value === "" ? null : value,
-                          }));
-                        }}
-                      >
-                        <option value="">— Excluded —</option>
-                        {optionsForGender(row.gender).map((opt) => (
-                          <option key={opt} value={opt}>
-                            {opt} ({genderLabel(row.gender)}&apos;s records)
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                    <td>
-                      {row.gender === "X"
-                        ? "No record mapping"
-                        : draft[row.categoryId]
-                          ? recordTimesFor(records, row.gender, draft[row.categoryId] as string) ||
-                            "—"
-                          : "—"}
-                    </td>
-                  </tr>
-                ))}
+                {mapping.mappings.map((row) => {
+                  const current = draft[row.categoryId] ?? null;
+                  const unavailable =
+                    row.gender !== "X" &&
+                    current !== null &&
+                    !optionsForGender(row.gender).includes(current);
+                  return (
+                    <tr key={row.categoryId}>
+                      <td>{row.categoryName}</td>
+                      <td>{genderLabel(row.gender)}</td>
+                      <td>
+                        <select
+                          aria-label={`Record category for ${row.categoryName} (${genderLabel(row.gender)})`}
+                          aria-describedby={
+                            unavailable ? `unavailable-${row.categoryId}` : undefined
+                          }
+                          className="form-field__input"
+                          value={current ?? ""}
+                          disabled={!mappingEditable || row.gender === "X"}
+                          onChange={(event) => {
+                            const value = event.target.value;
+                            setDraft((prev) => ({
+                              ...prev,
+                              [row.categoryId]: value === "" ? null : value,
+                            }));
+                          }}
+                        >
+                          <option value="">— Excluded —</option>
+                          {unavailable && current !== null ? (
+                            <option value={current}>{current} (not in imported records)</option>
+                          ) : null}
+                          {optionsForGender(row.gender).map((opt) => (
+                            <option key={opt} value={opt}>
+                              {opt} ({genderLabel(row.gender)}&apos;s records)
+                            </option>
+                          ))}
+                        </select>
+                        {unavailable ? (
+                          <p
+                            id={`unavailable-${row.categoryId}`}
+                            className="status__body status__body--error"
+                          >
+                            “{current}” was not imported for this gender. Pick another band or
+                            Excluded. If you leave it, no records are checked for this category.
+                          </p>
+                        ) : null}
+                      </td>
+                      <td>
+                        {row.gender === "X"
+                          ? "No record mapping"
+                          : current
+                            ? recordTimesFor(records, row.gender, current) || "—"
+                            : "—"}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </TableScroll>
