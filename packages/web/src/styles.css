@@ -1023,3 +1023,28 @@ body {
     padding: 0;
   }
 }
+
+.programme-col-order {
+  white-space: nowrap;
+}
+
+.programme-drag-handle {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #6b7c74;
+  cursor: grab;
+  touch-action: none;
+  font-size: 1.25rem;
+}
+
+.programme-drag-handle:focus-visible {
+  outline: 2px solid #0b3d2e;
+}
+
+.programme-row--dragging {
+  background: #eef5f1;
+  box-shadow: inset 0 0 0 2px #0b3d2e;
+}

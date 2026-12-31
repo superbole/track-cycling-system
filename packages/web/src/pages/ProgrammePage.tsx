@@ -10,7 +10,7 @@ import {
   type MeetingResponse,
   type RaceResponse,
 } from "@tcs/shared";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import {
   createRace,
   fetchAuthMe,
@@ -21,6 +21,7 @@ import {
   isRaceVersionConflict,
   patchMeeting,
   publishMeeting,
+  reorderRaces,
   shortenRace,
   updateRace,
   updateRaceStatus,
@@ -32,6 +33,7 @@ import {
   canSelectRaceStatusTarget,
   canShortenPublishedRace,
 } from "../lib/racePermissions";
+import { dropIndexFromPointer, moveItem } from "../lib/programmeReorder";
 import { effectiveOfficialRoles } from "../lib/entryPermissions";
 import { officialRolesEyebrow } from "../lib/officialRoleLabels.js";
 import { canManageStartList } from "../lib/startListPermissions";
@@ -126,6 +128,8 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
   const [shortenReason, setShortenReason] = useState("");
   const [shortenError, setShortenError] = useState<string | null>(null);
   const idempotencyBindingRef = useRef<IdempotentWriteBinding | null>(null);
+  const [dragRaceId, setDragRaceId] = useState<string | null>(null);
+  const tbodyRef = useRef<HTMLTableSectionElement | null>(null);
 
   const load = useCallback(async () => {
     setPage({ kind: "loading" });
@@ -356,6 +360,67 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
     }
   };
 
+  /** Move the race at `from` to `to` through one atomic server call (#297). */
+  const reorderProgramme = async (from: number, to: number) => {
+    if (page.kind !== "ok" || from === to) {
+      return;
+    }
+    const next = moveItem(page.races, from, to);
+    if (next.every((race, index) => race.id === page.races[index]?.id)) {
+      return;
+    }
+    const payload = next.map((race) => ({ id: race.id, version: race.version }));
+    const binding = resolveIdempotencyKey(
+      idempotencyBindingRef.current,
+      `reorder-${JSON.stringify(payload)}`,
+    );
+    idempotencyBindingRef.current = binding;
+    setPending(true);
+    setFormError(null);
+    try {
+      const result = await reorderRaces(page.meeting.id, payload, binding.key);
+      idempotencyBindingRef.current = clearIdempotentWriteBinding();
+      setPage({ ...page, races: result.races });
+    } catch (error) {
+      idempotencyBindingRef.current = clearIdempotentWriteBinding();
+      const conflict = isApiError(error) && error.code === "programme_conflict";
+      setFormError(
+        conflict
+          ? "The programme changed while you were reordering. It has been reloaded; nothing was moved."
+          : isApiError(error)
+            ? error.message
+            : "Reorder failed",
+      );
+      await load();
+    } finally {
+      setPending(false);
+    }
+  };
+
+  const finishDrag = (raceId: string, clientY: number) => {
+    setDragRaceId(null);
+    if (page.kind !== "ok") {
+      return;
+    }
+    const from = page.races.findIndex((race) => race.id === raceId);
+    const rows = tbodyRef.current?.querySelectorAll("tr[data-race-id]");
+    if (from < 0 || !rows || rows.length !== page.races.length) {
+      return;
+    }
+    const rects = Array.from(rows).map((row) => row.getBoundingClientRect());
+    void reorderProgramme(from, dropIndexFromPointer(rects, from, clientY));
+  };
+
+  const onHandleKeyDown = (event: KeyboardEvent, index: number) => {
+    if (event.key === "ArrowUp") {
+      event.preventDefault();
+      void reorderProgramme(index, index - 1);
+    } else if (event.key === "ArrowDown") {
+      event.preventDefault();
+      void reorderProgramme(index, index + 1);
+    }
+  };
+
   const handlePublish = async () => {
     if (page.kind !== "ok") {
       return;
@@ -575,6 +640,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
             <table className="entries-table">
               <thead>
                 <tr>
+                  {canEdit ? <th className="programme-col-order">Order</th> : null}
                   <th>Event</th>
                   <th className="programme-col-start-list">Start list</th>
                   <th>Group</th>
@@ -584,9 +650,53 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                   <th />
                 </tr>
               </thead>
-              <tbody>
-                {page.races.map((race) => (
-                  <tr key={race.id}>
+              <tbody ref={tbodyRef}>
+                {page.races.map((race, index) => (
+                  <tr
+                    key={race.id}
+                    data-race-id={race.id}
+                    className={dragRaceId === race.id ? "programme-row--dragging" : undefined}
+                  >
+                    {canEdit ? (
+                      <td className="programme-col-order" data-label="Order">
+                        <button
+                          type="button"
+                          className="programme-drag-handle"
+                          data-testid={`drag-handle-${race.eventNo}`}
+                          aria-label={`Reorder event ${race.eventNo}: drag, or use arrow up and down keys`}
+                          disabled={pending}
+                          onPointerDown={(event) => {
+                            event.currentTarget.setPointerCapture(event.pointerId);
+                            setDragRaceId(race.id);
+                          }}
+                          onPointerUp={(event) => finishDrag(race.id, event.clientY)}
+                          onPointerCancel={() => setDragRaceId(null)}
+                          onKeyDown={(event) => onHandleKeyDown(event, index)}
+                        >
+                          ⠿
+                        </button>
+                        <button
+                          type="button"
+                          className="button button--ghost button--small"
+                          data-testid={`move-up-${race.eventNo}`}
+                          aria-label={`Move event ${race.eventNo} up`}
+                          disabled={pending || index === 0}
+                          onClick={() => void reorderProgramme(index, index - 1)}
+                        >
+                          ↑
+                        </button>
+                        <button
+                          type="button"
+                          className="button button--ghost button--small"
+                          data-testid={`move-down-${race.eventNo}`}
+                          aria-label={`Move event ${race.eventNo} down`}
+                          disabled={pending || index === page.races.length - 1}
+                          onClick={() => void reorderProgramme(index, index + 1)}
+                        >
+                          ↓
+                        </button>
+                      </td>
+                    ) : null}
                     <td data-label="Event">{race.eventNo}</td>
                     <td className="programme-col-start-list" data-label="Start list">
                       {canPerform(roles, "view_races") ? (

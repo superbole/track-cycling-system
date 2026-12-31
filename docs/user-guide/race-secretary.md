@@ -50,9 +50,10 @@ Not allowed:
 - [ ] As Race Secretary you may move a race only between **`scheduled` and `start_list`**. Once a race is **`racing` or `provisional`**, you cannot move it back to `scheduled` or `start_list` on this screen (the API returns `403`). Only the PC may roll a race back from racing/provisional (override).
 - [ ] After a race is **cancelled**, its row is locked like an official result: the programme screen disables **Edit** and the status dropdown, and the API rejects further setup or status changes with `race_locked`.
 - [ ] **Who may cancel (SPEC.md 5.6):** Race Secretary before racing starts; Race Director before the programme is published; PC in any state. If you hold more than one of those roles, you may cancel when any of them allows it.
+- [ ] **Reorder races** (before publication): on **Programme**, drag a race by the ⠿ handle (mouse or touch) to a new row, or use the **↑ / ↓** buttons. With the handle focused, **Arrow Up / Arrow Down** also move the race. The move is saved at once as one change: the programme's existing event numbers are handed out again in the new order, so numbers never clash. Gaps stay (a programme numbered 1, 3, 7 stays 1, 3, 7), and **cancelled races** are ordered like any other race and keep their start list and status. If someone else changed the programme meanwhile, you see a message, the programme reloads and nothing is moved. After publication the handles disappear; race-day reordering is not part of V1.
 - [ ] **Publish programme** when ready (`POST /api/v1/meetings/{id}/publish` with `Idempotency-Key` and meeting `version`). After publication, distance fields are locked for every role.
 
-API: `GET/POST /api/v1/meetings/{id}/races`, `GET/PATCH /api/v1/races/{id}`, `PATCH /api/v1/races/{id}/status`. Programme edits need Race Secretary (or PC/Race Director) permission before publication; writes use optimistic locking and idempotency like entries.
+API: `GET/POST /api/v1/meetings/{id}/races`, `GET/PATCH /api/v1/races/{id}`, `PATCH /api/v1/races/{id}/status`, `POST /api/v1/meetings/{id}/races/reorder` (full new order with each race `version`; all-or-nothing, audited as `race.reorder`). Programme edits need Race Secretary (or PC/Race Director) permission before publication; writes use optimistic locking and idempotency like entries.
 
 ### Entries
 

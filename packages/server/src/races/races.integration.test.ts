@@ -1191,3 +1191,149 @@ function getRaceVersion(db: SqliteDatabase, raceId: string): number {
   }
   return row.version;
 }
+
+describe("programme reorder (#297)", () => {
+  async function reorderHttp(
+    app: Awaited<ReturnType<typeof buildTestApp>>,
+    meetingId: string,
+    cookie: string,
+    key: string,
+    races: { id: string; version: number }[],
+  ) {
+    return app.inject({
+      method: "POST",
+      url: `/api/v1/meetings/${meetingId}/races/reorder`,
+      headers: { cookie, [IDEMPOTENCY_KEY_HEADER]: key },
+      payload: { races },
+    });
+  }
+
+  async function setup() {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    const meeting = sampleMeeting(db);
+    const cookie = await officialCookie(
+      db,
+      paths,
+      sessionSecret,
+      meeting.id,
+      ["race_secretary"],
+      "Synthetic Secretary",
+    );
+    return { db, app, meeting, cookie, paths, sessionSecret };
+  }
+
+  it("reassigns event numbers atomically, keeps gaps, ids and cancelled races, and audits", async () => {
+    const { db, app, meeting, cookie } = await setup();
+    try {
+      const a = await createRaceHttp(app, meeting.id, cookie, "ro-a", { eventNo: 1 });
+      const b = await createRaceHttp(app, meeting.id, cookie, "ro-b", { eventNo: 3 });
+      const c = await createRaceHttp(app, meeting.id, cookie, "ro-c", { eventNo: 7 });
+      const cancelled = await cancelRaceHttp(app, b, cookie, "ro-cancel", "Weather");
+      expect(cancelled.statusCode).toBe(200);
+      const bCancelled = RaceResponseSchema.parse(cancelled.json());
+
+      const response = await reorderHttp(app, meeting.id, cookie, "ro-1", [
+        { id: c.id, version: c.version },
+        { id: a.id, version: a.version },
+        { id: bCancelled.id, version: bCancelled.version },
+      ]);
+      expect(response.statusCode).toBe(200);
+      const body = RacesListResponseSchema.parse(response.json());
+      expect(body.races.map((r) => [r.id, r.eventNo])).toEqual([
+        [c.id, 1],
+        [a.id, 3],
+        [b.id, 7],
+      ]);
+      expect(body.races.find((r) => r.id === b.id)?.status).toBe("cancelled");
+
+      const audits = listAuditEntries(db, { action: "race.reorder", entityId: meeting.id });
+      expect(audits.total).toBe(1);
+
+      const replay = await reorderHttp(app, meeting.id, cookie, "ro-1", [
+        { id: c.id, version: c.version },
+        { id: a.id, version: a.version },
+        { id: bCancelled.id, version: bCancelled.version },
+      ]);
+      expect(replay.statusCode).toBe(200);
+      expect(listAuditEntries(db, { action: "race.reorder" }).total).toBe(1);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("returns 409 and changes nothing on a stale version or a changed race set", async () => {
+    const { db, app, meeting, cookie } = await setup();
+    try {
+      const a = await createRaceHttp(app, meeting.id, cookie, "rc-a", { eventNo: 1 });
+      const b = await createRaceHttp(app, meeting.id, cookie, "rc-b", { eventNo: 2 });
+
+      const stale = await reorderHttp(app, meeting.id, cookie, "rc-1", [
+        { id: b.id, version: b.version },
+        { id: a.id, version: a.version + 5 },
+      ]);
+      expect(stale.statusCode).toBe(409);
+      expect(ApiErrorResponseSchema.parse(stale.json()).error.code).toBe("programme_conflict");
+
+      const missing = await reorderHttp(app, meeting.id, cookie, "rc-2", [
+        { id: b.id, version: b.version },
+      ]);
+      expect(missing.statusCode).toBe(409);
+
+      const list = RacesListResponseSchema.parse(
+        (
+          await app.inject({
+            method: "GET",
+            url: `/api/v1/meetings/${meeting.id}/races`,
+            headers: { cookie },
+          })
+        ).json(),
+      );
+      expect(list.races.map((r) => [r.id, r.eventNo, r.version])).toEqual([
+        [a.id, 1, a.version],
+        [b.id, 2, b.version],
+      ]);
+      expect(listAuditEntries(db, { action: "race.reorder" }).total).toBe(0);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("is locked after publication and denied to roles without programme permission", async () => {
+    const { db, app, meeting, cookie, paths, sessionSecret } = await setup();
+    try {
+      const a = await createRaceHttp(app, meeting.id, cookie, "rl-a", { eventNo: 1 });
+      const b = await createRaceHttp(app, meeting.id, cookie, "rl-b", { eventNo: 2 });
+      const order = [
+        { id: b.id, version: b.version },
+        { id: a.id, version: a.version },
+      ];
+      const judge = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["judge"],
+        "Synthetic Judge",
+      );
+      expect((await reorderHttp(app, meeting.id, judge, "rl-j", order)).statusCode).toBe(403);
+      const bad = await app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meeting.id}/races/reorder`,
+        headers: { cookie, [IDEMPOTENCY_KEY_HEADER]: "rl-bad" },
+        payload: { races: [] },
+      });
+      expect(bad.statusCode).toBe(400);
+
+      publishMeetingInDb(db, meeting.id);
+      const locked = await reorderHttp(app, meeting.id, cookie, "rl-p", order);
+      expect(locked.statusCode).toBe(409);
+      expect(ApiErrorResponseSchema.parse(locked.json()).error.code).toBe("programme_locked");
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+});
