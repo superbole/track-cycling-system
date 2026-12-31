@@ -6,6 +6,7 @@ import {
   RaceIdParamsSchema,
   RaceResponseSchema,
   RacesListResponseSchema,
+  ReorderRacesInputSchema,
   ShortenRaceInputSchema,
   UpdateRaceInputSchema,
   UpdateRaceStatusInputSchema,
@@ -28,6 +29,7 @@ import { RaceWriteError } from "./errors.js";
 import {
   applyRaceShorten,
   applyRaceStatusUpdate,
+  applyProgrammeReorder,
   applyRaceUpdate,
   createRace,
   getRaceById,
@@ -201,6 +203,72 @@ export async function registerRaceRoutes(
                 raceGroup: race.raceGroup,
               })),
             },
+          }),
+        });
+        return sendSafeWriteOutcome(reply, outcome);
+      } catch (error) {
+        return sendRaceError(reply, error);
+      }
+    },
+  );
+
+  app.post(
+    "/api/v1/meetings/:meetingId/races/reorder",
+    {
+      preHandler: [
+        attachAuth,
+        guards.requirePermission("build_programme_before_publication"),
+        guards.requireMeetingScope,
+      ],
+    },
+    async (request, reply) => {
+      const auth = request.auth!;
+      const params = validateRequest(MeetingIdParamsSchema, request.params, reply, "params");
+      if (!params.ok) {
+        return params.response;
+      }
+      const parsed = validateRequest(ReorderRacesInputSchema, request.body ?? {}, reply);
+      if (!parsed.ok) {
+        return parsed.response;
+      }
+      const rawKey = readIdempotencyKey(request);
+      if (rawKey === undefined) {
+        return sendApiError(
+          reply,
+          400,
+          "idempotency_key_required",
+          "Idempotency-Key header is required",
+        );
+      }
+
+      const db = options.getDb();
+      const meetingId = params.data.meetingId;
+      if (!getMeetingById(db, meetingId)) {
+        return sendApiError(reply, 404, "not_found", "Meeting not found");
+      }
+
+      let before: { id: string; eventNo: number }[] = [];
+      try {
+        const outcome = executeIdempotentWrite({
+          db,
+          sessionId: auth.sessionId,
+          idempotencyKey: rawKey,
+          method: "POST",
+          path: `/api/v1/meetings/${meetingId}/races/reorder`,
+          body: request.body ?? {},
+          apply: () => {
+            const result = applyProgrammeReorder(db, meetingId, parsed.data);
+            before = result.before.map((race) => ({ id: race.id, eventNo: race.eventNo }));
+            return RacesListResponseSchema.parse({ races: result.after });
+          },
+          buildAudit: ({ races }) => ({
+            meetingId,
+            actor: auditActorFromOfficialRequest(request, "build_programme_before_publication"),
+            action: "race.reorder",
+            entity: "meeting",
+            entityId: meetingId,
+            before,
+            after: races.map((race) => ({ id: race.id, eventNo: race.eventNo })),
           }),
         });
         return sendSafeWriteOutcome(reply, outcome);
