@@ -206,6 +206,11 @@ export async function registerRaceRoutes(
           }),
         });
         return sendSafeWriteOutcome(reply, outcome);
+      } catch (error) {
+        return sendRaceError(reply, error);
+      }
+    },
+  );
 
   app.post(
     "/api/v1/meetings/:meetingId/races/reorder",
