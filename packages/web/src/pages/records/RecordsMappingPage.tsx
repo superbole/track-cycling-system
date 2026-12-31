@@ -189,7 +189,7 @@ export function RecordsMappingPage({ meetingId }: RecordsMappingPageProps) {
                         aria-label={`Record category for ${row.categoryName} (${genderLabel(row.gender)})`}
                         className="form-field__input"
                         value={draft[row.categoryId] ?? ""}
-                        disabled={!mappingEditable}
+                        disabled={!mappingEditable || row.gender === "X"}
                         onChange={(event) => {
                           const value = event.target.value;
                           setDraft((prev) => ({

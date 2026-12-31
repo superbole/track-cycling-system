@@ -132,6 +132,30 @@ describe("RecordsMappingPage gender visibility", () => {
     });
   });
 
+  it("disables mixed-gender rows and shows a dash when records cannot be loaded", async () => {
+    vi.mocked(recordsApi.fetchRecords).mockRejectedValue(new Error("down"));
+    const base = await recordsApi.fetchRecordsMapping("x");
+    vi.mocked(recordsApi.fetchRecordsMapping).mockResolvedValue({
+      ...base,
+      mappings: [
+        ...base.mappings,
+        {
+          categoryId: "mixed-open",
+          categoryName: "Mixed Open",
+          gender: "X",
+          defaultRecordCategory: null,
+          recordCategory: null,
+        },
+      ],
+    } as never);
+    render(<RecordsMappingPage meetingId={meetingId} />);
+    const mixed = await screen.findByLabelText("Record category for Mixed Open (Mixed)");
+    expect(mixed).toBeDisabled();
+    expect(screen.getByText("No record mapping")).toBeInTheDocument();
+    const rows = screen.getAllByRole("row").slice(1);
+    expect(within(rows[0]!).getByText("—", { selector: "td" })).toBeInTheDocument();
+  });
+
   it("recordTimesFor ignores the other gender and picks the fastest per scope", () => {
     const list = [rec("M", "Elite", 110000), rec("M", "Elite", 105000), rec("W", "Elite", 90000)];
     expect(recordTimesFor(list as never, "M", "Elite")).toBe("National 1:45");
