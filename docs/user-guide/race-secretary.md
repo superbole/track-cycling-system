@@ -19,7 +19,7 @@ QR codes are generated on the device that runs the meeting (SPEC.md 2.6). There 
 Allowed (see SPEC.md 5.6 for the full matrix):
 
 - View races, start lists and results
-- Enter manual 1500m times from handwritten timesheets
+- Enter manual 1500 times from handwritten timesheets
 - Mark WD on the start list (swipe); open/close start lists; drag to reorder and add eligible riders
 - Add or scratch riders before a relevant start list closes; change category before a relevant start list closes and before racing starts; correct rider details (names, club, race number, CSA ID) after close
 - Edit meeting details and build programme/schedule/distances **before publication**

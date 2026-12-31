@@ -8,7 +8,7 @@ import {
   isRecordsApiError,
 } from "../../api/recordsApi";
 import { effectiveOfficialRoles } from "../../lib/entryPermissions";
-import { scopeLabel } from "../../lib/disciplineLabel";
+import { genderLabel, scopeLabel } from "../../lib/disciplineLabel";
 import { officialEyebrowFromAuth } from "../../lib/officialRoleLabels.js";
 import { newIdempotencyKey } from "../../lib/idempotency";
 import { canImportRecords } from "../../lib/recordsPermissions";
@@ -203,7 +203,7 @@ export function RecordsImportPage({ meetingId }: RecordsImportPageProps) {
                 <ul className="error-list">
                   {preview.lockedConflicts.map((c) => (
                     <li key={`${c.gender}-${c.recordCategory}`}>
-                      {c.gender} {c.recordCategory}: {c.message}
+                      {genderLabel(c.gender)} {c.recordCategory}: {c.message}
                     </li>
                   ))}
                 </ul>

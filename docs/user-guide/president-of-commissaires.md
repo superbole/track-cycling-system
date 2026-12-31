@@ -35,12 +35,12 @@ Not allowed:
 
 - [ ] Review entries, statuses, sprints, lap events, final-lap order, results and category split.
 - PC may add or correct entries (override). CSA ID stays off public screens.
-- [ ] Confirm or clear pending record flags on 1500m.
+- [ ] Confirm or clear pending record flags on 1500.
 - [ ] Sign off provisional → official.
 - [ ] Reopen official → corrected when a fix is needed; sign off again after correction.
 - [ ] Override add/scratch after start list close; adjust category when required. On the start list, **long-press the grip** to reorder after close (hold a moment, about 0.4 s, without sliding); the same **green drop line** as for the Race Secretary shows where the rider will land when you release. **Keyboard reorder:** focus the drag handle, then **Arrow up** / **Arrow down** to nudge order.
 - [ ] Shorten a published race before it starts (`scheduled` or `start_list`): on **Programme**, use **Shorten**, enter the new distance and a required reason (audit logged). Start list and live screen show the updated distance. Validation and API errors for **Shorten** appear **inline in the shorten panel** on the phone, not only under the page header.
-- [ ] Lock records after review at setup: open **Records** for the meeting, check imported 1500 m times and that Race Secretary category mapping is correct, then tap **Lock all records (PC)**. The app refuses lock when no records are imported yet (**422** `records_lock_empty`). Locking freezes both the record times and category mapping for the meeting; they cannot be edited on site, by import, or by mapping saves. Mapping uses a per-meeting **version** on `GET .../records/mapping`; officials must send it on `PUT` and handle **409** if someone else saved mapping first.
+- [ ] Lock records after review at setup: open **Records** for the meeting, check imported 1500 times and that Race Secretary category mapping is correct, then tap **Lock all records (PC)**. The app refuses lock when no records are imported yet (**422** `records_lock_empty`). Locking freezes both the record times and category mapping for the meeting; they cannot be edited on site, by import, or by mapping saves. Mapping uses a per-meeting **version** on `GET .../records/mapping`; officials must send it on `PUT` and handle **409** if someone else saved mapping first.
 - [ ] When reviewing a re-import dry run, **`lockedUnchanged`** means a locked row kept its time while holder, location, or date on the file differ; **`lockedConflicts`** mean a locked time would change and block commit.
 - [x] Re-issue or revoke QR tokens for no-shows at `/meetings/{meetingId}/officials` (PC backstop on `invalidate_qr_token` when Race Secretary or Race Director are unavailable).
 
