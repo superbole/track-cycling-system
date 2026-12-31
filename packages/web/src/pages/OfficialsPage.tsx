@@ -510,8 +510,8 @@ export function OfficialsPage({ meetingId }: OfficialsPageProps) {
             Print this page at home setup. Live screen uses the anonymous token card below.
           </p>
           <p className="status__body qr-sheet__warning" data-testid="qr-sheet-warning">
-            Opening a link signs this browser in as that official. Use a private window if you want
-            to stay signed in as yourself.
+            Opening a link signs this browser in as the official or live screen on that card. Use a
+            private window if you want to stay signed in as yourself.
           </p>
           <div className="qr-sheet__grid">
             {print.sheet.items.map((item) => (

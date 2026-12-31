@@ -139,6 +139,23 @@ describe("OfficialsPage confirmations", () => {
             name: judge.personName,
           },
         },
+        {
+          officialId: "00000000-0000-4000-8000-0000000000a2",
+          personName: "Synthetic Referee",
+          roles: ["judge_referee"],
+          isLiveScreen: false,
+          token: {
+            id: "00000000-0000-4000-8000-0000000000b2",
+            officialId: "00000000-0000-4000-8000-0000000000a2",
+            meetingId,
+            issuedAt: new Date(Date.now() - 86_400_000).toISOString(),
+            loginUrl: "https://tcs.example.test/login?t=synthetic2",
+            qrSvg: "<svg xmlns='http://www.w3.org/2000/svg'/>",
+            expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
+            roles: ["judge_referee"],
+            name: "Synthetic Referee",
+          },
+        },
       ],
     });
     render(<OfficialsPage meetingId={meetingId} />);
@@ -147,8 +164,11 @@ describe("OfficialsPage confirmations", () => {
     await screen.findByTestId("qr-sheet");
     expect(screen.getAllByTestId("qr-sheet-warning")).toHaveLength(1);
     expect(screen.queryByTestId("qr-sign-in-warning")).not.toBeInTheDocument();
-    expect(screen.getByTestId("qr-copy-link")).toBeInTheDocument();
-    expect(screen.getByTestId("qr-open-here")).toHaveAttribute(
+    expect(screen.getAllByTestId("qr-copy-link")).toHaveLength(2);
+    expect(screen.getAllByTestId("qr-open-here")).toHaveLength(2);
+    expect(screen.getByLabelText("Copy login link for Synthetic Judge")).toBeInTheDocument();
+    expect(screen.getByLabelText("Copy login link for Synthetic Referee")).toBeInTheDocument();
+    expect(screen.getAllByTestId("qr-open-here")[0]).toHaveAttribute(
       "href",
       "https://tcs.example.test/login?t=synthetic",
     );
