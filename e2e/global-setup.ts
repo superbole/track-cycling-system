@@ -127,6 +127,8 @@ export default async function globalSetup(config: FullConfig) {
   }
 
   // Points Race with a closed start list, moved to racing, for the entry screens (#33).
+  // Kept in Elite Women so the Elite Men add-rider form (#324) is not locked by a racing
+  // programme; the live screen specs see this race as the current one.
   const riderNumbers = ["11", "12", "13", "14", "15"];
   for (const raceNumber of riderNumbers) {
     await expectOk(
@@ -136,8 +138,8 @@ export default async function globalSetup(config: FullConfig) {
           raceNumber,
           firstName: `Pointsrider${raceNumber}`,
           lastName: "Sample",
-          gender: "M",
-          categoryId: "elite-men",
+          gender: "W",
+          categoryId: "elite-women",
           events: ["points"],
         },
       }),
@@ -151,8 +153,8 @@ export default async function globalSetup(config: FullConfig) {
         eventNo: 1,
         day: 1,
         discipline: "points",
-        raceGroup: "Elite Men Points",
-        categories: ["elite-men"],
+        raceGroup: "Elite Women Points",
+        categories: ["elite-women"],
         distanceValue: 10,
         distanceUnit: "km",
         sprintIntervalLaps: 10,
