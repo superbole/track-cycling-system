@@ -127,6 +127,8 @@ export function EntryRiderForm({
   const [localError, setLocalError] = useState<FieldError | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const [focusTick, setFocusTick] = useState(0);
+  // Server error the user has since edited away from; hidden until the next submit.
+  const [dismissedServerKey, setDismissedServerKey] = useState("");
 
   // Move focus to the first invalid field (or the error text) when a submit fails.
   const serverErrorKey = formError ? `${formErrorCode ?? ""}:${formError}` : "";
@@ -182,6 +184,7 @@ export function EntryRiderForm({
   const onFormSubmit = (event: FormEvent) => {
     event.preventDefault();
     setLocalError(null);
+    setDismissedServerKey("");
     const nationalIdError = rejectNationalIdFields(values);
     if (nationalIdError) {
       fail(nationalIdError);
@@ -233,7 +236,7 @@ export function EntryRiderForm({
     formErrorCode === "race_number_taken" ? "raceNumber" : null;
   const active: FieldError | null = localError
     ? localError
-    : formError
+    : formError && serverErrorKey !== dismissedServerKey
       ? { field: serverField, message: formError }
       : null;
   const errorFor = (field: EntryFormField): string | null =>
@@ -270,6 +273,9 @@ export function EntryRiderForm({
         aria-describedby={describe("raceNumber")}
         onChange={(event) => {
           setLocalError(null);
+          if (serverField === "raceNumber") {
+            setDismissedServerKey(serverErrorKey);
+          }
           setValues({ ...values, raceNumber: event.target.value });
         }}
       />

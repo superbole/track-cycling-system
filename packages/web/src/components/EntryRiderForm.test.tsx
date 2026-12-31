@@ -216,6 +216,21 @@ describe("EntryRiderForm", () => {
     expect(screen.getByTestId("entry-form-error")).toHaveTextContent(/already used/i);
   });
 
+  it("hides a server race_number_taken error once the race number is edited", () => {
+    render(
+      <EntryRiderForm
+        {...baseProps}
+        mode="create"
+        formError="Race number is already used in this meeting"
+        formErrorCode="race_number_taken"
+        onSubmit={vi.fn()}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText("Race number"), { target: { value: "99" } });
+    expect(screen.queryByTestId("entry-form-error")).toBeNull();
+    expect(screen.getByLabelText("Race number")).not.toHaveAttribute("aria-invalid");
+  });
+
   it("shows other server errors beside the submit button, not on a field", () => {
     render(
       <EntryRiderForm
