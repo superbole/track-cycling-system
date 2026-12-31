@@ -232,8 +232,16 @@ describe("GET /api/v1/live/:meetingId/display (issue #40)", () => {
         winnerTimeMs: null,
         records: [],
       });
-      replaceRaceResults(db, race.id, scored.results);
       const now = new Date().toISOString();
+      [e1, u1, e2].forEach((entry, index) => {
+        db.prepare(
+          `INSERT INTO StartListEntry (
+             id, race_id, entry_id, start_position, start_side,
+             status, status_note, rel_to_place, version, created_at, updated_at
+           ) VALUES (?, ?, ?, ?, NULL, NULL, NULL, NULL, 1, ?, ?)`,
+        ).run(randomUUID(), race.id, entry.id, index + 1, now, now);
+      });
+      replaceRaceResults(db, race.id, scored.results);
       db.prepare(
         `INSERT INTO SprintResult (id, race_id, sprint_no, lap_no, first_entry_id, second_entry_id,
            version, created_at, updated_at) VALUES (?, ?, 1, 10, ?, ?, 1, ?, ?)`,
