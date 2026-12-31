@@ -567,7 +567,7 @@ Results appear on the live screen as soon as they are entered, marked **Provisio
   - **Re-scan after losing the cookie is refused (decided, #208).** If the same device scans its own code again (for example after the session cookie is lost), the scan is still refused with `token_already_claimed`. Allowing it would need a signed challenge from the device key, which is not planned. The official asks the Race Secretary or PC to **re-issue** the slot.
   - **Revoke and re-issue per slot.** Re-issuing revokes the old code, its device binding and its sessions, and mints a fresh single-use code with the same label.
   - **Audit:** every mint (`token.issue`), claim (`auth.claim`), rejected scan (`auth.login_failed` with a `code`), revoke and re-issue (`token.revoke`) is written to the audit log.
-  - **Status:** minting, claiming, rejection and re-issue are implemented. Per-request proof that the device still holds its key, and the mint screen in the app, are follow-ups on #208.
+  - **Status:** minting, claiming, rejection and re-issue are implemented. The mint screen is on the Officials page (role, slot count, optional labels with the POPIA hint, QR plus copy link, re-issue). Per-request proof that the device still holds its key is a follow-up on #208.
 - **A photographed QR code works like the original** (for legacy per-person codes), so each login is recorded as a `Session` (**design review**). The officials screen shows how many devices use each token and when each was last seen. Revoking or re-issuing a token ends all of its sessions.
 
 ### 5.2 Token format (decided 24 Dec 2026)

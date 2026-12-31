@@ -21,6 +21,7 @@ import {
 } from "../api";
 import { DemoRoleBanner } from "../components/DemoRoleBanner";
 import { QrLoginActions } from "../components/QrLoginActions";
+import { SlotCodesPanel } from "../components/SlotCodesPanel";
 import { newIdempotencyKey } from "../lib/idempotency";
 import { resolveIdempotencyKey, type IdempotentWriteBinding } from "../lib/idempotentWrite";
 import { OFFICIAL_ROLE_LABELS } from "../lib/officialRoleLabels.js";
@@ -520,6 +521,8 @@ export function OfficialsPage({ meetingId }: OfficialsPageProps) {
           </form>
         </section>
       ) : null}
+
+      <SlotCodesPanel meetingId={meetingId} />
 
       {print.kind === "open" ? (
         <section className="status qr-sheet" data-testid="qr-sheet">
