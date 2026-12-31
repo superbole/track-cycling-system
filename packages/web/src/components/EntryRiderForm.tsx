@@ -353,7 +353,6 @@ export function EntryRiderForm({
         </p>
       ) : null}
 
-
       {dirty ? (
         <p className="status__body" role="status" data-testid="entry-draft-marker">
           <strong>Not saved</strong> — kept on this phone as a draft until you save or discard it.
