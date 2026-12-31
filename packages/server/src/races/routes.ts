@@ -33,6 +33,7 @@ import {
   toRaceResponse,
 } from "./store.js";
 import { statusPermissionFor } from "./status-permission.js";
+import { registerProgrammeImportRoutes } from "./import-routes.js";
 
 export type RegisterRaceRoutesOptions = {
   getDb: () => SqliteDatabase;
@@ -406,4 +407,6 @@ export async function registerRaceRoutes(
       }
     },
   );
+
+  await registerProgrammeImportRoutes(app, options, guards, attachAuth, sendRaceError);
 }

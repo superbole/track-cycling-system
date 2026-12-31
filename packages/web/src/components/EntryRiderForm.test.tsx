@@ -161,4 +161,111 @@ describe("EntryRiderForm", () => {
     fireEvent.submit(screen.getByTestId("entry-rider-form"));
     expect(onSubmit).toHaveBeenCalled();
   });
+
+  it("shows general server errors beside the submit button, not on a field", () => {
+    render(
+      <EntryRiderForm
+        mode="create"
+        categories={[...CANONICAL_CATEGORIES]}
+        races={[]}
+        roles={["race_secretary"]}
+        showCsaIdField={false}
+        pending={false}
+        formError="Save failed"
+        onSubmit={vi.fn()}
+        onCancel={() => undefined}
+      />,
+    );
+    const error = screen.getByTestId("entry-form-error");
+    const submit = screen.getByRole("button", { name: "Add entry" });
+    expect(screen.getByLabelText("Race number")).not.toHaveAttribute("aria-invalid");
+    expect(error.compareDocumentPosition(submit) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  describe("race number check (#289)", () => {
+    const other = EntryOfficialResponseSchema.parse({
+      ...lockedEntry,
+      id: "00000000-0000-4000-8000-000000000012",
+      riderId: "00000000-0000-4000-8000-000000000013",
+      raceNumber: "1",
+      firstName: "Sam",
+      lastName: "Example",
+    });
+    const openRaces = [{ ...races[0]!, status: "scheduled" as const }];
+    const renderForm = (props: Partial<React.ComponentProps<typeof EntryRiderForm>> = {}) =>
+      render(
+        <EntryRiderForm
+          mode="create"
+          categories={[...CANONICAL_CATEGORIES]}
+          races={openRaces}
+          roles={["race_secretary"]}
+          showCsaIdField={false}
+          pending={false}
+          formError={null}
+          entries={[other, lockedEntry]}
+          onSubmit={() => undefined}
+          onCancel={() => undefined}
+          {...props}
+        />,
+      );
+
+    it("names the rider holding a used number, disables save, and allows 12 when 1 is used", () => {
+      renderForm();
+      const input = screen.getByLabelText(/Race number/i);
+      fireEvent.change(input, { target: { value: "1" } });
+      expect(screen.getByTestId("entry-race-number-error")).toHaveTextContent(/Sam Example/);
+      expect(screen.getByRole("button", { name: "Add entry" })).toBeDisabled();
+      fireEvent.change(input, { target: { value: "01" } });
+      expect(screen.getByTestId("entry-race-number-error")).toBeInTheDocument();
+      fireEvent.change(input, { target: { value: "12" } });
+      expect(screen.queryByTestId("entry-race-number-error")).toBeNull();
+      expect(screen.getByRole("button", { name: "Add entry" })).toBeEnabled();
+    });
+
+    it("offers the next free number on create", () => {
+      renderForm();
+      fireEvent.click(screen.getByTestId("entry-race-number-suggestion"));
+      expect(screen.getByLabelText(/Race number/i)).toHaveValue("2");
+    });
+
+    it("flags another rider's number on edit but keeps the rider's own number valid", () => {
+      renderForm({ mode: "edit", initial: lockedEntry });
+      const input = screen.getByLabelText(/Race number/i);
+      expect(screen.queryByTestId("entry-race-number-error")).toBeNull();
+      fireEvent.change(input, { target: { value: "1" } });
+      expect(screen.getByTestId("entry-race-number-error")).toHaveTextContent(/Sam Example/);
+      fireEvent.change(input, { target: { value: "7" } });
+      expect(screen.queryByTestId("entry-race-number-error")).toBeNull();
+    });
+
+    it("shows a server conflict under the field while the number is unchanged", () => {
+      const onSubmit = vi.fn();
+      const { rerender } = renderForm({ entries: [], onSubmit });
+      fireEvent.change(screen.getByLabelText(/Race number/i), { target: { value: "5" } });
+      fireEvent.change(screen.getByLabelText(/First name/i), { target: { value: "Alex" } });
+      fireEvent.change(screen.getByLabelText(/Last name/i), { target: { value: "Sample" } });
+      fireEvent.change(screen.getByLabelText(/Gender/i), { target: { value: "M" } });
+      fireEvent.submit(screen.getByTestId("entry-rider-form"));
+      expect(onSubmit).toHaveBeenCalled();
+      rerender(
+        <EntryRiderForm
+          mode="create"
+          categories={[...CANONICAL_CATEGORIES]}
+          races={openRaces}
+          roles={["race_secretary"]}
+          showCsaIdField={false}
+          pending={false}
+          formError={null}
+          entries={[]}
+          raceNumberServerError="Race number is already used in this meeting"
+          onSubmit={onSubmit}
+          onCancel={() => undefined}
+        />,
+      );
+      expect(screen.getByTestId("entry-race-number-error")).toHaveTextContent(/already used/);
+      expect(screen.getByLabelText(/First name/i)).toHaveValue("Alex");
+      fireEvent.change(screen.getByLabelText(/Race number/i), { target: { value: "6" } });
+      expect(screen.queryByTestId("entry-race-number-error")).toBeNull();
+    });
+  });
 });

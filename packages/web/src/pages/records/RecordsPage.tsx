@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { fetchAuthMe, fetchMeeting, isApiError } from "../../api";
 import { fetchRecords, isRecordsApiError, lockMeetingRecords } from "../../api/recordsApi";
 import { formatDurationMs } from "../../lib/formatTime";
+import { genderLabel, scopeLabel } from "../../lib/disciplineLabel";
 import { effectiveOfficialRoles } from "../../lib/entryPermissions";
 import { officialEyebrowFromAuth } from "../../lib/officialRoleLabels.js";
 import { canImportRecords, canLockRecords } from "../../lib/recordsPermissions";
@@ -102,11 +103,11 @@ export function RecordsPage({ meetingId }: RecordsPageProps) {
     <div className="shell shell--wide">
       <header className="shell__header">
         <p className="shell__eyebrow">{phase.kind === "ready" ? phase.eyebrow : "Official"}</p>
-        <h1 className="shell__title">1500 m records</h1>
+        <h1 className="shell__title">1500 records</h1>
         <p className="shell__lede">
           {phase.kind === "ready"
             ? `${phase.meetingName} — national or provincial record list for this meeting.`
-            : "Imported record times for 1500 m (rolling start)."}
+            : "Imported record times for 1500 (rolling start)."}
         </p>
         <p className="shell__nav">
           <a href="/">Home</a>
@@ -177,10 +178,10 @@ export function RecordsPage({ meetingId }: RecordsPageProps) {
                 <tbody>
                   {records.records.map((row) => (
                     <tr key={row.id}>
-                      <td>{row.gender}</td>
+                      <td>{genderLabel(row.gender)}</td>
                       <td>{row.recordCategory}</td>
                       <td>{formatDurationMs(row.timeMs)}</td>
-                      <td>{row.scope}</td>
+                      <td>{scopeLabel(row.scope)}</td>
                       <td>{row.locked ? "Yes" : "No"}</td>
                     </tr>
                   ))}

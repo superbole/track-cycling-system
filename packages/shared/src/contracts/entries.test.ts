@@ -71,6 +71,8 @@ describe("CreateEntryInputSchema", () => {
   it("rejects a 13-digit national-ID lookalike CSA ID", () => {
     expect(CsaIdSchema.safeParse("1234567890123").success).toBe(false); // pii-allow: not-an-sa-id
     expect(RaceNumberSchema.safeParse("12345").success).toBe(false);
+    expect(RaceNumberSchema.parse("007")).toBe("7");
+    expect(RaceNumberSchema.parse("0000")).toBe("0");
   });
 
   it("rejects Open/mixed gender X on create", () => {

@@ -243,10 +243,14 @@ function raceNumberTaken(
 ): boolean {
   const row = exceptEntryId
     ? (db
-        .prepare(`SELECT 1 AS ok FROM Entry WHERE meeting_id = ? AND race_number = ? AND id != ?`)
+        .prepare(
+          `SELECT 1 AS ok FROM Entry WHERE meeting_id = ? AND CAST(race_number AS INTEGER) = CAST(? AS INTEGER) AND id != ?`,
+        )
         .get(meetingId, raceNumber, exceptEntryId) as { ok: number } | undefined)
     : (db
-        .prepare(`SELECT 1 AS ok FROM Entry WHERE meeting_id = ? AND race_number = ?`)
+        .prepare(
+          `SELECT 1 AS ok FROM Entry WHERE meeting_id = ? AND CAST(race_number AS INTEGER) = CAST(? AS INTEGER)`,
+        )
         .get(meetingId, raceNumber) as { ok: number } | undefined);
   return Boolean(row);
 }
