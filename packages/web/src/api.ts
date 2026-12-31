@@ -28,6 +28,7 @@ import {
   RacesListResponseSchema,
   UpdateEntryInputSchema,
   UpdateRaceInputSchema,
+  ReorderRacesInputSchema,
   ShortenRaceInputSchema,
   UpdateMeetingInputSchema,
   UpdateRaceStatusInputSchema,
@@ -65,6 +66,7 @@ import {
   type RevokeTokenResponse,
   type UpdateOfficialBody,
   type OfficialRole,
+  type RacesListResponse,
   type RaceResponse,
   type UpdateEntryInput,
   type UpdateMeetingInput,
@@ -752,6 +754,23 @@ export async function updateRace(
       },
     },
     (data) => RaceResponseSchema.parse(data),
+  );
+}
+
+export async function reorderRaces(
+  meetingId: string,
+  races: { id: string; version: number }[],
+  idempotencyKey: string,
+): Promise<RacesListResponse> {
+  const body = ReorderRacesInputSchema.parse({ races });
+  return writeRaceJson(
+    `/api/v1/meetings/${meetingId}/races/reorder`,
+    {
+      method: "POST",
+      body: JSON.stringify(body),
+      headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey },
+    },
+    (data) => RacesListResponseSchema.parse(data),
   );
 }
 
