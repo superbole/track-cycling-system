@@ -59,6 +59,14 @@ The review screen is a later release. The server rules are already in force:
 - While a race is **official** or **cancelled**, nothing that affects its result can be changed by anyone. Reopen first.
 - A signed-off race triggers an automatic backup.
 
+### 1500m record flags
+
+A 1500m winner's time that matches or beats the national record (and the provincial record, when provincial records are loaded) is flagged automatically. The flag shows as **Record? — awaiting sign-off** until you or the Judge Referee confirm it. If a time beats both, the national flag is kept. Draws for first share the time and the flag.
+
+Records are checked only when the race is a single category and the distance ridden is within 1 m of 1500 m. Otherwise the results page says **Not checked against records: combined race** or **Not checked against records: distance ridden 1371 m** (the actual distance). Missing records never block a race.
+
+Confirming a flag (`POST /api/v1/races/{id}/record-sign-off`, race `provisional` or `corrected`) marks it signed off. If the time or flag later changes, the confirmation is cleared and the flag is pending again. The full sign-off and reopen screens are still to come.
+
 ## Audit
 
 Every correction should include a reason where the UI asks for one. The audit log itself is System Admin only.

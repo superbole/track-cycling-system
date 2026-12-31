@@ -2,6 +2,8 @@ import {
   AdminLoginRequestSchema,
   AdminSetupStatusSchema,
   AuthMeResponseSchema,
+  BackupStatusResponseSchema,
+  type BackupStatusResponse,
   CreateMeetingInputSchema,
   DemoSwitchRoleRequestSchema,
   MeetingResponseSchema,
@@ -36,6 +38,8 @@ export type RegisterAdminRoutesOptions = {
   demoMode: boolean;
   publicUrl: string | undefined;
   qrPrivateKey: KeyObject;
+  /** Current backup health for the System Admin warning (SPEC.md 2.3, 2.4). */
+  getBackupStatus?: (() => BackupStatusResponse) | undefined;
 };
 
 class AdminLoginBusyError extends Error {
@@ -318,6 +322,24 @@ export async function registerAdminRoutes(
       demoMode: options.demoMode,
       publicUrlConfigured: Boolean(options.publicUrl),
     });
+  });
+
+  app.get("/api/v1/admin/backup/status", async (request, reply) => {
+    if (!(await attachAuth(request, reply, options.resolveAuth))) {
+      return;
+    }
+    await requireSystemAdmin(request, reply);
+    if (reply.sent) {
+      return;
+    }
+
+    return BackupStatusResponseSchema.parse(
+      options.getBackupStatus?.() ?? {
+        warnings: [],
+        lastBackupAt: null,
+        lastSecondaryCopyAt: null,
+      },
+    );
   });
 
   app.get("/api/v1/meetings", async (request, reply) => {
