@@ -51,4 +51,4 @@ _TODO_
 
 ## Look and feel
 
-Officials' screens use one plain, high-contrast theme that stays readable in bright sun. A meeting's own colours and font can change the live screen only. They never change the officials' screens.
+Officials' screens use one plain, high-contrast theme (text colours are checked against the WCAG AA contrast minimum). A meeting's own colours and font can change the live screen only. They never change the officials' screens.

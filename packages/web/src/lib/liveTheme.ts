@@ -17,8 +17,9 @@ export function sanitizeLiveTheme(
     const value = input[token];
     if (
       typeof value === "string" &&
+      value.trim().length > 0 &&
       value.length <= 120 &&
-      !/[;{}<>\\]|url\(|expression\(/i.test(value)
+      !/[;{}<>\\@]|\/\*|url\(|expression\(|image-set\(/i.test(value)
     ) {
       out[token] = value;
     }

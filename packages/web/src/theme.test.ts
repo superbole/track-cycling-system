@@ -78,6 +78,16 @@ describe("live theme overrides", () => {
     ).toEqual({ "--live-bg": "#123456" });
   });
 
+  it("keeps a safe font family and rejects injection, comments, empty and long values", () => {
+    expect(sanitizeLiveTheme({ "--live-font-family": '"Oswald", sans-serif' })).toEqual({
+      "--live-font-family": '"Oswald", sans-serif',
+    });
+    const bads = ["red; color: blue", "red /* x */", "@import 'x'", "", "  ", "a".repeat(121)];
+    for (const bad of bads) {
+      expect(sanitizeLiveTheme({ "--live-ink": bad }), bad).toEqual({});
+    }
+  });
+
   it("applies only allowed tokens to an element", () => {
     const el = document.createElement("div");
     applyLiveTheme(el, { "--live-bg": "#000000", "--brand": "#fff" });
