@@ -46,17 +46,24 @@ _TODO: fill when Points Race entry screens land._
 - [ ] Enter the winner's time for 1500 (required); optional for Scratch in V1.
 - [ ] In a combined 1500, add a time for each category winner if you have one (optional; combined races cannot set records).
 
-What the server already does (the phone screen is still to come, so this is for now only visible through the API):
+How to enter results on your phone:
+
+1. Open the **Programme**, find the Scratch or 1500 race and tap **Enter** (the race must be `racing`).
+2. Under **Riders not placed**, tap each rider as they cross the line. They join the **Finishing order** list from the top.
+3. Fix a mistake with **Up**, **Down** or **Remove** on that rider. Moving a rider clears the draws around it, so mark them again.
+4. For a draw, tap **Draw** on the second rider. They share the place above and the next rider skips one: 21 = 1, 22 = 2, 23 = 2, 24 = 4 (shown as `2=`).
+5. Tap **Save finishing order**. The screen says "Not saved yet" until you do.
+6. Type the winner's time from the stopwatch as `m:ss.fff`, for example `1:58.420`, and tap **Save winner's time**. In a draw for first in the 1500, both riders get this time. In a combined 1500 you can add a time for each category winner; these are for information only.
+7. Tap **Move to provisional**. A warning lists any rider missing a place; tap **Move to provisional anyway** only if that is correct.
+
+What the system checks:
 
 - Results can be entered once the race is `racing` or `provisional`, and not after it is `official`, `corrected` or `cancelled`.
-- A draw shares a place and the next rider skips it: 21 = 1, 22 = 2, 23 = 2, 24 = 4.
 - Riders with DNS, WD, DNQ, DNF, DSQ or WBC cannot be given a place.
-- The winner's time is saved in milliseconds. In a draw for first in the 1500, both riders get the winner's time.
 - Moving a 1500 to `provisional` is blocked until the winner's time is in.
-- Moving a Scratch or 1500 to `provisional` with places missing (top 3, or any finisher in a combined race) shows a warning that lists the missing riders. You can go ahead once you confirm the warning.
-- Two phones saving at once: the second save gets "This was changed by another official; reload and check".
-
-_TODO: fill in the screen steps when the Scratch / 1500 entry screens land._
+- Moving a Scratch or 1500 to `provisional` with places missing (top 3, or any finisher in a combined race) shows the warning described above.
+- Two phones saving at once: the second save gets "This was changed by another official; reload and check" and shows the latest saved order.
+- The Race Secretary can enter 1500 times from the timesheets but not the finishing order. Scratch winner's times are for the Judge, Judge Referee and PC.
 
 ## Connection
 

@@ -12,6 +12,7 @@ import { OfficialLoginPage } from "./pages/OfficialLoginPage";
 import { OfficialsPage } from "./pages/OfficialsPage";
 import { ProgrammeImportPage } from "./pages/ProgrammeImportPage";
 import { ProgrammePage } from "./pages/ProgrammePage";
+import { RaceFinishOrderPage } from "./pages/RaceFinishOrderPage";
 import { RaceResultsReviewPage } from "./pages/RaceResultsReviewPage";
 import { StartListPage } from "./pages/StartListPage";
 import { tryRecordsRoute } from "./recordsAppRoutes";
@@ -208,6 +209,14 @@ function matchResultsRoute(pathname: string): { meetingId: string; raceId: strin
   return { meetingId: match[1], raceId: match[2] };
 }
 
+function matchFinishOrderRoute(pathname: string): { meetingId: string; raceId: string } | null {
+  const match = pathname.match(/^\/meetings\/([^/]+)\/races\/([^/]+)\/finish-order\/?$/);
+  if (!match?.[1] || !match[2]) {
+    return null;
+  }
+  return { meetingId: match[1], raceId: match[2] };
+}
+
 export function App() {
   const pathname = currentPathname();
   const recordsPage = tryRecordsRoute(pathname);
@@ -237,6 +246,15 @@ export function App() {
   const startListRoute = matchStartListRoute(pathname);
   if (startListRoute) {
     return <StartListPage meetingId={startListRoute.meetingId} raceId={startListRoute.raceId} />;
+  }
+  const finishOrderRoute = matchFinishOrderRoute(pathname);
+  if (finishOrderRoute) {
+    return (
+      <RaceFinishOrderPage
+        meetingId={finishOrderRoute.meetingId}
+        raceId={finishOrderRoute.raceId}
+      />
+    );
   }
   const resultsRoute = matchResultsRoute(pathname);
   if (resultsRoute) {
