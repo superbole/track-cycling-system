@@ -1,3 +1,4 @@
+import { FormError } from "../components/FormError";
 import type { AuthMeResponse, EntriesImportDryRunResponse } from "@tcs/shared";
 import { useEffect, useState, type ChangeEvent } from "react";
 import {
@@ -300,14 +301,12 @@ export function EntriesImportPage({ meetingId }: EntriesImportPageProps) {
             </button>
           </div>
 
-          {message ? (
+          {message && messageTone === "error" ? (
+            <FormError message={message} testId="import-message" />
+          ) : message ? (
             <p
               className={
-                messageTone === "success"
-                  ? "status__body status__body--success"
-                  : messageTone === "error"
-                    ? "status__body status__body--error"
-                    : "status__body"
+                messageTone === "success" ? "status__body status__body--success" : "status__body"
               }
               role="status"
               data-testid="import-message"

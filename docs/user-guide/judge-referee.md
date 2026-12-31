@@ -30,10 +30,24 @@ Not allowed:
 - Edit start lists or programme as primary role (PC override where applicable)
 - Wipe laptop or view the full audit log (System Admin)
 
+### Status legend
+
+| Code | Meaning | Result |
+|---|---|---|
+| DNS | Did not start | Listed with the code, no place |
+| DNF | Did not finish | Listed after placed riders, no place |
+| DSQ | Disqualified | Listed after placed riders, no place; riders below move up; sprints already scored stand |
+| WBC | Withdrawn by commissaires | Takes the last place still available on the track and counts as an official finish; the rider withdrawn first is placed lowest |
+| REL | Relegated | Moves down to the given place, in the final result only |
+| WD | Withdrawn | Listed with the code, no place |
+| DNQ | Did not qualify | Listed with the code, no place |
+
+The same legend is shown under the start list on officials' screens. Use the **Rider status** panel to set or clear a code, add an optional note, and (for REL) the place the rider moves to. DNF, DSQ, WBC and REL need the race to be under way (PC can set them at any time). Every change is audited.
+
 ## V1 workflows
 
 - [ ] On the start list, swipe **right** (or use the desktop control) to mark **DNS** before the start; clear DNS from the scratch section when needed.
-- [ ] Set DNF, DSQ, WBC (and REL when used) on the race screen.
+- [ ] Set DNF, DSQ, WBC (and REL, with its place) from the **Rider status** panel on the start list screen once the race is under way.
 - [ ] For REL, set the place the rider is relegated to. Each relegated rider ends exactly on their own place. If two riders are relegated to the same place, the one who finished higher keeps it, the other goes one place lower, and a warning is shown. Relegating a rider out of a drawn place gives the remaining riders a strict order (ties by entry id) until the TD rules otherwise (#18).
 - [ ] Record lap gains and losses on Points Race (confirm with PC/TD if unsure).
 - [ ] Review computed results and category split.
