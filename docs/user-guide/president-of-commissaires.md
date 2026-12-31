@@ -48,7 +48,13 @@ Not allowed:
 
 Open **Programme**, then **Results** next to the race (`/meetings/{meetingId}/races/{raceId}/results`). The page shows the **overall** result for the whole field as ridden, then the same order split by each rider's original category. In a combined race (for example Elite and U23 Men) the Elite table counts Elite and U23 riders together, and a **U23 sub-classification** table lists U23 riders only. All places come from the one overall order; nothing is retyped. Riders with a status (DNF, DNS and so on) show a dash instead of a place. Showing U23 places to spectators is a later release.
 
-_TODO: fill when PC sign-off / reopen screens land._
+### 1500m record flags
+
+A 1500m winner's time that matches or beats the national record (and the provincial record, when provincial records are loaded) is flagged automatically. The flag shows as **Record? — awaiting sign-off** until you or the Judge Referee confirm it. If a time beats both, the national flag is kept. Draws for first share the time and the flag.
+
+Records are checked only when the race is a single category and the distance ridden is within 1 m of 1500 m. Otherwise the results page says **Not checked against records: combined race** or **Not checked against records: distance ridden 1371 m** (the actual distance). Missing records never block a race.
+
+Confirming a flag (`POST /api/v1/races/{id}/record-sign-off`, race `provisional` or `corrected`) marks it signed off. If the time or flag later changes, the confirmation is cleared and the flag is pending again. The full sign-off and reopen screens are still to come.
 
 ## Audit
 
