@@ -170,32 +170,53 @@ export function RecordsMappingPage({ meetingId }: RecordsMappingPageProps) {
                 </tr>
               </thead>
               <tbody>
-                {mapping.mappings.map((row) => (
-                  <tr key={row.categoryId}>
-                    <td>{row.categoryName}</td>
-                    <td>
-                      <select
-                        className="form-field__input"
-                        value={draft[row.categoryId] ?? ""}
-                        disabled={!mappingEditable}
-                        onChange={(event) => {
-                          const value = event.target.value;
-                          setDraft((prev) => ({
-                            ...prev,
-                            [row.categoryId]: value === "" ? null : value,
-                          }));
-                        }}
-                      >
-                        <option value="">— Excluded —</option>
-                        {optionsForGender(row.gender).map((opt) => (
-                          <option key={opt} value={opt}>
-                            {opt}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                  </tr>
-                ))}
+                {mapping.mappings.map((row) => {
+                  const current = draft[row.categoryId] ?? null;
+                  const unavailable =
+                    current !== null && !optionsForGender(row.gender).includes(current);
+                  return (
+                    <tr key={row.categoryId}>
+                      <td>{row.categoryName}</td>
+                      <td>
+                        <select
+                          className="form-field__input"
+                          value={current ?? ""}
+                          aria-describedby={
+                            unavailable ? `unavailable-${row.categoryId}` : undefined
+                          }
+                          disabled={!mappingEditable}
+                          onChange={(event) => {
+                            const value = event.target.value;
+                            setDraft((prev) => ({
+                              ...prev,
+                              [row.categoryId]: value === "" ? null : value,
+                            }));
+                          }}
+                        >
+                          <option value="">— Excluded —</option>
+                          {unavailable && current !== null ? (
+                            <option value={current}>{current} (not in imported records)</option>
+                          ) : null}
+                          {optionsForGender(row.gender).map((opt) => (
+                            <option key={opt} value={opt}>
+                              {opt}
+                            </option>
+                          ))}
+                        </select>
+                        {unavailable ? (
+                          <p
+                            id={`unavailable-${row.categoryId}`}
+                            className="status__body status__body--error"
+                          >
+                            “{current}” was not imported for this gender. Pick another band or
+                            Excluded; leaving it keeps the current value with no record checks
+                            matched.
+                          </p>
+                        ) : null}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </TableScroll>

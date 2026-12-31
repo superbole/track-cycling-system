@@ -42,6 +42,7 @@ import {
   distinctRecordCategoriesByGender,
   isMeetingRecordsLocked,
   listRecordsForMeeting,
+  listMeetingRecordMappings,
   lockAllMeetingRecords,
   saveMeetingRecordMappings,
 } from "./store.js";
@@ -163,6 +164,9 @@ function validateMappingRecordCategories(
 ): string | null {
   const available = distinctRecordCategoriesByGender(db, meetingId);
   const categoryById = new Map(categories.map((c) => [c.id, c]));
+  const saved = new Map(
+    listMeetingRecordMappings(db, meetingId).map((m) => [m.categoryId, m.recordCategory]),
+  );
   for (const item of mappings) {
     if (item.recordCategory === null) {
       continue;
@@ -174,6 +178,13 @@ function validateMappingRecordCategories(
     const gender = category.gender === "W" ? "W" : "M";
     const allowed = available[gender];
     if (!allowed.includes(item.recordCategory)) {
+      // An untouched default or previously saved band that the import did not supply is
+      // echoed back unchanged by the mapping page; only a changed value is an explicit choice.
+      const override = saved.get(item.categoryId);
+      const current = override === undefined ? (category.recordCategory ?? null) : override;
+      if (current === item.recordCategory) {
+        continue;
+      }
       return `Unknown record category for ${category.name}: ${item.recordCategory}`;
     }
   }
