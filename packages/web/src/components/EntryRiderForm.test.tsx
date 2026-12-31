@@ -182,8 +182,8 @@ describe("EntryRiderForm", () => {
     render(<EntryRiderForm mode="create" races={[]} meetingId="m1" {...baseProps} />);
     expect(screen.getByTestId("entry-events-no-programme")).toBeInTheDocument();
     expect(screen.getByLabelText("Points Race")).toBeChecked();
-    expect(screen.getByLabelText("Scratch")).toBeInTheDocument();
-    expect(screen.getByLabelText("1500 m")).toBeInTheDocument();
+    expect(screen.getByLabelText("Scratch Race")).toBeInTheDocument();
+    expect(screen.getByLabelText("1500")).toBeInTheDocument();
   });
 
   it("offers only disciplines with a race for the category and avoids default Points", () => {
@@ -191,7 +191,7 @@ describe("EntryRiderForm", () => {
       <EntryRiderForm mode="create" races={[openRace("scratch", ["elite-men"])]} {...baseProps} />,
     );
     expect(screen.queryByLabelText("Points Race")).not.toBeInTheDocument();
-    expect(screen.getByLabelText("Scratch")).toBeChecked();
+    expect(screen.getByLabelText("Scratch Race")).toBeChecked();
     expect(screen.queryByTestId("entry-events-no-programme")).not.toBeInTheDocument();
   });
 
@@ -206,7 +206,7 @@ describe("EntryRiderForm", () => {
     expect(screen.getByLabelText("Points Race")).toBeChecked();
     fireEvent.change(screen.getByLabelText(/Gender/i), { target: { value: "W" } });
     expect(screen.queryByLabelText("Points Race")).not.toBeInTheDocument();
-    expect(screen.getByLabelText("1500 m")).toBeChecked();
+    expect(screen.getByLabelText("1500")).toBeChecked();
   });
 
   it("keeps and marks a stored discipline with no matching race when editing", () => {
@@ -220,7 +220,27 @@ describe("EntryRiderForm", () => {
     );
     expect(screen.getByLabelText(/Points Race/)).toBeChecked();
     expect(screen.getByTestId("entry-event-unmatched-points")).toBeInTheDocument();
-    expect(screen.getByLabelText("Scratch")).not.toBeChecked();
+    expect(screen.getByLabelText("Scratch Race")).not.toBeChecked();
+  });
+
+  it("shows general server errors beside the submit button, not on a field", () => {
+    render(
+      <EntryRiderForm
+        mode="create"
+        categories={[...CANONICAL_CATEGORIES]}
+        races={[]}
+        roles={["race_secretary"]}
+        showCsaIdField={false}
+        pending={false}
+        formError="Save failed"
+        onSubmit={vi.fn()}
+        onCancel={() => undefined}
+      />,
+    );
+    const error = screen.getByTestId("entry-form-error");
+    const submit = screen.getByRole("button", { name: "Add entry" });
+    expect(screen.getByLabelText("Race number")).not.toHaveAttribute("aria-invalid");
+    expect(error.compareDocumentPosition(submit) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   describe("race number check (#289)", () => {

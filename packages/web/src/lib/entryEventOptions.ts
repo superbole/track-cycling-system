@@ -2,10 +2,6 @@ import type { EntryDiscipline, RaceResponse } from "@tcs/shared";
 
 export const ALL_ENTRY_DISCIPLINES: readonly EntryDiscipline[] = ["points", "scratch", "1500m"];
 
-export function disciplineLabel(discipline: EntryDiscipline): string {
-  return discipline === "1500m" ? "1500 m" : discipline === "points" ? "Points Race" : "Scratch";
-}
-
 /** True when the meeting has at least one non-cancelled race (a programme exists). */
 export function hasProgramme(races: readonly RaceResponse[]): boolean {
   return races.some((race) => race.status !== "cancelled");
