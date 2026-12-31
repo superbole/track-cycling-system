@@ -48,7 +48,7 @@ describe("QrLoginActions", () => {
     expect(screen.queryByTestId("qr-sign-in-warning")).not.toBeInTheDocument();
     expect(screen.getByTestId("qr-copy-link")).toHaveAttribute(
       "aria-label",
-      "Copy login link for Synthetic Judge",
+      "Copy link for Synthetic Judge",
     );
   });
 });
