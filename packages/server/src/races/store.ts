@@ -15,6 +15,7 @@ import type { SqliteDatabase } from "../db/open.js";
 import { utcNowIso } from "../db/time.js";
 import { getMeetingById, type MeetingRow } from "../auth/meetings.js";
 import { getCategoryById, listCategories } from "../entries/store.js";
+import { assertReadyForProvisional } from "../results/finish-order-store.js";
 import { RaceWriteError, isSqliteUniqueConstraint } from "./errors.js";
 
 type RaceRow = {
@@ -619,6 +620,11 @@ export function applyRaceStatusUpdate(
 
   if (isRacingRollbackToSchedule(current.status, input.status) && !options.roles.includes("pc")) {
     throw new RaceWriteError("status_not_allowed", 403, "Not permitted to change race status");
+  }
+
+  if (input.status === "provisional" && current.status !== "provisional") {
+    // Scratch / 1500m: winner's time and places must be in (SPEC.md 4.3, 4.4).
+    assertReadyForProvisional(db, raceId, input.acknowledgeWarnings === true);
   }
 
   const now = utcNowIso();

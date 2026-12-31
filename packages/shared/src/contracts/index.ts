@@ -309,6 +309,24 @@ export {
 } from "./programme-import.js";
 
 export {
+  CategoryWinnerTimeInputSchema,
+  FinishOrderResponseSchema,
+  FinishOrderRowInputSchema,
+  FinishOrderRowSchema,
+  FinishOrderVersionConflictResponseSchema,
+  PutFinishOrderInputSchema,
+  PutWinnerTimeInputSchema,
+  ResultsIssueSchema,
+  WINNER_TIME_MAX_MS,
+  WinnerTimeEntrySchema,
+  WinnerTimeMsSchema,
+  type FinishOrderResponse,
+  type PutFinishOrderInput,
+  type PutWinnerTimeInput,
+  type ResultsIssue,
+} from "./finish-order.js";
+
+export {
   LIVE_EVENT_TYPES,
   LIVE_HEARTBEAT_INTERVAL_MS,
   LIVE_STALE_AFTER_MS,

@@ -168,6 +168,8 @@ export const UpdateRaceStatusInputSchema = z
   .object({
     status: RaceStatusSettableSchema,
     cancelReason: z.string().trim().min(1).max(500).optional(),
+    /** Move to `provisional` despite warnings about missing places (SPEC.md 4.3). */
+    acknowledgeWarnings: z.boolean().optional(),
     version: z.number().int().nonnegative().optional(),
   })
   .superRefine((value, ctx) => {

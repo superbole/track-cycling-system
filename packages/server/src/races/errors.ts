@@ -28,6 +28,12 @@ export type RaceWriteErrorCode =
   | "programme_import_invalid"
   | "programme_import_unsupported"
   | "programme_import_file_too_large"
+  | "wrong_discipline"
+  | "finish_order_invalid"
+  | "winner_time_invalid"
+  | "winner_time_required"
+  | "results_incomplete"
+  | "race_not_started"
   | "record_sign_off_not_allowed"
   | "no_record_flags";
 
