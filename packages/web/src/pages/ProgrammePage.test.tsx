@@ -117,6 +117,37 @@ describe("nextFreeEventNo", () => {
   });
 });
 
+describe("ProgrammePage Distance column", () => {
+  const lapsRace = RaceResponseSchema.parse({
+    ...makeRace(3),
+    distanceValue: 40,
+    distanceUnit: "laps",
+  });
+  const shiftedRace = RaceResponseSchema.parse({ ...makeRace(4), riddenDistanceM: 9_950 });
+
+  it("shows a short value without repeating laps or ridden distance", async () => {
+    vi.mocked(api.fetchRaces).mockResolvedValue({
+      races: [makeRace(1), lapsRace],
+    } as Awaited<ReturnType<typeof api.fetchRaces>>);
+    render(<ProgrammePage meetingId={meetingId} />);
+    await screen.findByTestId("programme-page");
+    const cells = screen.getAllByRole("cell").filter((c) => c.dataset.label === "Distance");
+    expect(cells[0]).toHaveTextContent(/^10 km \u00b7 40 laps$/);
+    expect(cells[1]).toHaveTextContent(/^40 laps$/);
+    expect(screen.getAllByTitle("40 laps, 10000 m ridden")[0]).toBeInTheDocument();
+  });
+
+  it("flags a ridden distance that differs from laps x track length", async () => {
+    vi.mocked(api.fetchRaces).mockResolvedValue({
+      races: [makeRace(1), shiftedRace],
+    } as Awaited<ReturnType<typeof api.fetchRaces>>);
+    render(<ProgrammePage meetingId={meetingId} />);
+    await screen.findByTestId("programme-page");
+    expect(screen.getAllByText(/differs from 40 laps/)).toHaveLength(1);
+    expect(screen.getByText(/Ridden 9950 m/)).toBeInTheDocument();
+  });
+});
+
 describe("ProgrammePage inline errors", () => {
   it("prefills a new race with the next free event number", async () => {
     const editor = await openEditor("Add race");

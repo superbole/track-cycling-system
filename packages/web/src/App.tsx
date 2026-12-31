@@ -12,6 +12,7 @@ import { OfficialLoginPage } from "./pages/OfficialLoginPage";
 import { OfficialsPage } from "./pages/OfficialsPage";
 import { ProgrammeImportPage } from "./pages/ProgrammeImportPage";
 import { ProgrammePage } from "./pages/ProgrammePage";
+import { RaceResultsReviewPage } from "./pages/RaceResultsReviewPage";
 import { StartListPage } from "./pages/StartListPage";
 import { WorkflowChecklist } from "./components/WorkflowChecklist";
 import { loadMeetingWorkflow } from "./lib/meetingWorkflowData";
@@ -56,6 +57,8 @@ function HomePage() {
     };
   }, [workflowMeetingId]);
 
+  const [sessionUnconfirmed, setSessionUnconfirmed] = useState(false);
+
   useEffect(() => {
     let cancelled = false;
 
@@ -69,14 +72,21 @@ function HomePage() {
           const me = await fetchAuthMe();
           if (!cancelled) {
             setSession(me);
+            setSessionUnconfirmed(false);
           }
         } catch (error) {
-          if (!cancelled && isApiError(error) && error.status === 401) {
-            setSession(null);
+          if (!cancelled) {
+            if (isApiError(error) && error.status === 401) {
+              setSession(null);
+              setSessionUnconfirmed(false);
+            } else {
+              setSessionUnconfirmed(true);
+            }
           }
         }
       } catch (error) {
         if (!cancelled) {
+          setSessionUnconfirmed(true);
           setConnection({
             kind: "error",
             message: error instanceof Error ? error.message : "Unable to reach the server",
@@ -147,6 +157,16 @@ function HomePage() {
       {session?.kind === "official" ? (
         <section className="status">
           <h2 className="status__heading">Your session</h2>
+          {sessionUnconfirmed ? (
+            <p
+              className="status__body status__body--error"
+              role="alert"
+              data-testid="session-unconfirmed"
+            >
+              Offline or session not confirmed. Showing your last known session; it could not be
+              rechecked with the server.
+            </p>
+          ) : null}
           <p className="status__body">
             Signed in to <strong>{session.name ?? "Official"}</strong> ({session.roles.join(", ")})
           </p>
@@ -217,6 +237,14 @@ function matchStartListRoute(pathname: string): { meetingId: string; raceId: str
   return { meetingId: match[1], raceId: match[2] };
 }
 
+function matchResultsRoute(pathname: string): { meetingId: string; raceId: string } | null {
+  const match = pathname.match(/^\/meetings\/([^/]+)\/races\/([^/]+)\/results\/?$/);
+  if (!match?.[1] || !match[2]) {
+    return null;
+  }
+  return { meetingId: match[1], raceId: match[2] };
+}
+
 export function App() {
   const pathname = currentPathname();
   const recordsPage = tryRecordsRoute(pathname);
@@ -246,6 +274,12 @@ export function App() {
   const startListRoute = matchStartListRoute(pathname);
   if (startListRoute) {
     return <StartListPage meetingId={startListRoute.meetingId} raceId={startListRoute.raceId} />;
+  }
+  const resultsRoute = matchResultsRoute(pathname);
+  if (resultsRoute) {
+    return (
+      <RaceResultsReviewPage meetingId={resultsRoute.meetingId} raceId={resultsRoute.raceId} />
+    );
   }
   if (pathname === "/login" || pathname.startsWith("/login/")) {
     return <OfficialLoginPage />;

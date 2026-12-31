@@ -38,7 +38,7 @@ describe("AuditLogPage", () => {
           entries: [
             {
               id: 1,
-              at: "2026-12-25T10:00:00.000Z",
+              at: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString(),
               meetingId: null,
               raceId: null,
               actorTokenId: null,
