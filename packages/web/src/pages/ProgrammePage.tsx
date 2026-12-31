@@ -556,6 +556,14 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
               Add race
             </button>
           ) : null}
+          {canEdit ? (
+            <a
+              className="button button--secondary"
+              href={`/meetings/${page.meeting.id}/programme/import`}
+            >
+              Import programme
+            </a>
+          ) : null}
           {canPublish ? (
             <button
               type="button"
