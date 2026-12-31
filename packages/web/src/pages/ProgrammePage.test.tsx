@@ -11,6 +11,8 @@ vi.mock("../api", () => ({
   fetchMeeting: vi.fn(),
   fetchMeetingCategories: vi.fn(),
   fetchRaces: vi.fn(),
+  fetchEntries: vi.fn(),
+  fetchStartList: vi.fn(),
   createRace: vi.fn(),
   updateRace: vi.fn(),
   updateRaceStatus: vi.fn(),
@@ -80,6 +82,9 @@ beforeEach(() => {
     tokenRoles: ["race_secretary", "pc"],
   } as Awaited<ReturnType<typeof api.fetchAuthMe>>);
   vi.mocked(api.fetchMeeting).mockResolvedValue(meeting);
+  // Workflow guidance counts are optional; a failed request leaves them unknown.
+  vi.mocked(api.fetchEntries).mockRejectedValue(new Error("not mocked"));
+  vi.mocked(api.fetchStartList).mockRejectedValue(new Error("not mocked"));
   vi.mocked(api.fetchMeetingCategories).mockResolvedValue({
     categories: [...CANONICAL_CATEGORIES],
   } as Awaited<ReturnType<typeof api.fetchMeetingCategories>>);
