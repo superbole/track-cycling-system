@@ -39,7 +39,7 @@ Not allowed:
 | DNF | Did not finish | Listed after placed riders, no place |
 | DSQ | Disqualified | Listed after placed riders, no place; riders below move up; sprints already scored stand |
 | WBC | Withdrawn by commissaires | Takes the last place still available on the track and counts as an official finish; the rider withdrawn first is placed lowest |
-| REL | Relegated | Moves down to the given place, in the final result only |
+| REL | Relegated | Moves down to the given place (or the last place), in the final result only. If several riders are relegated to the same place, the one relegated first finishes lowest |
 | WD | Withdrawn | Listed with the code, no place |
 | DNQ | Did not qualify | Listed with the code, no place |
 

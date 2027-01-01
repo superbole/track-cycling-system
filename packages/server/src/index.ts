@@ -116,7 +116,6 @@ const app = await buildApp({
   demoMode: config.demoMode,
   dataPaths: paths,
   ...(config.publicUrl !== undefined ? { publicUrl: config.publicUrl } : {}),
-  dataPaths: paths,
   onWiped: () => {
     // Signing keys were deleted; restart (compose: restart unless-stopped) to generate new ones.
     console.log("Laptop wiped; shutting down so the server restarts with new keys");

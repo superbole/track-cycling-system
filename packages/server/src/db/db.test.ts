@@ -225,6 +225,7 @@ describe("migrations", () => {
         "015_single_use_slot_codes.sql",
         "016_v03_finish_order.sql",
         "017_v03_sign_off.sql",
+        "019_v03_rel_sequence.sql",
       ]);
       expect(migrateResult.backedUp).toBe(false);
 
