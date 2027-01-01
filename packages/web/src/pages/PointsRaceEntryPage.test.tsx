@@ -5,7 +5,7 @@ import {
   StartListResponseSchema,
   type AuthMeResponse,
 } from "@tcs/shared";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PointsRaceEntryPage } from "./PointsRaceEntryPage";
 
@@ -132,7 +132,26 @@ function setup(role: string, status = "racing") {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  localStorage.clear();
 });
+
+function pointsWithSprint1(first: string, version: number) {
+  return PointsRaceEntryResponseSchema.parse({
+    ...points(),
+    sprints: [
+      {
+        raceId,
+        sprintNo: 1,
+        lapNo: 10,
+        firstEntryId: first,
+        secondEntryId: null,
+        thirdEntryId: null,
+        fourthEntryId: null,
+        version,
+      },
+    ],
+  });
+}
 
 describe("PointsRaceEntryPage", () => {
   it("shows two intermediate sprints (the final sprint has no form)", async () => {
@@ -189,5 +208,82 @@ describe("PointsRaceEntryPage", () => {
     setup("judge", "scheduled");
     expect(await screen.findByTestId("points-closed")).toBeTruthy();
     expect(screen.queryByTestId("final-save")).toBeNull();
+  });
+
+  it("keeps a sprint draft as Not saved through a reload", async () => {
+    setup("judge");
+    const pad = await screen.findByTestId("sprint-1-pad");
+    fireEvent.click(within(pad).getByRole("button", { name: /Rider 3 / }));
+    expect(screen.getByTestId("sprint-1-not-saved")).toBeTruthy();
+    cleanup();
+
+    setup("judge");
+    await screen.findByTestId("sprint-1-pad");
+    expect(screen.getByTestId("sprint-1-slot-1").textContent).toContain("#3");
+    expect(screen.getByTestId("sprint-1-not-saved")).toBeTruthy();
+    expect(api.putSprint).not.toHaveBeenCalled();
+  });
+
+  it("shows the server copy beside the draft on a 409 and lets the official choose", async () => {
+    vi.mocked(api.putSprint).mockRejectedValue({
+      status: 409,
+      code: "version_conflict",
+      message: "This was changed by Judge Referee; reload and check",
+    });
+    setup("judge");
+    const pad = await screen.findByTestId("sprint-1-pad");
+    fireEvent.click(within(pad).getByRole("button", { name: /Rider 3 / }));
+    vi.mocked(api.fetchPointsRace).mockResolvedValue(pointsWithSprint1(riderIds[1]!, 1));
+    fireEvent.click(screen.getByTestId("sprint-1-save"));
+
+    const panel = await screen.findByTestId("sprint-1-conflict");
+    expect(panel.textContent).toContain("This was changed by Judge Referee; reload and check");
+    expect(screen.getByTestId("sprint-1-conflict-draft").textContent).toContain("#3");
+    expect(screen.getByTestId("sprint-1-conflict-server").textContent).toContain("#2");
+    expect(screen.getByTestId<HTMLButtonElement>("sprint-1-save").disabled).toBe(true);
+
+    fireEvent.click(screen.getByTestId("sprint-1-conflict-use-server"));
+    await waitFor(() => expect(screen.queryByTestId("sprint-1-conflict")).toBeNull());
+    expect(screen.getByTestId("sprint-1-slot-1").textContent).toContain("#2");
+    expect(localStorage.length).toBe(0);
+  });
+
+  it("keeps the draft and saves on the new version after choosing Keep my draft", async () => {
+    vi.mocked(api.putSprint).mockRejectedValueOnce({
+      status: 409,
+      code: "version_conflict",
+      message: "This was changed by Judge Referee; reload and check",
+    });
+    vi.mocked(api.putSprint).mockResolvedValue({} as never);
+    setup("judge");
+    const pad = await screen.findByTestId("sprint-1-pad");
+    fireEvent.click(within(pad).getByRole("button", { name: /Rider 3 / }));
+    vi.mocked(api.fetchPointsRace).mockResolvedValue(pointsWithSprint1(riderIds[1]!, 1));
+    fireEvent.click(screen.getByTestId("sprint-1-save"));
+    await screen.findByTestId("sprint-1-conflict");
+    fireEvent.click(screen.getByTestId("sprint-1-conflict-keep-draft"));
+    await waitFor(() => expect(screen.queryByTestId("sprint-1-conflict")).toBeNull());
+    fireEvent.click(screen.getByTestId("sprint-1-save"));
+    await waitFor(() => expect(api.putSprint).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(api.putSprint).mock.calls[1]![2]).toMatchObject({ version: 1 });
+  });
+
+  it("shows Not confirmed when a save gets no answer and retries with the same key", async () => {
+    vi.mocked(api.putSprint)
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValue({} as never);
+    setup("judge");
+    const pad = await screen.findByTestId("sprint-1-pad");
+    fireEvent.click(within(pad).getByRole("button", { name: /Rider 3 / }));
+    fireEvent.click(screen.getByTestId("sprint-1-save"));
+    await screen.findByTestId("points-not-confirmed");
+    expect(screen.getByTestId("sprint-1-not-saved")).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId("points-not-confirmed-retry"));
+    await waitFor(() => expect(api.putSprint).toHaveBeenCalledTimes(2));
+    const [first, second] = vi.mocked(api.putSprint).mock.calls;
+    expect(second![3]).toBe(first![3]);
+    await waitFor(() => expect(screen.queryByTestId("points-not-confirmed")).toBeNull());
+    expect(localStorage.length).toBe(0);
   });
 });

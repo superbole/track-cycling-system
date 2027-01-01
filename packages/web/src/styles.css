@@ -1676,3 +1676,16 @@ body {
     font-size: 2rem;
   }
 }
+
+.draft-compare {
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: 1fr;
+  margin: 0.5rem 0;
+}
+
+@media (min-width: 40rem) {
+  .draft-compare {
+    grid-template-columns: 1fr 1fr;
+  }
+}

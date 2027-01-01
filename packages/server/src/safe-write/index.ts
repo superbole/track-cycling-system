@@ -15,4 +15,5 @@ export {
   type IdempotencyRecord,
 } from "./idempotency.js";
 export { startIdempotencyPurgeScheduler, type IdempotencyPurgeScheduler } from "./purge.js";
+export { changedByMessage } from "./last-writer.js";
 export { sendSafeWriteOutcome } from "./reply.js";
