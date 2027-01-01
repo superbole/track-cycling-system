@@ -8,8 +8,10 @@ import { AdminSetupPage } from "./pages/AdminSetupPage";
 import { AuditLogPage } from "./pages/AuditLogPage";
 import { EntriesImportPage } from "./pages/EntriesImportPage";
 import { EntriesPage } from "./pages/EntriesPage";
+import { LiveScreenPage } from "./pages/LiveScreenPage";
 import { OfficialLoginPage } from "./pages/OfficialLoginPage";
 import { OfficialsPage } from "./pages/OfficialsPage";
+import { PointsRaceEntryPage } from "./pages/PointsRaceEntryPage";
 import { ProgrammeImportPage } from "./pages/ProgrammeImportPage";
 import { ProgrammePage } from "./pages/ProgrammePage";
 import { RaceFinishOrderPage } from "./pages/RaceFinishOrderPage";
@@ -207,6 +209,17 @@ function matchStartListRoute(pathname: string): { meetingId: string; raceId: str
   return { meetingId: match[1], raceId: match[2] };
 }
 
+function matchLiveMeetingId(pathname: string): string | null {
+  const match = pathname.match(/^\/meetings\/([^/]+)\/live\/?$/);
+  return match?.[1] ?? null;
+}
+
+function liveEventNo(): number | undefined {
+  const raw = new URLSearchParams(window.location.search).get("event");
+  const n = raw === null ? NaN : Number(raw);
+  return Number.isInteger(n) && n > 0 ? n : undefined;
+}
+
 function matchResultsRoute(pathname: string): { meetingId: string; raceId: string } | null {
   const match = pathname.match(/^\/meetings\/([^/]+)\/races\/([^/]+)\/results\/?$/);
   if (!match?.[1] || !match[2]) {
@@ -223,11 +236,23 @@ function matchFinishOrderRoute(pathname: string): { meetingId: string; raceId: s
   return { meetingId: match[1], raceId: match[2] };
 }
 
+function matchPointsEntryRoute(pathname: string): { meetingId: string; raceId: string } | null {
+  const match = pathname.match(/^\/meetings\/([^/]+)\/races\/([^/]+)\/points-entry\/?$/);
+  if (!match?.[1] || !match[2]) {
+    return null;
+  }
+  return { meetingId: match[1], raceId: match[2] };
+}
+
 function AppRoutes() {
   const pathname = currentPathname();
   const recordsPage = tryRecordsRoute(pathname);
   if (recordsPage) {
     return recordsPage;
+  }
+  const liveMeetingId = matchLiveMeetingId(pathname);
+  if (liveMeetingId) {
+    return <LiveScreenPage meetingId={liveMeetingId} eventNo={liveEventNo()} />;
   }
   const importMeetingId = matchEntriesImportMeetingId(pathname);
   if (importMeetingId) {
@@ -259,6 +284,15 @@ function AppRoutes() {
       <RaceFinishOrderPage
         meetingId={finishOrderRoute.meetingId}
         raceId={finishOrderRoute.raceId}
+      />
+    );
+  }
+  const pointsEntryRoute = matchPointsEntryRoute(pathname);
+  if (pointsEntryRoute) {
+    return (
+      <PointsRaceEntryPage
+        meetingId={pointsEntryRoute.meetingId}
+        raceId={pointsEntryRoute.raceId}
       />
     );
   }

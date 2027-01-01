@@ -62,4 +62,5 @@ export {
   type RevokedTokenRow,
 } from "./restore.js";
 export { ensureSessionSecret, readOptionalSecretFile, writeSecretFile } from "./secrets.js";
+export { wipeLaptop, type WipeOptions, type WipeResult } from "./wipe.js";
 export { createBackupStatusTracker, type BackupStatusTracker } from "./backup-status.js";

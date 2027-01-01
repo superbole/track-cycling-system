@@ -37,6 +37,7 @@ vi.mock("../api", () => ({
   createOfficial: vi.fn(),
   generateOfficialToken: vi.fn(),
   revokeOfficialToken: vi.fn(),
+  mintSlotCodes: vi.fn(),
   updateOfficial: vi.fn(),
   isApiError: (error: unknown) => typeof error === "object" && error !== null && "message" in error,
 }));

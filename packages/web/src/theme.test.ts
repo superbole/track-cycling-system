@@ -62,6 +62,14 @@ describe("theme tokens", () => {
     ["--error", "--surface-solid"],
     ["--ok", "--surface-solid"],
     ["--live-ink", "--live-bg"],
+    ["--live-ink", "--live-surface"],
+    ["--live-muted", "--live-bg"],
+    ["--live-muted", "--live-surface"],
+    ["--live-provisional-ink", "--live-provisional-bg"],
+    ["--live-official-ink", "--live-official-bg"],
+    ["--live-corrected-ink", "--live-corrected-bg"],
+    ["--live-cancelled-ink", "--live-cancelled-bg"],
+    ["--live-record-ink", "--live-record-bg"],
   ];
   it.each(pairs)("%s on %s meets WCAG AA (4.5:1)", (fg, bg) => {
     const map = tokens();

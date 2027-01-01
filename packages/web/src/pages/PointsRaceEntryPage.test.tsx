@@ -1,0 +1,193 @@
+import {
+  PointsRaceEntryResponseSchema,
+  RaceResponseSchema,
+  RaceResultsResponseSchema,
+  StartListResponseSchema,
+  type AuthMeResponse,
+} from "@tcs/shared";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { PointsRaceEntryPage } from "./PointsRaceEntryPage";
+
+const meetingId = "00000000-0000-4000-8000-0000000000aa";
+const raceId = "00000000-0000-4000-8000-0000000000bb";
+
+vi.mock("../api", () => ({
+  fetchAuthMe: vi.fn(),
+  fetchRace: vi.fn(),
+  fetchRaceResults: vi.fn(),
+  fetchStartList: vi.fn(),
+  fetchPointsRace: vi.fn(),
+  putSprint: vi.fn(),
+  putFinalLapOrder: vi.fn(),
+  createLapEvent: vi.fn(),
+  voidLapEvent: vi.fn(),
+  isApiError: (e: unknown) => typeof e === "object" && e !== null && "status" in e,
+}));
+
+import * as api from "../api";
+
+vi.stubGlobal(
+  "ResizeObserver",
+  class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  },
+);
+
+const uuid = (n: number) => `00000000-0000-4000-8000-0000000003${String(n).padStart(2, "0")}`;
+const riderIds = [1, 2, 3, 4, 5].map(uuid);
+
+function race(status: string) {
+  return RaceResponseSchema.parse({
+    id: raceId,
+    meetingId,
+    eventNo: 4,
+    day: 1,
+    discipline: "points",
+    round: null,
+    raceGroup: "Elite Men",
+    categories: ["elite-men"],
+    distanceValue: 10,
+    distanceUnit: "km",
+    laps: 40,
+    riddenDistanceM: 10_000,
+    sprintIntervalLaps: 10,
+    startTime: null,
+    status,
+    cancelReason: null,
+    startListClosedAt: null,
+    version: 3,
+  });
+}
+
+const startList = StartListResponseSchema.parse({
+  raceId,
+  startListClosedAt: null,
+  eligibleEntryCount: 5,
+  entries: riderIds.map((entryId, i) => ({
+    id: uuid(50 + i),
+    entryId,
+    startPosition: i + 1,
+    startSide: null,
+    status: null,
+    statusNote: null,
+    relToPlace: null,
+    version: 0,
+    entry: {
+      id: entryId,
+      meetingId,
+      riderId: uuid(80 + i),
+      raceNumber: String(i + 1),
+      firstName: "Rider",
+      lastName: `N${i + 1}`,
+      gender: "M",
+      categoryId: "elite-men",
+      provinceOrClub: "WC",
+      riderVersion: 0,
+      events: ["points"],
+      version: 0,
+      csaId: null,
+    },
+  })),
+});
+
+function points(order: string[] = []) {
+  return PointsRaceEntryResponseSchema.parse({
+    raceId,
+    resultsVersion: 1,
+    sprintLaps: [10, 20, 40],
+    sprints: [],
+    lapEvents: [],
+    finalLapOrder: {
+      raceId,
+      entryIds: order,
+      missingEntryIds: [],
+      finalSprintEntryIds: order.slice(0, 4),
+      version: order.length ? 1 : 0,
+    },
+  });
+}
+
+const emptyResults = RaceResultsResponseSchema.parse({
+  raceId,
+  resultsVersion: 1,
+  recordCheck: { status: "not_applicable", message: null, pendingSignOff: false },
+  overall: [],
+  categories: [],
+});
+
+const auth = (role: string) =>
+  ({ kind: "official", meetingId, roles: [role] }) as unknown as AuthMeResponse;
+
+function setup(role: string, status = "racing") {
+  vi.mocked(api.fetchAuthMe).mockResolvedValue(auth(role));
+  vi.mocked(api.fetchRace).mockResolvedValue(race(status));
+  vi.mocked(api.fetchStartList).mockResolvedValue(startList);
+  vi.mocked(api.fetchPointsRace).mockResolvedValue(points());
+  vi.mocked(api.fetchRaceResults).mockResolvedValue(emptyResults);
+  render(<PointsRaceEntryPage meetingId={meetingId} raceId={raceId} />);
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+});
+
+describe("PointsRaceEntryPage", () => {
+  it("shows two intermediate sprints (the final sprint has no form)", async () => {
+    setup("judge");
+    await waitFor(() => expect(screen.getByTestId("sprint-1")).toBeTruthy());
+    expect(screen.getByTestId("sprint-2")).toBeTruthy();
+    expect(screen.queryByTestId("sprint-3")).toBeNull();
+  });
+
+  it("fills sprint places by tapping rider numbers and saves with version 0", async () => {
+    vi.mocked(api.putSprint).mockResolvedValue({} as never);
+    setup("judge");
+    const pad = await screen.findByTestId("sprint-1-pad");
+    fireEvent.click(within(pad).getByRole("button", { name: /Rider 3 / }));
+    fireEvent.click(within(pad).getByRole("button", { name: /Rider 1 / }));
+    expect(screen.getByTestId("sprint-1-slot-1").textContent).toContain("#3");
+    expect(screen.getByTestId("sprint-1-slot-2").textContent).toContain("#1");
+    fireEvent.click(screen.getByTestId("sprint-1-save"));
+    await waitFor(() => expect(api.putSprint).toHaveBeenCalled());
+    const call = vi.mocked(api.putSprint).mock.calls[0]!;
+    expect(call[1]).toBe(1);
+    expect(call[2]).toMatchObject({
+      firstEntryId: riderIds[2],
+      secondEntryId: riderIds[0],
+      thirdEntryId: null,
+      version: 0,
+    });
+  });
+
+  it("builds the final-lap order by tapping and warns about missing riders", async () => {
+    setup("judge");
+    const pad = await screen.findByTestId("final-pad");
+    expect(screen.getByTestId("final-missing").textContent).toContain("#5");
+    fireEvent.click(within(pad).getByRole("button", { name: /Rider 2 / }));
+    fireEvent.click(within(pad).getByRole("button", { name: /Rider 1 / }));
+    const list = screen.getByTestId("final-order-list");
+    expect(within(list).getAllByRole("listitem")[0]?.textContent).toContain("#2");
+    fireEvent.click(screen.getByRole("button", { name: "Move #1 up" }));
+    expect(within(list).getAllByRole("listitem")[0]?.textContent).toContain("#1");
+  });
+
+  it("hides lap buttons from a Judge and shows them to a Judge Referee", async () => {
+    setup("judge");
+    await screen.findByTestId("final-lap-section");
+    expect(screen.queryByTestId("lap-section")).toBeNull();
+  });
+
+  it("shows lap buttons to a Judge Referee", async () => {
+    setup("judge_referee");
+    expect(await screen.findByTestId("lap-section")).toBeTruthy();
+  });
+
+  it("is read-only before the race is racing", async () => {
+    setup("judge", "scheduled");
+    expect(await screen.findByTestId("points-closed")).toBeTruthy();
+    expect(screen.queryByTestId("final-save")).toBeNull();
+  });
+});
