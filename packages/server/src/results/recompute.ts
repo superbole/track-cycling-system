@@ -115,3 +115,23 @@ export function recomputeFinishOrderRaceResults(
   replaceRaceResults(db, raceId, scoreRace(input).results, options);
   return true;
 }
+
+/**
+ * Rescore a meeting's Scratch and 1500m races after its records or record mapping changed, so
+ * stored record flags match them (SPEC.md 4.4). Official and cancelled races are left alone, and
+ * so are races with nothing entered yet. Call inside the write's transaction.
+ * Returns the event numbers of the rescored races.
+ */
+export function rescoreRacesAfterRecordsChange(db: SqliteDatabase, meetingId: string): number[] {
+  const races = db
+    .prepare(
+      `SELECT id, event_no AS eventNo FROM Race
+       WHERE meeting_id = ? AND discipline IN ('scratch', '1500m')
+         AND EXISTS (SELECT 1 FROM RaceResult rr WHERE rr.race_id = Race.id)
+       ORDER BY event_no`,
+    )
+    .all(meetingId) as Array<{ id: string; eventNo: number }>;
+  return races
+    .filter((race) => recomputeFinishOrderRaceResults(db, race.id, { bumpVersion: true }))
+    .map((race) => race.eventNo);
+}
