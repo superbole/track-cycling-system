@@ -7,6 +7,7 @@ import {
 } from "@tcs/shared";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { LiveContext, type LiveUpdate } from "../live/liveContext";
 import { PointsRaceEntryPage } from "./PointsRaceEntryPage";
 
 const meetingId = "00000000-0000-4000-8000-0000000000aa";
@@ -121,13 +122,36 @@ const emptyResults = RaceResultsResponseSchema.parse({
 const auth = (role: string) =>
   ({ kind: "official", meetingId, roles: [role] }) as unknown as AuthMeResponse;
 
-function setup(role: string, status = "racing") {
+function setup(
+  role: string,
+  status = "racing",
+  live?: { blocked?: boolean; listeners?: Set<(u: LiveUpdate) => void> },
+) {
   vi.mocked(api.fetchAuthMe).mockResolvedValue(auth(role));
   vi.mocked(api.fetchRace).mockResolvedValue(race(status));
   vi.mocked(api.fetchStartList).mockResolvedValue(startList);
   vi.mocked(api.fetchPointsRace).mockResolvedValue(points());
   vi.mocked(api.fetchRaceResults).mockResolvedValue(emptyResults);
-  render(<PointsRaceEntryPage meetingId={meetingId} raceId={raceId} />);
+  const page = <PointsRaceEntryPage meetingId={meetingId} raceId={raceId} />;
+  if (!live) {
+    render(page);
+    return;
+  }
+  const listeners = live.listeners ?? new Set<(u: LiveUpdate) => void>();
+  render(
+    <LiveContext.Provider
+      value={{
+        status: live.blocked ? "offline" : "connected",
+        writesBlocked: live.blocked === true,
+        subscribe: (l) => {
+          listeners.add(l);
+          return () => listeners.delete(l);
+        },
+      }}
+    >
+      {page}
+    </LiveContext.Provider>,
+  );
 }
 
 beforeEach(() => {
@@ -285,5 +309,54 @@ describe("PointsRaceEntryPage", () => {
     expect(second![3]).toBe(first![3]);
     await waitFor(() => expect(screen.queryByTestId("points-not-confirmed")).toBeNull());
     expect(localStorage.length).toBe(0);
+  });
+
+  it("keeps an unconfirmed lap event and its key through a reload, so a retry cannot duplicate it (#463)", async () => {
+    vi.mocked(api.createLapEvent)
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValue({} as never);
+    setup("judge_referee");
+    const pad = await screen.findByTestId("lap-pad");
+    fireEvent.click(within(pad).getByRole("button", { name: /Rider 3 / }));
+    fireEvent.click(screen.getByTestId("lap-gain"));
+    await screen.findByTestId("points-not-confirmed");
+    const firstKey = vi.mocked(api.createLapEvent).mock.calls[0]![2];
+    cleanup();
+
+    setup("judge_referee");
+    await screen.findByTestId("points-not-confirmed");
+    expect(screen.getByTestId<HTMLButtonElement>("lap-gain").disabled).toBe(true);
+    expect(api.createLapEvent).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByTestId("points-not-confirmed-retry"));
+    await waitFor(() => expect(api.createLapEvent).toHaveBeenCalledTimes(2));
+    const second = vi.mocked(api.createLapEvent).mock.calls[1]!;
+    expect(second[2]).toBe(firstKey);
+    expect(second[1]).toEqual({ entryId: riderIds[2], delta: 1 });
+    await waitFor(() => expect(screen.queryByTestId("points-not-confirmed")).toBeNull());
+    expect(localStorage.length).toBe(0);
+  });
+
+  it("keeps an unsaved draft through a live update and shows the new server copy beside it", async () => {
+    const listeners = new Set<(u: LiveUpdate) => void>();
+    setup("judge", "racing", { listeners });
+    const pad = await screen.findByTestId("sprint-1-pad");
+    fireEvent.click(within(pad).getByRole("button", { name: /Rider 3 / }));
+    vi.mocked(api.fetchPointsRace).mockResolvedValue(pointsWithSprint1(riderIds[1]!, 1));
+    for (const l of listeners) l({ kind: "event", type: "results.updated", data: {} });
+    const panel = await screen.findByTestId("sprint-1-conflict");
+    expect(screen.getByTestId("sprint-1-conflict-draft").textContent).toContain("#3");
+    expect(panel).toBeTruthy();
+    expect(screen.getByTestId("sprint-1-conflict-server").textContent).toContain("#2");
+    expect(screen.getByTestId("sprint-1-slot-1").textContent).toContain("#3");
+  });
+
+  it("blocks saving and says Offline — not saved while offline", async () => {
+    setup("judge_referee", "racing", { blocked: true });
+    const pad = await screen.findByTestId("sprint-1-pad");
+    fireEvent.click(within(pad).getByRole("button", { name: /Rider 3 / }));
+    expect(screen.getByTestId("offline-not-saved").textContent).toContain("Offline — not saved");
+    expect(screen.getByTestId<HTMLButtonElement>("sprint-1-save").disabled).toBe(true);
+    expect(screen.getByTestId<HTMLButtonElement>("lap-gain").disabled).toBe(true);
+    expect(screen.getByTestId("sprint-1-not-saved")).toBeTruthy();
   });
 });

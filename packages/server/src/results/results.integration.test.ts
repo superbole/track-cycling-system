@@ -24,6 +24,7 @@ import {
   signSessionCookieValue,
 } from "../auth/index.js";
 import { initDatabase, resolveDataPaths, type SqliteDatabase } from "../db/index.js";
+import { LiveHub, publishRecordFlagged } from "../live/index.js";
 import { replaceRaceResults } from "./index.js";
 
 const PUBLIC_URL = "https://tcs.example.local";
@@ -72,6 +73,7 @@ async function buildTestApp(
   db: SqliteDatabase,
   paths: ReturnType<typeof resolveDataPaths>,
   sessionSecret: string,
+  liveHub?: LiveHub,
 ) {
   const keys = loadQrSigningKey(paths);
   return buildApp({
@@ -82,6 +84,7 @@ async function buildTestApp(
     qrPrivateKey: keys.privateKey,
     cookieSecure: false,
     publicUrl: PUBLIC_URL,
+    ...(liveHub ? { liveHub } : {}),
   });
 }
 
@@ -456,7 +459,8 @@ describe("GET /api/v1/races/:raceId/results (issue #36)", () => {
 
     async function setup1500m() {
       const { db, paths, sessionSecret } = await openTestDb();
-      const app = await buildTestApp(db, paths, sessionSecret);
+      const hub = new LiveHub();
+      const app = await buildTestApp(db, paths, sessionSecret, hub);
       const meeting = newMeeting(db, "Record Meeting");
       const pc = await officialCookie(db, paths, sessionSecret, meeting.id, ["pc"], "Synthetic PC");
       const judge = await officialCookie(
@@ -550,7 +554,7 @@ describe("GET /api/v1/races/:raceId/results (issue #36)", () => {
           url: `/api/v1/races/${race.id}/record-sign-off`,
           headers: { cookie, [IDEMPOTENCY_KEY_HEADER]: key },
         });
-      return { db, app, race, pc, judge, score, get, signOff };
+      return { db, app, race, pc, judge, score, get, signOff, hub, meetingId: meeting.id };
     }
 
     it("keeps a broken record pending until the PC signs it off, and survives an identical rescore", async () => {
@@ -591,6 +595,34 @@ describe("GET /api/v1/races/:raceId/results (issue #36)", () => {
         const changed = await get();
         expect(changed.overall[0]?.recordSignedOff).toBe(false);
         expect(changed.recordCheck.pendingSignOff).toBe(true);
+      } finally {
+        await app.close();
+        db.close();
+      }
+    });
+
+    it("emits record.flagged while a flag is pending and results.updated on sign-off", async () => {
+      const { db, app, race, score, signOff, pc, hub, meetingId } = await setup1500m();
+      try {
+        const seen: string[] = [];
+        hub.subscribe({
+          meetingId,
+          sessionId: "s",
+          tokenId: null,
+          send: (e) => seen.push(e.type),
+          close: () => undefined,
+        });
+        replaceRaceResults(db, race.id, score(RECORD_MS + 10));
+        publishRecordFlagged(db, hub, meetingId, race.id, 1);
+        expect(seen).toEqual([]);
+        replaceRaceResults(db, race.id, score(109_800));
+        publishRecordFlagged(db, hub, meetingId, race.id, 1);
+        expect(seen).toEqual(["record.flagged"]);
+        expect((await signOff(pc, "so-live")).statusCode).toBe(200);
+        // onResponse hooks run after the reply is sent: let them settle.
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        expect(seen).toContain("results.updated");
+        expect(seen.filter((t) => t === "record.flagged")).toHaveLength(1);
       } finally {
         await app.close();
         db.close();

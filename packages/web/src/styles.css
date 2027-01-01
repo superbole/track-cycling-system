@@ -1689,3 +1689,8 @@ body {
     grid-template-columns: 1fr 1fr;
   }
 }
+
+/* Keep the last controls clear of the fixed connection indicator. */
+.shell {
+  padding-bottom: 4rem;
+}

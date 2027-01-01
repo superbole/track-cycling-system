@@ -91,7 +91,9 @@ A small pill at the bottom right of every meeting screen shows the connection:
 - **Reconnecting…** (amber): the phone lost the connection or heard nothing for about 40 seconds. It retries by itself with growing pauses and picks up what it missed. It also re-checks when you unlock the phone.
 - **Offline — results are not saved** (red): several retries failed, or the phone has no network.
 
-While **Offline**, saving is disabled and the form shows **Offline — not saved**. Nothing is queued silently, so never assume an offline result was recorded. Wait for **Connected**, then save again. On reconnect the screen reloads the latest state but never overwrites what you have typed and not yet saved (SPEC.md 6.4). Result entry screens will follow the same rule as they land.
+While **Offline**, saving is disabled and the form shows **Offline — not saved**. Nothing is queued silently, so never assume an offline result was recorded. Wait for **Connected**, then save again. On reconnect the screen reloads the latest state but never overwrites what you have typed and not yet saved (SPEC.md 6.4). The Points Race and Scratch / 1500m result screens follow the same rule: the save, lap and void buttons are disabled while **Offline**, and the drafts stay on the screen. When another official saves, your screen reloads the server copy; if it differs from your unsaved draft, both are shown side by side and you choose **Keep my draft** or **Use server copy**.
+
+If a lap gain or loss gets no answer from the server, it stays on the phone as **Not confirmed**, even after a reload. **Retry save** sends it again with the same key, so the lap cannot be counted twice.
 
 ## Screenshots
 

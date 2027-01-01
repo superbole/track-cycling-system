@@ -39,6 +39,25 @@ const MEETING_RECORDS_PATH = /^\/api\/v1\/meetings\/([^/?]+)\/records/;
 const TOKEN_REVOKE_PATH = /^\/api\/v1\/tokens\/([^/?]+)\/revoke/;
 const MEETING_PATH = /^\/api\/v1\/meetings\/([^/?]+)(?:\/publish)?\/?(?:\?.*)?$/;
 
+/** `record.flagged` when a race still has a record flag waiting for sign-off (SPEC.md 4.4, 6.3). */
+export function publishRecordFlagged(
+  db: SqliteDatabase,
+  hub: LiveHub,
+  meetingId: string,
+  raceId: string,
+  eventNo: number,
+): void {
+  const pending = db
+    .prepare(
+      `SELECT COUNT(*) AS n FROM RaceResult
+       WHERE race_id = ? AND record_flag != 'none' AND record_signed_off = 0`,
+    )
+    .get(raceId) as { n: number };
+  if (pending.n > 0) {
+    hub.publish(meetingId, "record.flagged", { eventNo });
+  }
+}
+
 /**
  * Publish live events after successful writes. One hook keeps the write routes
  * free of live-update plumbing. Replayed idempotent responses may publish a
@@ -67,11 +86,17 @@ function registerPublishHook(app: FastifyInstance, options: RegisterLiveRoutesOp
       const sub = race[2] ?? "";
       if (sub === "status") {
         options.hub.publish(row.meetingId, "status.updated", { eventNo });
-      } else if (/^(results|finish-order|winner-time|sprints|lap-events)/.test(sub)) {
+      } else if (
+        /^(results|finish-order|winner-time|sprints|lap-events|final-lap-order)/.test(sub)
+      ) {
+        options.hub.publish(row.meetingId, "results.updated", { eventNo });
+        publishRecordFlagged(db, options.hub, row.meetingId, row.id, eventNo);
+      } else if (sub === "record-sign-off") {
         options.hub.publish(row.meetingId, "results.updated", { eventNo });
       } else if (sub === "sign-off" || sub === "reopen") {
         options.hub.publish(row.meetingId, "status.updated", { eventNo });
         options.hub.publish(row.meetingId, "results.updated", { eventNo });
+        publishRecordFlagged(db, options.hub, row.meetingId, row.id, eventNo);
       } else {
         options.hub.publish(row.meetingId, "race.updated", { eventNo });
       }
