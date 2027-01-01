@@ -1,6 +1,7 @@
 export type PointsRaceErrorCode =
   | "not_found"
   | "not_points_race"
+  | "race_locked"
   | "race_not_open_for_results"
   | "final_sprint_not_entered"
   | "sprint_out_of_range"

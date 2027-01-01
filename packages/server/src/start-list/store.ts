@@ -36,7 +36,7 @@ const START_LIST_SELECT = `SELECT id, race_id AS raceId, entry_id AS entryId,
   FROM StartListEntry`;
 
 function assertNotRaceLocked(status: RaceStatus): void {
-  if (status === "official" || status === "corrected" || status === "cancelled") {
+  if (status === "official" || status === "cancelled") {
     throw new RaceWriteError("race_locked", 409, "Race is locked");
   }
 }

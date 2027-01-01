@@ -18,6 +18,7 @@ import {
   readIdempotencyKey,
   resolveExpectedVersion,
   sendSafeWriteOutcome,
+  changedByMessage,
 } from "../safe-write/index.js";
 import {
   applyFinishOrderPut,
@@ -154,6 +155,7 @@ export async function registerFinishOrderRoutes(
             before: { finishOrder: before.finishOrder, version: before.finishOrderVersion },
             after: snapshot(db, raceId).finishOrder,
           }),
+          conflictMessage: changedByMessage(db, "finish_order", raceId),
           toConflictCurrent: () => toFinishOrderResponse(db, raceId),
         });
         return sendSafeWriteOutcome(reply, outcome);
@@ -228,6 +230,7 @@ export async function registerFinishOrderRoutes(
             before: { winnerTime: before.winnerTime, version: before.winnerTimeVersion },
             after: snapshot(db, raceId).winnerTime,
           }),
+          conflictMessage: changedByMessage(db, "winner_time", raceId),
           toConflictCurrent: () => toFinishOrderResponse(db, raceId),
         });
         return sendSafeWriteOutcome(reply, outcome);

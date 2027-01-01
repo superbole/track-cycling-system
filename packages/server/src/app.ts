@@ -29,6 +29,7 @@ import { registerRaceRoutes } from "./races/index.js";
 import { registerOfficialRoutes } from "./officials/index.js";
 import { registerStartListRoutes } from "./start-list/index.js";
 import { registerFinishOrderRoutes, registerResultsRoutes } from "./results/index.js";
+import { registerSignOffRoutes } from "./sign-off/index.js";
 import { registerPointsRaceRoutes } from "./points-race/index.js";
 import { logMissingAuthConfiguration } from "./app-auth-warnings.js";
 import { registerSecurityHeaders } from "./security-headers.js";
@@ -64,8 +65,11 @@ export type BuildAppOptions = {
   demoMode?: boolean;
   /** TCS_PUBLIC_URL for QR login links. */
   publicUrl?: string | undefined;
-  /** Data locations; enables POST /api/v1/admin/wipe. */
-  dataPaths?: DataPaths;
+  /**
+   * Data locations; enables POST /api/v1/admin/wipe and the backup taken
+   * after each sign-off (SPEC.md 2.4). Unset skips both.
+   */
+  dataPaths?: DataPaths | undefined;
   /** Called after a wipe reply is sent (the server restarts to load new keys). */
   onWiped?: () => void;
   /** Live-update hub; a fresh one (new event-id prefix) is made per app start when omitted. */
@@ -196,6 +200,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     await registerFinishOrderRoutes(app, routeOpts);
 
     await registerPointsRaceRoutes(app, routeOpts);
+
+    await registerSignOffRoutes(app, { ...routeOpts, dataPaths: options.dataPaths });
 
     await registerRecordRoutes(app, routeOpts);
 

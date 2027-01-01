@@ -412,6 +412,10 @@ describe("Points Race entry (issue #33, server slice)", () => {
       );
       expect(stale.statusCode).toBe(409);
       expect(stale.json().current.version).toBe(1);
+      // The 409 names the role that saved the sprint first (SPEC.md 6.4).
+      expect(stale.json().error.message).toBe(
+        "This was changed by President of Commissaires; reload and check",
+      );
 
       const missingVersion = await put(app, `${base}/sprints/1`, pc, places);
       expect(missingVersion.statusCode).toBe(400);
@@ -577,7 +581,7 @@ describe("Points Race entry (issue #33, server slice)", () => {
       db.prepare(`UPDATE Race SET status = 'official' WHERE id = ?`).run(race.id);
       const locked = await put(app, `${base}/sprints/3`, judge, places, 0);
       expect(locked.statusCode).toBe(409);
-      expect(locked.json().error.code).toBe("race_not_open_for_results");
+      expect(locked.json().error.code).toBe("race_locked");
       db.prepare(`UPDATE Race SET status = 'scheduled' WHERE id = ?`).run(race.id);
       expect((await lapPost(referee)).statusCode).toBe(409);
     } finally {

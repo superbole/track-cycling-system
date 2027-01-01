@@ -4,7 +4,7 @@ import {
   StartListResponseSchema,
   type AuthMeResponse,
 } from "@tcs/shared";
-import { render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { RaceFinishOrderPage } from "./RaceFinishOrderPage";
@@ -23,13 +23,14 @@ vi.mock("../api", () => ({
   updateRaceStatus: vi.fn(),
   isApiError: (error: unknown) =>
     typeof error === "object" && error !== null && "status" in error && "message" in error,
-  isFinishOrderVersionConflict: () => false,
+  isFinishOrderVersionConflict: vi.fn(() => false),
 }));
 
 import * as api from "../api";
 
 afterEach(() => {
   vi.resetAllMocks();
+  localStorage.clear();
 });
 
 function raceOf(discipline: "scratch" | "1500m", categories = ["elite-men"]) {
@@ -206,5 +207,70 @@ describe("RaceFinishOrderPage", () => {
     mockLoad(judge, { ...raceOf("scratch"), discipline: "points" });
     render(<RaceFinishOrderPage meetingId={meetingId} raceId={raceId} />);
     expect(await screen.findByTestId("finish-order-unsupported")).toBeTruthy();
+  });
+
+  it("keeps a finishing-order draft as Not saved through a reload", async () => {
+    mockLoad(judge);
+    const user = userEvent.setup();
+    render(<RaceFinishOrderPage meetingId={meetingId} raceId={raceId} />);
+    await user.click(await screen.findByTestId(`finish-order-add-${ids[1]}`));
+    expect(screen.getByTestId("finish-order-unsaved")).toBeTruthy();
+    cleanup();
+
+    mockLoad(judge);
+    render(<RaceFinishOrderPage meetingId={meetingId} raceId={raceId} />);
+    await screen.findByTestId(`finish-order-row-${ids[1]}`);
+    expect(screen.getByTestId("finish-order-unsaved")).toBeTruthy();
+    expect(api.putFinishOrder).not.toHaveBeenCalled();
+  });
+
+  it("shows the server copy beside the draft on a 409 and lets the official choose", async () => {
+    mockLoad(judge);
+    const current = serverState({
+      finishOrderVersion: 1,
+      entries: [{ entryId: ids[2], position: 1, isDraw: false }],
+    });
+    vi.mocked(api.isFinishOrderVersionConflict).mockReturnValue(true);
+    vi.mocked(api.putFinishOrder).mockRejectedValue({
+      status: 409,
+      code: "version_conflict",
+      message: "This was changed by Judge Referee; reload and check",
+      current,
+    });
+    const user = userEvent.setup();
+    render(<RaceFinishOrderPage meetingId={meetingId} raceId={raceId} />);
+    await user.click(await screen.findByTestId(`finish-order-add-${ids[0]}`));
+    await user.click(screen.getByTestId("finish-order-save"));
+
+    const panel = await screen.findByTestId("finish-order-conflict");
+    expect(panel.textContent).toContain("This was changed by Judge Referee; reload and check");
+    expect(screen.getByTestId("finish-order-conflict-draft").textContent).toContain("1. 21 ");
+    expect(screen.getByTestId("finish-order-conflict-server").textContent).toContain("1. 23 ");
+    expect(screen.getByTestId<HTMLButtonElement>("finish-order-save").disabled).toBe(true);
+
+    await user.click(screen.getByTestId("finish-order-conflict-use-server"));
+    await waitFor(() => expect(screen.queryByTestId("finish-order-conflict")).toBeNull());
+    expect(screen.queryByTestId("finish-order-unsaved")).toBeNull();
+    expect(localStorage.length).toBe(0);
+  });
+
+  it("shows Not confirmed when a save gets no answer and retries with the same key", async () => {
+    mockLoad(judge);
+    vi.mocked(api.putFinishOrder)
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValue(serverState({ finishOrderVersion: 1 }));
+    const user = userEvent.setup();
+    render(<RaceFinishOrderPage meetingId={meetingId} raceId={raceId} />);
+    await user.click(await screen.findByTestId(`finish-order-add-${ids[0]}`));
+    await user.click(screen.getByTestId("finish-order-save"));
+    await screen.findByTestId("finish-order-not-confirmed");
+    expect(screen.getByTestId("finish-order-unsaved")).toBeTruthy();
+
+    await user.click(screen.getByTestId("finish-order-not-confirmed-retry"));
+    await waitFor(() => expect(api.putFinishOrder).toHaveBeenCalledTimes(2));
+    const [first, second] = vi.mocked(api.putFinishOrder).mock.calls;
+    expect(second![2]).toBe(first![2]);
+    await waitFor(() => expect(screen.queryByTestId("finish-order-not-confirmed")).toBeNull());
+    expect(localStorage.length).toBe(0);
   });
 });

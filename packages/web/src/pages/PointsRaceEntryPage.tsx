@@ -21,7 +21,16 @@ import {
   voidLapEvent,
 } from "../api";
 import { PointsRaceList } from "../components/PointsRaceList";
+import { DraftConflictPanel, NotConfirmedPanel, NotSavedBadge } from "../components/DraftPanels";
 import { TableScroll } from "../components/TableScroll";
+import {
+  deleteDraft,
+  draftKey,
+  isNoAnswerError,
+  loadDraft,
+  saveDraft,
+  withSaveTimeout,
+} from "../lib/drafts";
 import { disciplineLabel } from "../lib/disciplineLabel";
 import { effectiveOfficialRoles } from "../lib/entryPermissions";
 import { newIdempotencyKey } from "../lib/idempotency";
@@ -58,6 +67,12 @@ type PageState =
 const EMPTY_SLOTS: SprintSlots = [null, null, null, null];
 const PLACE_LABELS = ["1st", "2nd", "3rd", "4th"];
 
+function omitKey<T>(record: Record<number, T>, key: number): Record<number, T> {
+  const next = { ...record };
+  delete next[key];
+  return next;
+}
+
 function errorText(error: unknown, fallback: string): string {
   return isApiError(error) ? error.message : fallback;
 }
@@ -76,6 +91,12 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
   const [lapRider, setLapRider] = useState<string | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
   const [offerAcknowledge, setOfferAcknowledge] = useState(false);
+  /** Server version each phone draft was started from (SPEC.md 6.4). */
+  const [sprintBase, setSprintBase] = useState<Record<number, number>>({});
+  const [orderBase, setOrderBase] = useState<number | null>(null);
+  /** A save that got no answer: shown as "Not confirmed" with a retry on the same key. */
+  const [notConfirmed, setNotConfirmed] = useState<{ retry: () => void } | null>(null);
+  const [conflictMessage, setConflictMessage] = useState<string | null>(null);
   /** One idempotency key per distinct payload, so a retry after a dropped reply is safe. */
   const keys = useRef(new Map<string, string>());
 
@@ -116,12 +137,25 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
         return;
       }
       setPage({ kind: "ok", auth, ...data });
-      setDrafts({});
-      setOrderDraft(null);
+      // Drafts kept on this phone come back as "Not saved" after a reload.
+      const restored: Record<number, SprintSlots> = {};
+      const bases: Record<number, number> = {};
+      for (let n = 1; n < data.points.sprintLaps.length; n += 1) {
+        const stored = loadDraft<SprintSlots>(draftKey("points-sprint", raceId, String(n)));
+        if (stored) {
+          restored[n] = stored.values;
+          bases[n] = stored.baseVersion;
+        }
+      }
+      setDrafts(restored);
+      setSprintBase(bases);
+      const storedOrder = loadDraft<string[]>(draftKey("points-order", raceId));
+      setOrderDraft(storedOrder ? storedOrder.values : null);
+      setOrderBase(storedOrder ? storedOrder.baseVersion : null);
     } catch (error) {
       setPage({ kind: "error", message: errorText(error, "Unable to load Points Race entry") });
     }
-  }, [meetingId, refresh]);
+  }, [meetingId, raceId, refresh]);
 
   useEffect(() => {
     const run = async () => {
@@ -176,6 +210,8 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
   const finalOrder = orderDraft ?? points.finalLapOrder.entryIds;
   const orderDirty = !sameList(finalOrder, points.finalLapOrder.entryIds);
   const onTrack = riders.filter((r) => r.status === null);
+  const orderConflict =
+    orderDirty && orderDraft !== null && (orderBase ?? 0) !== points.finalLapOrder.version;
   const missing = onTrack.filter((r) => !finalOrder.includes(r.entryId));
 
   const moveToProvisional = async (acknowledge: boolean) => {
@@ -206,16 +242,28 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
     }
   };
 
-  const run = async (action: () => Promise<unknown>, success: string) => {
+  const run = async (
+    action: () => Promise<unknown>,
+    success: string,
+    onSaved?: () => void,
+  ): Promise<boolean> => {
     setBusy(true);
     setNotice(null);
+    setNotConfirmed(null);
     try {
-      await action();
+      await withSaveTimeout(action());
+      onSaved?.();
+      setConflictMessage(null);
       const data = await refresh();
       setPage({ kind: "ok", auth, ...data });
       setNotice({ kind: "ok", text: success });
       return true;
     } catch (error) {
+      if (isNoAnswerError(error)) {
+        // Drafts stay; the retry reuses the same idempotency key (keyFor is payload-keyed).
+        setNotConfirmed({ retry: () => void run(action, success, onSaved) });
+        return false;
+      }
       if (isApiError(error) && error.status === 409) {
         try {
           const data = await refresh();
@@ -223,9 +271,10 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
         } catch {
           /* keep the current view; the message below still tells the official */
         }
+        setConflictMessage(error.message);
         setNotice({
           kind: "error",
-          text: "Someone else changed this. The latest values are shown; check and save again.",
+          text: `${error.message}. Your draft is kept; choose which copy to keep.`,
         });
       } else {
         setNotice({
@@ -249,13 +298,44 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
     );
   };
 
+  const serverVersionOf = (sprintNo: number): number =>
+    points.sprints.find((s) => s.sprintNo === sprintNo)?.version ?? 0;
+
+  const setSprintDraft = (sprintNo: number, slots: SprintSlots) => {
+    const base = sprintBase[sprintNo] ?? serverVersionOf(sprintNo);
+    saveDraft(draftKey("points-sprint", raceId, String(sprintNo)), slots, base);
+    setSprintBase({ ...sprintBase, [sprintNo]: base });
+    setDrafts({ ...drafts, [sprintNo]: slots });
+    setNotConfirmed(null);
+  };
+
+  const dropSprintDraft = (sprintNo: number) => {
+    deleteDraft(draftKey("points-sprint", raceId, String(sprintNo)));
+    setDrafts((current) => omitKey(current, sprintNo));
+    setSprintBase((current) => omitKey(current, sprintNo));
+  };
+
+  const setOrder = (order: string[]) => {
+    const base = orderBase ?? points.finalLapOrder.version;
+    saveDraft(draftKey("points-order", raceId), order, base);
+    setOrderBase(base);
+    setOrderDraft(order);
+    setNotConfirmed(null);
+  };
+
+  const dropOrderDraft = () => {
+    deleteDraft(draftKey("points-order", raceId));
+    setOrderDraft(null);
+    setOrderBase(null);
+  };
+
   const tapSprintRider = (sprintNo: number, entryId: string) => {
     const slots = slotsFor(sprintNo);
     const index =
       activeSlot?.sprintNo === sprintNo ? activeSlot.index : (firstEmptySlot(slots) ?? null);
     if (index === null) return;
     const next = setSprintSlot(slots, index, entryId);
-    setDrafts({ ...drafts, [sprintNo]: next });
+    setSprintDraft(sprintNo, next);
     const nextEmpty = firstEmptySlot(next);
     setActiveSlot(nextEmpty === null ? null : { sprintNo, index: nextEmpty });
   };
@@ -273,6 +353,7 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
     void run(
       () => putSprint(raceId, sprintNo, body, keyFor(`sprint-${sprintNo}`, body)),
       `Sprint ${sprintNo} saved.`,
+      () => dropSprintDraft(sprintNo),
     );
   };
 
@@ -287,6 +368,7 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
           keyFor("final-order", { finalOrder, version }),
         ),
       "Final-lap order saved. The final sprint points are now included.",
+      dropOrderDraft,
     );
   };
 
@@ -352,6 +434,13 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
           </p>
         ) : null}
       </div>
+      {notConfirmed ? (
+        <NotConfirmedPanel
+          testId="points-not-confirmed"
+          disabled={busy}
+          onRetry={notConfirmed.retry}
+        />
+      ) : null}
       {!open ? (
         <p className="status__body status__body--error" data-testid="points-closed">
           Results can be entered while the race is racing, provisional or corrected.
@@ -403,6 +492,10 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
           ? [saved.firstEntryId, saved.secondEntryId, saved.thirdEntryId, saved.fourthEntryId]
           : EMPTY_SLOTS;
         const dirty = !sameList(slots, savedSlots);
+        const conflict =
+          dirty &&
+          drafts[sprintNo] !== undefined &&
+          (sprintBase[sprintNo] ?? saved?.version ?? 0) !== (saved?.version ?? 0);
         return (
           <section
             key={sprintNo}
@@ -431,6 +524,30 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
                 </button>
               ))}
             </div>
+            {dirty ? <NotSavedBadge testId={`sprint-${sprintNo}-not-saved`} /> : null}
+            {conflict ? (
+              <DraftConflictPanel
+                testId={`sprint-${sprintNo}-conflict`}
+                message={
+                  conflictMessage ?? "This was changed by another official; reload and check"
+                }
+                disabled={busy}
+                draft={<p>{slots.map((id, k) => `${PLACE_LABELS[k]} ${label(id)}`).join(" · ")}</p>}
+                server={
+                  <p>{savedSlots.map((id, k) => `${PLACE_LABELS[k]} ${label(id)}`).join(" · ")}</p>
+                }
+                onKeepDraft={() => {
+                  saveDraft(
+                    draftKey("points-sprint", raceId, String(sprintNo)),
+                    slots,
+                    saved?.version ?? 0,
+                  );
+                  setSprintBase({ ...sprintBase, [sprintNo]: saved?.version ?? 0 });
+                  setConflictMessage(null);
+                }}
+                onUseServer={() => dropSprintDraft(sprintNo)}
+              />
+            ) : null}
             {editable ? (
               <>
                 {riderPad({
@@ -442,7 +559,7 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
                   <button
                     type="button"
                     className="button"
-                    disabled={busy || !dirty}
+                    disabled={busy || !dirty || conflict}
                     data-testid={`sprint-${sprintNo}-save`}
                     onClick={() => saveSprint(sprintNo)}
                   >
@@ -453,7 +570,7 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
                     className="button button--secondary"
                     disabled={busy}
                     onClick={() => {
-                      setDrafts({ ...drafts, [sprintNo]: EMPTY_SLOTS });
+                      setSprintDraft(sprintNo, EMPTY_SLOTS);
                       setActiveSlot({ sprintNo, index: 0 });
                     }}
                   >
@@ -517,7 +634,7 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
                       onBlur={(event) => {
                         const place = Number(event.currentTarget.value);
                         if (Number.isFinite(place) && place !== index + 1) {
-                          setOrderDraft(placeInOrder(finalOrder, id, place));
+                          setOrder(placeInOrder(finalOrder, id, place));
                         }
                       }}
                     />
@@ -527,7 +644,7 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
                     className="button button--secondary"
                     disabled={busy || index === 0}
                     aria-label={`Move ${label(id)} up`}
-                    onClick={() => setOrderDraft(nudgeInOrder(finalOrder, id, -1))}
+                    onClick={() => setOrder(nudgeInOrder(finalOrder, id, -1))}
                   >
                     ↑
                   </button>
@@ -536,7 +653,7 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
                     className="button button--secondary"
                     disabled={busy || index === finalOrder.length - 1}
                     aria-label={`Move ${label(id)} down`}
-                    onClick={() => setOrderDraft(nudgeInOrder(finalOrder, id, 1))}
+                    onClick={() => setOrder(nudgeInOrder(finalOrder, id, 1))}
                   >
                     ↓
                   </button>
@@ -545,7 +662,7 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
                     className="button button--secondary"
                     disabled={busy}
                     aria-label={`Remove ${label(id)} from the order`}
-                    onClick={() => setOrderDraft(removeFromOrder(finalOrder, id))}
+                    onClick={() => setOrder(removeFromOrder(finalOrder, id))}
                   >
                     ✕
                   </button>
@@ -554,18 +671,34 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
             </li>
           ))}
         </ol>
+        {orderDirty ? <NotSavedBadge testId="final-not-saved" /> : null}
+        {orderConflict ? (
+          <DraftConflictPanel
+            testId="final-conflict"
+            message={conflictMessage ?? "This was changed by another official; reload and check"}
+            disabled={busy}
+            draft={<OrderList ids={finalOrder} label={label} />}
+            server={<OrderList ids={points.finalLapOrder.entryIds} label={label} />}
+            onKeepDraft={() => {
+              saveDraft(draftKey("points-order", raceId), finalOrder, points.finalLapOrder.version);
+              setOrderBase(points.finalLapOrder.version);
+              setConflictMessage(null);
+            }}
+            onUseServer={dropOrderDraft}
+          />
+        ) : null}
         {editable ? (
           <>
             {riderPad({
               testId: "final-pad",
               disabledIds: finalOrder,
-              onPick: (id) => setOrderDraft(appendToOrder(finalOrder, id)),
+              onPick: (id) => setOrder(appendToOrder(finalOrder, id)),
             })}
             <p>
               <button
                 type="button"
                 className="button"
-                disabled={busy || !orderDirty}
+                disabled={busy || !orderDirty || orderConflict}
                 data-testid="final-save"
                 onClick={saveOrder}
               >
@@ -671,5 +804,18 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
         </section>
       ) : null}
     </div>
+  );
+}
+
+function OrderList({ ids, label }: { ids: readonly string[]; label: (id: string) => string }) {
+  if (ids.length === 0) {
+    return <p>No riders placed.</p>;
+  }
+  return (
+    <ol>
+      {ids.map((id) => (
+        <li key={id}>{label(id)}</li>
+      ))}
+    </ol>
   );
 }

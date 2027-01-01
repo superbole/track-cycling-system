@@ -33,6 +33,10 @@ export function loadPointsRace(db: SqliteDatabase, raceId: string): RaceCtx {
 }
 
 export function assertOpenForResults(race: RaceCtx): void {
+  // SPEC.md 4.7 rule 4: official and cancelled races reject result writes for every role.
+  if (race.status === "official" || race.status === "cancelled") {
+    throw new PointsRaceError("race_locked", 409, "Race is locked");
+  }
   if (!OPEN_STATUSES.has(race.status)) {
     throw new PointsRaceError(
       "race_not_open_for_results",

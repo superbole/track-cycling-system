@@ -57,6 +57,7 @@ const V02_TABLES = [
   "SprintResult",
   "LapEvent",
   "FinalLapOrder",
+  "SignOff",
 ] as const;
 
 const V03_TABLES = ["FinishOrder", "WinnerTime"] as const;
@@ -223,6 +224,7 @@ describe("migrations", () => {
         "014_v03_points_race_entry.sql",
         "015_single_use_slot_codes.sql",
         "016_v03_finish_order.sql",
+        "017_v03_sign_off.sql",
         "019_v03_rel_sequence.sql",
       ]);
       expect(migrateResult.backedUp).toBe(false);

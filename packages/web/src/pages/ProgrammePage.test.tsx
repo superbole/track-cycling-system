@@ -188,7 +188,7 @@ describe("ProgrammePage inline errors", () => {
     expect(error).toHaveTextContent(/already used/i);
     expect(error).toHaveAttribute("role", "alert");
     expect(input).toHaveAttribute("aria-invalid", "true");
-    expect(input).toHaveAttribute("aria-describedby", error.id);
+    expect(input.getAttribute("aria-describedby")?.split(" ")).toContain(error.id);
     expect(input).toHaveFocus();
     expect(api.createRace).not.toHaveBeenCalled();
     expect(screen.queryByTestId("race-editor-error")).not.toBeInTheDocument();
@@ -363,6 +363,52 @@ describe("ProgrammePage inline errors", () => {
 
     expect(within(editor).getByLabelText("Distance")).toHaveAttribute("aria-invalid", "true");
     expect(within(editor).getByRole("group", { name: "Categories" })).toHaveFocus();
+  });
+});
+
+describe("ProgrammePage group name and field help", () => {
+  it("builds the group name from the selected categories until it is edited, and can restore it", async () => {
+    const editor = await openEditor("Add race");
+    const group = within(editor).getByLabelText("Group name");
+    expect(group).toHaveValue("");
+    const boxes = within(editor).getAllByRole("checkbox");
+    fireEvent.click(boxes[0]!);
+    const first = (group as HTMLInputElement).value;
+    expect(first).not.toBe("");
+    fireEvent.click(boxes[1]!);
+    expect((group as HTMLInputElement).value).not.toBe(first);
+
+    fireEvent.change(group, { target: { value: "My group" } });
+    fireEvent.click(boxes[2]!);
+    expect(group).toHaveValue("My group");
+
+    fireEvent.click(within(editor).getByTestId("race-group-restore"));
+    expect((group as HTMLInputElement).value).not.toBe("My group");
+    expect(within(editor).queryByTestId("race-group-restore")).not.toBeInTheDocument();
+  });
+
+  it("keeps the saved group name when editing a race", async () => {
+    const editor = await openEditor("Edit");
+    const group = within(editor).getByLabelText("Group name") as HTMLInputElement;
+    const saved = group.value;
+    const boxes = within(editor).getAllByRole("checkbox");
+    fireEvent.click(boxes[boxes.length - 1]!);
+    expect(group.value).toBe(saved);
+  });
+
+  it("explains where the group name appears and links help to the field", async () => {
+    const editor = await openEditor("Add race");
+    expect(within(editor).getByText(/does not decide who can ride/i)).toBeInTheDocument();
+    const group = within(editor).getByLabelText("Group name");
+    expect(group.getAttribute("aria-describedby")).toContain("help-race-group");
+    const help = within(editor).getByRole("button", { name: "Help: Group name" });
+    const text = document.getElementById("help-race-group")!;
+    expect(text).not.toBeVisible();
+    fireEvent.click(help);
+    expect(help).toHaveAttribute("aria-expanded", "true");
+    expect(text).toBeVisible();
+    fireEvent.keyDown(help, { key: "Escape" });
+    expect(text).not.toBeVisible();
   });
 });
 

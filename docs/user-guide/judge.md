@@ -72,7 +72,7 @@ How to enter results on your phone:
 2. Under **Riders not placed**, tap each rider as they cross the line. They join the **Finishing order** list from the top.
 3. Fix a mistake with **Up**, **Down** or **Remove** on that rider. Moving a rider clears the draws around it, so mark them again.
 4. For a draw, tap **Draw** on the second rider. They share the place above and the next rider skips one: 21 = 1, 22 = 2, 23 = 2, 24 = 4 (shown as `2=`).
-5. Tap **Save finishing order**. The screen says "Not saved yet" until you do.
+5. Tap **Save finishing order**. The screen says **Not saved** until you do.
 6. Type the winner's time from the stopwatch as `m:ss.fff`, for example `1:58.420`, and tap **Save winner's time**. In a draw for first in the 1500, both riders get this time. In a combined 1500 you can add a time for each category winner; these are for information only.
 7. Tap **Move to provisional**. A warning lists any rider missing a place; tap **Move to provisional anyway** only if that is correct.
 
@@ -98,3 +98,11 @@ While **Offline**, saving is disabled and the form shows **Offline — not saved
 ## Screenshots
 
 _TODO_
+
+### If your work is not saved yet
+
+The same rules apply to the finishing order, the winner's time and (for Points Race) each sprint and the final-lap order:
+
+- Anything you have entered but not saved is kept on the phone as a draft marked **Not saved**. It survives a dropped connection and a page reload. It is deleted when you save, choose **Use server copy**, or log out, and is never sent automatically.
+- If another official saved the same thing first, the screen says "This was changed by <role>; reload and check" and shows **Your draft** beside the **Server copy**. Choose **Keep my draft** (save again on top of the new version) or **Use server copy**.
+- If a save gets no answer, or the server does not reply within 15 seconds, the screen shows **Not confirmed** and your draft stays. Tap **Retry save**; it uses the same key, so it cannot save twice.
