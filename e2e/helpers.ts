@@ -62,6 +62,28 @@ export async function createRace(
   );
 }
 
+export async function createEntry(
+  api: APIRequestContext,
+  meetingId: string,
+  raceNumber: string,
+  categoryId = "elite-men",
+) {
+  await json(
+    await api.post(`/api/v1/meetings/${meetingId}/entries`, {
+      headers: { "Idempotency-Key": idempotencyKey() },
+      data: {
+        raceNumber,
+        firstName: "Synthetic",
+        lastName: `Rider ${raceNumber}`,
+        gender: "M",
+        categoryId,
+        events: ["scratch"],
+      },
+    }),
+    "create entry",
+  );
+}
+
 /** Issues a QR login link for a new Race Secretary on the given meeting. */
 export async function issueOfficialLoginUrl(
   api: APIRequestContext,

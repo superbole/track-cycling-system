@@ -1111,6 +1111,13 @@ body {
   padding: 0;
 }
 
+/* One box per link, so the rider count is not cut off in the narrow desktop column. */
+.programme-col-start-list .button {
+  display: inline-block;
+  margin: 0.15rem 0.25rem 0.15rem 0;
+  white-space: nowrap;
+}
+
 .start-list-link-count {
   display: block;
   font-size: 0.8125rem;
