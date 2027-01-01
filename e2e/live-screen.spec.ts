@@ -6,7 +6,7 @@ import { checkPage, trackConsoleErrors } from "./checks";
 const { meetingId } = JSON.parse(readFileSync(SEED_PATH, "utf8")) as SeedData;
 
 test.describe("combined live screen at phone and big-screen widths (#40)", () => {
-  test("shows the meeting, the empty race state and the next races list", async ({
+  test("shows the meeting, the current race and the next races list", async ({
     page,
   }, testInfo) => {
     const created = await page.request.post(`/api/v1/meetings/${meetingId}/races`, {
@@ -26,7 +26,9 @@ test.describe("combined live screen at phone and big-screen widths (#40)", () =>
     await page.goto(`/meetings/${meetingId}/live`);
 
     await expect(page.getByTestId("live-meeting")).toHaveText("E2E Demo Meeting");
-    await expect(page.getByText("No race to show yet")).toBeVisible();
+    // The seeded racing Points Race (global-setup, #33) is the current race. Whether it has
+    // results depends on earlier specs, so only the title is asserted here.
+    await expect(page.getByTestId("live-race-title")).toContainText("Points Race");
     await expect(page.getByTestId("live-next")).toContainText("Scratch Race");
     await expect(page.getByTestId("connection-indicator")).toBeVisible();
     await expect(page.locator("body")).not.toContainText(/csa/i);
