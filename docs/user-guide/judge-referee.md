@@ -60,6 +60,8 @@ You can sign off a provisional race, and confirm record flags with it. If you we
 
 On the results page (**Programme** → **Results**), the **Race state** box shows the state. While the race is **Provisional**, tap **Sign off as official**. If a 1500m record flag is waiting, tick **Confirm the record flags** first. If the page lists gaps, tick the confirmation and tap the button again. If you are told the results changed, check the new results, then sign off again.
 
+The same page lists the entries and statuses, sprints, lap gains and losses, final-lap order, finishing order and winner's time, so you can check them before you sign off. Only the PC can correct them there, with a reason. You correct on the entry screens and the start list.
+
 ## Screenshots
 
 _TODO_

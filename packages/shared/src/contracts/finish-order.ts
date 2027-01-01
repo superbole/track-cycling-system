@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { UuidSchema } from "./common.js";
+import { CorrectionReasonSchema, UuidSchema } from "./common.js";
 import { CategoryIdSchema } from "./categories.js";
 
 /** Longest winner's time accepted: 24 hours, as integer milliseconds. */
@@ -21,6 +21,7 @@ export const PutFinishOrderInputSchema = z
   .object({
     entries: z.array(FinishOrderRowInputSchema),
     version: z.number().int().nonnegative().optional(),
+    reason: CorrectionReasonSchema.optional(),
   })
   .superRefine((value, ctx) => {
     const seen = new Set<string>();
@@ -69,6 +70,7 @@ export const PutWinnerTimeInputSchema = z
     overallMs: WinnerTimeMsSchema.nullable(),
     categoryWinners: z.array(CategoryWinnerTimeInputSchema).optional(),
     version: z.number().int().nonnegative().optional(),
+    reason: CorrectionReasonSchema.optional(),
   })
   .superRefine((value, ctx) => {
     const ids = (value.categoryWinners ?? []).map((row) => row.categoryId);

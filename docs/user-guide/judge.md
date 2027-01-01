@@ -76,7 +76,7 @@ How to enter results on your phone:
 
 What the system checks:
 
-- Results can be entered once the race is `racing` or `provisional`, and not after it is `official`, `corrected` or `cancelled`.
+- Results can be entered while the race is `racing` or `provisional`, and again when the PC has reopened it (`corrected`). Nothing can be changed while it is `official` or `cancelled`.
 - Riders with DNS, WD, DNQ, DNF, DSQ or WBC cannot be given a place.
 - Moving a 1500 to `provisional` is blocked until the winner's time is in.
 - Moving a Scratch or 1500 to `provisional` with places missing (top 3, or any finisher in a combined race) shows the warning described above.

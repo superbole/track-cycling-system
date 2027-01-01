@@ -221,7 +221,7 @@ export function RaceFinishOrderPage({ meetingId, raceId }: RaceFinishOrderPagePr
   const supported = race.discipline === "scratch" || race.discipline === "1500m";
   const is1500 = race.discipline === "1500m";
   const combined = race.categories.length > 1;
-  const raceLocked = !(race.status === "racing" || race.status === "provisional");
+  const raceLocked = !["racing", "provisional", "corrected"].includes(race.status);
   const canEditOrder = canPerform(roles, "enter_finishing_order");
   const canEditTime = canPerform(
     roles,

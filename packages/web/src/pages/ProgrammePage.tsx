@@ -722,6 +722,9 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
     ["racing", "provisional", "official", "corrected"].includes(race.status),
   );
   const canStatus = canChangeRaceStatus(roles);
+  const published = Boolean(page.meeting.publishedAt);
+  const selectable = (race: RaceResponse, status: (typeof RACE_STATUSES)[number]): boolean =>
+    canSelectRaceStatusTarget(roles, race.status, status, published);
   const canShorten = canShortenPublishedRace(roles) && Boolean(page.meeting.publishedAt);
   const workflowData = {
     meeting: page.meeting,
@@ -1120,7 +1123,11 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                       <select
                         className="input programme-status-select"
                         value={race.status}
-                        disabled={!canStatus || pending || race.status === "cancelled"}
+                        disabled={
+                          !canStatus ||
+                          pending ||
+                          !RACE_STATUSES.some((status) => selectable(race, status))
+                        }
                         onChange={(event) => {
                           const next = event.target.value;
                           if (
@@ -1139,15 +1146,10 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                           rowError?.raceId === race.id && `race-row-error-${race.id}`,
                         )}
                       >
-                        {RACE_STATUSES.map((status) => (
-                          <option
-                            key={status}
-                            value={status}
-                            disabled={
-                              !canSelectRaceStatusTarget(roles, race.status, status) ||
-                              status === race.status
-                            }
-                          >
+                        {RACE_STATUSES.filter(
+                          (status) => status === race.status || selectable(race, status),
+                        ).map((status) => (
+                          <option key={status} value={status}>
                             {raceStatusLabel(status)}
                           </option>
                         ))}

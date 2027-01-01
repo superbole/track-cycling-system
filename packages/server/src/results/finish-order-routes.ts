@@ -123,7 +123,7 @@ export async function registerFinishOrderRoutes(
       if (!race) {
         return sendApiError(reply, 404, "not_found", "Race not found");
       }
-      const { version: bodyVersion, ...body } = parsed.data;
+      const { version: bodyVersion, reason, ...body } = parsed.data;
       const rawKey = readIdempotencyKey(request);
       const expectedVersion = resolveExpectedVersion(request, bodyVersion);
       let before = snapshot(db, raceId);
@@ -154,6 +154,7 @@ export async function registerFinishOrderRoutes(
             entityId: raceId,
             before: { finishOrder: before.finishOrder, version: before.finishOrderVersion },
             after: snapshot(db, raceId).finishOrder,
+            reason: reason ?? null,
           }),
           conflictMessage: changedByMessage(db, "finish_order", raceId),
           toConflictCurrent: () => toFinishOrderResponse(db, raceId),
@@ -198,7 +199,7 @@ export async function registerFinishOrderRoutes(
       if (!canPerform(request.rbac?.roles ?? [], permission)) {
         return sendApiError(reply, 403, "forbidden", "Not permitted to enter this winner's time");
       }
-      const { version: bodyVersion, ...body } = parsed.data;
+      const { version: bodyVersion, reason, ...body } = parsed.data;
       const rawKey = readIdempotencyKey(request);
       const expectedVersion = resolveExpectedVersion(request, bodyVersion);
       let before = snapshot(db, raceId);
@@ -229,6 +230,7 @@ export async function registerFinishOrderRoutes(
             entityId: raceId,
             before: { winnerTime: before.winnerTime, version: before.winnerTimeVersion },
             after: snapshot(db, raceId).winnerTime,
+            reason: reason ?? null,
           }),
           conflictMessage: changedByMessage(db, "winner_time", raceId),
           toConflictCurrent: () => toFinishOrderResponse(db, raceId),

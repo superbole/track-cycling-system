@@ -202,10 +202,12 @@ export function assertReadyForProvisional(
 }
 
 function assertEditable(race: ResultsRaceState): void {
-  if (race.status === "official" || race.status === "corrected" || race.status === "cancelled") {
+  // SPEC.md 4.7 rule 4: only official and cancelled lock the result. A race the PC reopened
+  // (`corrected`) takes corrections, as for the Points Race.
+  if (race.status === "official" || race.status === "cancelled") {
     throw new RaceWriteError("race_locked", 409, "Race is locked");
   }
-  if (race.status !== "racing" && race.status !== "provisional") {
+  if (race.status !== "racing" && race.status !== "provisional" && race.status !== "corrected") {
     throw new RaceWriteError(
       "race_not_started",
       409,
