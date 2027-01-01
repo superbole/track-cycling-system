@@ -607,11 +607,25 @@ export function applyRaceStatusUpdate(
     return null;
   }
 
-  if (current.status === "official" || current.status === "corrected") {
+  // SPEC.md 4.7 rule 3: an official race leaves that state only through reopen.
+  if (current.status === "official") {
     throw new RaceWriteError("race_locked", 409, "Official results cannot be changed here");
   }
   if (current.status === "cancelled") {
     throw new RaceWriteError("race_locked", 409, "Race is locked");
+  }
+  // A reopened race may only go back to provisional, and only the PC does that (SPEC.md 5.6).
+  if (current.status === "corrected") {
+    if (!options.roles.includes("pc")) {
+      throw new RaceWriteError("status_not_allowed", 403, "Only the PC can move a corrected race");
+    }
+    if (input.status !== "provisional") {
+      throw new RaceWriteError(
+        "status_not_allowed",
+        409,
+        "A corrected race can only move back to provisional",
+      );
+    }
   }
 
   if (input.status === "cancelled") {

@@ -470,3 +470,15 @@ export {
   type SprintResult,
   type SprintWriteResponse,
 } from "./contracts/index.js";
+export {
+  ReopenInputSchema,
+  SignOffGapSchema,
+  SignOffGapsResponseSchema,
+  SignOffInputSchema,
+  SignOffResponseSchema,
+  SignOffVersionConflictResponseSchema,
+  type ReopenInput,
+  type SignOffGap,
+  type SignOffInput,
+  type SignOffResponse,
+} from "./contracts/index.js";

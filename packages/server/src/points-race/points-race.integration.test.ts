@@ -577,7 +577,7 @@ describe("Points Race entry (issue #33, server slice)", () => {
       db.prepare(`UPDATE Race SET status = 'official' WHERE id = ?`).run(race.id);
       const locked = await put(app, `${base}/sprints/3`, judge, places, 0);
       expect(locked.statusCode).toBe(409);
-      expect(locked.json().error.code).toBe("race_not_open_for_results");
+      expect(locked.json().error.code).toBe("race_locked");
       db.prepare(`UPDATE Race SET status = 'scheduled' WHERE id = ?`).run(race.id);
       expect((await lapPost(referee)).statusCode).toBe(409);
     } finally {

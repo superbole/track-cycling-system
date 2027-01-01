@@ -62,6 +62,17 @@ The same legend is shown under the start list on officials' screens. Use the **R
 
 Open **Programme**, then **Results** next to the race (`/meetings/{meetingId}/races/{raceId}/results`). The page shows the **overall** result for the whole field as ridden, then the same order split by each rider's original category. In a combined race (for example Elite and U23 Men) the Elite table counts Elite and U23 riders together, and a **U23 sub-classification** table lists U23 riders only. All places come from the one overall order; nothing is retyped. Riders with a status (DNF, DNS and so on) show a dash instead of a place. Showing U23 places to spectators is a later release.
 
+### Sign-off, reopen and race states
+
+The review screen is a later release. The server rules are already in force:
+
+- **Sign off** (provisional → official) is done by you or the Judge Referee. The request carries the results version you were looking at; if results changed since, it is refused and you see the new results.
+- If any rider still has no final-lap position or place, sign-off lists them and you must confirm the gaps. The confirmation is written to the audit log.
+- **Reopen** (official → corrected) is yours only, and needs a reason. Then move the race corrected → provisional (also yours only) and sign off again. Every sign-off is kept.
+- `official` and `corrected` cannot be picked in the status dropdown; only sign-off and reopen set them.
+- While a race is **official** or **cancelled**, nothing that affects its result can be changed by anyone. Reopen first.
+- A signed-off race triggers an automatic backup.
+
 ### 1500m record flags
 
 A 1500m winner's time that matches or beats the national record (and the provincial record, when provincial records are loaded) is flagged automatically. The flag shows as **Record? — awaiting sign-off** until you or the Judge Referee confirm it. If a time beats both, the national flag is kept. Draws for first share the time and the flag.
