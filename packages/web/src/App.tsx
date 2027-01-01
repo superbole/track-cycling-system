@@ -16,6 +16,11 @@ import { ProgrammeImportPage } from "./pages/ProgrammeImportPage";
 import { ProgrammePage } from "./pages/ProgrammePage";
 import { RaceResultsReviewPage } from "./pages/RaceResultsReviewPage";
 import { StartListPage } from "./pages/StartListPage";
+import { WorkflowChecklist } from "./components/WorkflowChecklist";
+import { loadMeetingWorkflow } from "./lib/meetingWorkflowData";
+import { canBuildProgramme } from "./lib/racePermissions";
+import { canManageStartList } from "./lib/startListPermissions";
+import type { WorkflowData } from "./lib/workflowGuidance";
 import { LiveConnectionProvider } from "./live/LiveConnectionProvider";
 import { tryRecordsRoute } from "./recordsAppRoutes";
 
@@ -25,6 +30,36 @@ type ConnectionState =
 function HomePage() {
   const [connection, setConnection] = useState<ConnectionState>({ kind: "loading" });
   const [session, setSession] = useState<AuthMeResponse | null>(null);
+  const [workflow, setWorkflow] = useState<WorkflowData | null>(null);
+
+  const workflowMeetingId =
+    session?.kind === "official" &&
+    (canBuildProgramme(session.roles) || canManageStartList(session.roles))
+      ? session.meetingId
+      : null;
+
+  useEffect(() => {
+    if (!workflowMeetingId) {
+      return;
+    }
+    let cancelled = false;
+    loadMeetingWorkflow(workflowMeetingId).then(
+      (data) => {
+        if (!cancelled) {
+          setWorkflow(data);
+        }
+      },
+      () => {
+        if (!cancelled) {
+          setWorkflow(null);
+        }
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [workflowMeetingId]);
+
   const [sessionUnconfirmed, setSessionUnconfirmed] = useState(false);
 
   useEffect(() => {
@@ -164,6 +199,8 @@ function HomePage() {
           </p>
         </section>
       ) : null}
+
+      {workflowMeetingId && workflow ? <WorkflowChecklist data={workflow} /> : null}
     </div>
   );
 }
