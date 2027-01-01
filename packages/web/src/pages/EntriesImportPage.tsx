@@ -10,6 +10,8 @@ import {
   fetchMeeting,
   isApiError,
 } from "../api";
+import { OfflineNotice } from "../components/OfflineNotice";
+import { useLiveStatus } from "../live/liveContext";
 import { canImportEntriesCsv, effectiveOfficialRoles } from "../lib/entryPermissions";
 import { officialEyebrowFromAuth } from "../lib/officialRoleLabels.js";
 
@@ -46,6 +48,7 @@ export function EntriesImportPage({ meetingId }: EntriesImportPageProps) {
   const [preview, setPreview] = useState<EntriesImportDryRunResponse | null>(null);
   const [entryCount, setEntryCount] = useState<number | null>(null);
   const [pending, setPending] = useState(false);
+  const { writesBlocked } = useLiveStatus();
   const [message, setMessage] = useState<string | null>(null);
   const [messageTone, setMessageTone] = useState<"neutral" | "success" | "error">("neutral");
   const [fileInputKey, setFileInputKey] = useState(0);
@@ -243,6 +246,7 @@ export function EntriesImportPage({ meetingId }: EntriesImportPageProps) {
         <p className="status__body status__body--error">{phase.message}</p>
       ) : null}
 
+      {phase.kind === "ready" ? <OfflineNotice /> : null}
       {phase.kind === "ready" ? (
         <section className="status">
           <h2 className="status__heading">Meeting</h2>
@@ -293,7 +297,7 @@ export function EntriesImportPage({ meetingId }: EntriesImportPageProps) {
             <button
               className="button"
               type="button"
-              disabled={pending || !preview?.valid}
+              disabled={pending || writesBlocked || !preview?.valid}
               data-testid="commit-import"
               onClick={() => void onCommit()}
             >

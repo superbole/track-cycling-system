@@ -18,6 +18,8 @@ import {
   updateRaceStatus,
 } from "../api";
 import { DraftConflictPanel, NotConfirmedPanel, NotSavedBadge } from "../components/DraftPanels";
+import { OfflineNotice } from "../components/OfflineNotice";
+import { useLiveStatus, useLiveUpdates } from "../live/liveContext";
 import { InlineError } from "../components/InlineError";
 import {
   deleteDraft,
@@ -173,6 +175,27 @@ export function RaceFinishOrderPage({ meetingId, raceId }: RaceFinishOrderPagePr
     };
     void run();
   }, [load]);
+
+  const { writesBlocked } = useLiveStatus();
+  // A live update reloads the server copy. A part held as a draft (base version set) keeps the
+  // official's values; a moved server copy then shows beside it as a conflict (SPEC.md 6.4).
+  useLiveUpdates(() => {
+    if (page.kind !== "ok" || pending) return;
+    void fetchFinishOrder(raceId).then(
+      (next) => {
+        setServer(next);
+        if (orderBase === null) {
+          setRows(rowsFromServer(next.entries));
+        }
+        if (timeBase === null) {
+          const fields = timeFieldsFrom(next);
+          setOverallText(fields.overall);
+          setCategoryText(fields.categories);
+        }
+      },
+      () => undefined,
+    );
+  });
 
   const roles = useMemo(
     () => (page.kind === "ok" ? effectiveOfficialRoles(page.auth) : []),
@@ -457,6 +480,7 @@ export function RaceFinishOrderPage({ meetingId, raceId }: RaceFinishOrderPagePr
         </p>
       </header>
 
+      <OfflineNotice />
       {!supported ? (
         <p className="status__body status__body--error" data-testid="finish-order-unsupported">
           This screen is for Scratch Race and 1500 only.
@@ -555,7 +579,7 @@ export function RaceFinishOrderPage({ meetingId, raceId }: RaceFinishOrderPagePr
               <button
                 type="button"
                 className="button"
-                disabled={pending || !timeDirty || timeConflict}
+                disabled={pending || writesBlocked || !timeDirty || timeConflict}
                 onClick={() => void saveTime()}
                 data-testid="winner-time-save"
               >
@@ -657,7 +681,7 @@ export function RaceFinishOrderPage({ meetingId, raceId }: RaceFinishOrderPagePr
               <button
                 type="button"
                 className="button"
-                disabled={pending || !orderDirty || orderConflict}
+                disabled={pending || writesBlocked || !orderDirty || orderConflict}
                 onClick={() => void saveOrder()}
                 data-testid="finish-order-save"
               >
@@ -726,7 +750,7 @@ export function RaceFinishOrderPage({ meetingId, raceId }: RaceFinishOrderPagePr
               <button
                 type="button"
                 className="button"
-                disabled={pending || unsaved}
+                disabled={pending || writesBlocked || unsaved}
                 onClick={() => void moveToProvisional(false)}
                 data-testid="finish-order-provisional"
               >
@@ -742,7 +766,7 @@ export function RaceFinishOrderPage({ meetingId, raceId }: RaceFinishOrderPagePr
                 <button
                   type="button"
                   className="button button--secondary"
-                  disabled={pending}
+                  disabled={pending || writesBlocked}
                   onClick={() => void moveToProvisional(true)}
                   data-testid="finish-order-provisional-anyway"
                 >

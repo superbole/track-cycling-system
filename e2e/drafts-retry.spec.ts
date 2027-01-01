@@ -107,7 +107,7 @@ test.describe("Safe saving: drafts, Not confirmed retry and 409 choice (#32)", (
       );
       expect(rivalStatus).toBe(200);
 
-      await page.getByTestId("sprint-2-save").click();
+      // The live update brings the new server copy beside the draft without a save attempt (#39).
       const panel = page.getByTestId("sprint-2-conflict");
       await expect(panel).toBeVisible();
       await expect(panel).toContainText("This was changed by");
