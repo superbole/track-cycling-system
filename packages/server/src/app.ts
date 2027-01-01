@@ -65,8 +65,11 @@ export type BuildAppOptions = {
   demoMode?: boolean;
   /** TCS_PUBLIC_URL for QR login links. */
   publicUrl?: string | undefined;
-  /** Data locations; enables POST /api/v1/admin/wipe and the backup taken after each sign-off (SPEC.md 2.4). */
-  dataPaths?: DataPaths;
+  /**
+   * Data locations; enables POST /api/v1/admin/wipe and the backup taken
+   * after each sign-off (SPEC.md 2.4). Unset skips both.
+   */
+  dataPaths?: DataPaths | undefined;
   /** Called after a wipe reply is sent (the server restarts to load new keys). */
   onWiped?: () => void;
   /** Live-update hub; a fresh one (new event-id prefix) is made per app start when omitted. */

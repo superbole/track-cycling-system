@@ -13,7 +13,8 @@ export default defineConfig({
   testDir: "./e2e",
   testMatch: "**/*.spec.ts",
   globalSetup: "./e2e/global-setup.ts",
-  outputDir: "./e2e-results",
+  // Kept apart from e2e-results/ (auth state, seed, screenshots): Playwright clears outputDir.
+  outputDir: "./test-results",
   fullyParallel: false,
   workers: 1,
   forbidOnly: Boolean(process.env.CI),
