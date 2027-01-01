@@ -474,4 +474,78 @@ describe("1500m record check wired into results (issue #37)", () => {
     expect(after.resultsVersion).toBe(before.resultsVersion + 1);
     expect(after.overall.find((r) => r.entryId === riders[3]!.id)!.status).toBe("DNF");
   });
+
+  it("rescores stored results when records are imported or the mapping is saved (#470)", async () => {
+    const ctx = await setup();
+    const { rs, judge, race, riders } = await racing1500(ctx);
+    await enterFinish(ctx, judge, race.id, riders);
+    expect((await putTime(ctx, judge, race.id, { overallMs: 109_800 }, 0)).statusCode).toBe(200);
+    const flag = async () => (await results(ctx, judge, race.id)).overall[0]?.recordFlag;
+    expect(await flag()).toBe("none");
+
+    const importRecords = async (time: string) => {
+      const csv = [
+        "Men's 1500m (Rolling Start)",
+        "Category,Time,Competitor,Province,Location,Date",
+        `Elite,${time},Synthetic Holder,WC,Velodrome A,2020-01-15`,
+        "U/17,1:30.00,Synthetic Holder,WC,Velodrome A,2020-01-15",
+      ].join("\n");
+      const response = await ctx.app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${ctx.meeting.id}/records/import`,
+        headers: { cookie: rs, [IDEMPOTENCY_KEY_HEADER]: key() },
+        payload: {
+          fileName: "synthetic.csv",
+          fileBase64: Buffer.from(csv, "utf8").toString("base64"),
+          scope: "national",
+          sheetGender: "M",
+        },
+      });
+      expect(response.statusCode).toBe(200);
+    };
+    const saveMapping = async (recordCategory: string) => {
+      const url = `/api/v1/meetings/${ctx.meeting.id}/records/mapping`;
+      const current = (
+        await ctx.app.inject({ method: "GET", url, headers: { cookie: rs } })
+      ).json() as { version: number };
+      const response = await ctx.app.inject({
+        method: "PUT",
+        url,
+        headers: { cookie: rs, [IDEMPOTENCY_KEY_HEADER]: key() },
+        payload: {
+          mappings: [{ categoryId: "elite-men", recordCategory }],
+          version: current.version,
+        },
+      });
+      expect(response.statusCode).toBe(200);
+    };
+
+    const before = (await results(ctx, judge, race.id)).resultsVersion;
+    await importRecords("1:50.00");
+    expect(await flag()).toBe("national_broken");
+    expect((await results(ctx, judge, race.id)).resultsVersion).toBe(before + 1);
+
+    await saveMapping("U17");
+    expect(await flag()).toBe("none");
+    await saveMapping("Elite");
+    expect(await flag()).toBe("national_broken");
+
+    // A confirmation survives while the time and flag it confirmed are the same...
+    ctx.db.prepare(`UPDATE RaceResult SET record_signed_off = 1 WHERE race_id = ?`).run(race.id);
+    await importRecords("1:50.10");
+    expect((await results(ctx, judge, race.id)).overall[0]?.recordSignedOff).toBe(true);
+    // ...and is dropped when the new record changes the flag.
+    await importRecords("1:49.80");
+    expect(await flag()).toBe("national_equalled");
+    expect((await results(ctx, judge, race.id)).overall[0]?.recordSignedOff).toBe(false);
+
+    // Official and cancelled results never change.
+    for (const status of ["official", "cancelled"]) {
+      ctx.db.prepare(`UPDATE Race SET status = ? WHERE id = ?`).run(status, race.id);
+      const version = (await results(ctx, judge, race.id)).resultsVersion;
+      await importRecords("1:40.00");
+      expect(await flag()).toBe("national_equalled");
+      expect((await results(ctx, judge, race.id)).resultsVersion).toBe(version);
+    }
+  });
 });
