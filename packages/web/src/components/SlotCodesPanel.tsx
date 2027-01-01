@@ -10,6 +10,7 @@ import { isApiError, mintSlotCodes, revokeOfficialToken } from "../api";
 import { newIdempotencyKey } from "../lib/idempotency";
 import { OFFICIAL_ROLE_LABELS } from "../lib/officialRoleLabels.js";
 import { QrLoginActions } from "./QrLoginActions";
+import { useLiveStatus } from "../live/liveContext.js";
 
 export type SlotCodesPanelProps = {
   meetingId: string;
@@ -36,6 +37,7 @@ export function SlotCodesPanel({ meetingId }: SlotCodesPanelProps) {
   const [labels, setLabels] = useState<string[]>([""]);
   const [codes, setCodes] = useState<MintedCode[]>([]);
   const [pending, setPending] = useState(false);
+  const { writesBlocked } = useLiveStatus();
   const [error, setError] = useState<string | null>(null);
   const [confirmKey, setConfirmKey] = useState<string | null>(null);
   const mintKey = useRef<{ hash: string; key: string } | null>(null);
@@ -170,7 +172,12 @@ export function SlotCodesPanel({ meetingId }: SlotCodesPanelProps) {
           </p>
         ) : null}
         <div className="form__row">
-          <button className="button" type="submit" disabled={pending} data-testid="slot-mint">
+          <button
+            className="button"
+            type="submit"
+            disabled={pending || writesBlocked}
+            data-testid="slot-mint"
+          >
             {pending ? "Working…" : `Generate ${slots} ${slots === 1 ? "code" : "codes"}`}
           </button>
         </div>
@@ -210,7 +217,7 @@ export function SlotCodesPanel({ meetingId }: SlotCodesPanelProps) {
                       <button
                         className="button"
                         type="button"
-                        disabled={pending}
+                        disabled={pending || writesBlocked}
                         data-testid="slot-reissue-accept"
                         onClick={() => void onReissue(item)}
                       >
@@ -230,7 +237,7 @@ export function SlotCodesPanel({ meetingId }: SlotCodesPanelProps) {
                   <button
                     className="button button--secondary"
                     type="button"
-                    disabled={pending}
+                    disabled={pending || writesBlocked}
                     data-testid="slot-reissue"
                     onClick={() => setConfirmKey(item.slotKey)}
                   >

@@ -8,6 +8,7 @@ import {
 import { useRef, useState } from "react";
 import { isApiError, isSignOffConflict, reopenRace, signOffRace, updateRaceStatus } from "../api";
 import { newIdempotencyKey } from "../lib/idempotency";
+import { useLiveStatus } from "../live/liveContext";
 
 export type SignOffPanelProps = {
   race: RaceResponse;
@@ -41,6 +42,7 @@ export function SignOffPanel({ race, results, roles, onChanged }: SignOffPanelPr
   /** Warning from the server about missing places; the PC may move to provisional anyway. */
   const [incomplete, setIncomplete] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const { writesBlocked } = useLiveStatus();
   const [error, setError] = useState<string | null>(null);
   const keyRef = useRef<{ hash: string; key: string } | null>(null);
 
@@ -171,7 +173,7 @@ export function SignOffPanel({ race, results, roles, onChanged }: SignOffPanelPr
             type="button"
             className="button"
             onClick={() => void signOff()}
-            disabled={busy || (gaps.length > 0 && !gapsConfirmed)}
+            disabled={busy || writesBlocked || (gaps.length > 0 && !gapsConfirmed)}
             data-testid="sign-off-button"
           >
             Sign off as official
@@ -200,7 +202,7 @@ export function SignOffPanel({ race, results, roles, onChanged }: SignOffPanelPr
           <button
             type="submit"
             className="button button--danger"
-            disabled={busy || reason.trim().length === 0}
+            disabled={busy || writesBlocked || reason.trim().length === 0}
             data-testid="reopen-button"
           >
             Reopen for correction
@@ -223,7 +225,7 @@ export function SignOffPanel({ race, results, roles, onChanged }: SignOffPanelPr
             type="button"
             className="button"
             onClick={() => void backToProvisional(incomplete !== null)}
-            disabled={busy}
+            disabled={busy || writesBlocked}
             data-testid="back-to-provisional-button"
           >
             {incomplete ? "Return to provisional anyway" : "Return to provisional"}

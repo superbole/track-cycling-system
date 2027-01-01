@@ -57,6 +57,8 @@ import {
   resolveIdempotencyKey,
   type IdempotentWriteBinding,
 } from "../lib/idempotentWrite";
+import { OfflineNotice } from "../components/OfflineNotice.js";
+import { useLiveStatus } from "../live/liveContext.js";
 
 export type ProgrammePageProps = {
   meetingId: string;
@@ -176,6 +178,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
   const [cancelReasonInvalid, setCancelReasonInvalid] = useState(false);
   const [focusRequest, setFocusRequest] = useState<{ tick: number; scope: string } | null>(null);
   const [pending, setPending] = useState(false);
+  const { writesBlocked } = useLiveStatus();
   const [distanceDetailRaceId, setDistanceDetailRaceId] = useState<string | null>(null);
   const [cancelReason, setCancelReason] = useState("");
   const [statusRaceId, setStatusRaceId] = useState<string | null>(null);
@@ -497,7 +500,8 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
 
   /** Move the race at `from` to `to` through one atomic server call (#297). */
   const reorderProgramme = async (from: number, to: number) => {
-    if (page.kind !== "ok" || from === to) {
+    // A drag can end after the connection dropped, so the disabled handle is not enough.
+    if (page.kind !== "ok" || from === to || writesBlocked) {
       return;
     }
     const next = moveItem(page.races, from, to);
@@ -780,6 +784,8 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
         </p>
       ) : null}
 
+      <OfflineNotice />
+
       <WorkflowChecklist data={workflowData} currentScreen="programme" />
 
       {showStartListNextStep ? (
@@ -800,7 +806,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
               <input
                 type="checkbox"
                 checked={page.meeting.startListUseRailSides}
-                disabled={pending || startListSidesLocked}
+                disabled={pending || writesBlocked || startListSidesLocked}
                 aria-invalid={railError ? true : undefined}
                 aria-describedby={describedBy(railError && "rail-sides-error")}
                 onChange={(event) => void toggleStartListSides(event.target.checked)}
@@ -844,7 +850,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
               type="button"
               className="button button--secondary"
               onClick={() => void handlePublish()}
-              disabled={pending}
+              disabled={pending || writesBlocked}
             >
               Publish programme
             </button>
@@ -881,7 +887,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
               type="button"
               className="button button--secondary"
               data-testid="bulk-populate-open"
-              disabled={pending}
+              disabled={pending || writesBlocked}
               onClick={() => setBulk({ kind: "confirm" })}
             >
               Add eligible riders to all open start lists
@@ -906,6 +912,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                 type="button"
                 className="button"
                 data-testid="bulk-populate-confirm-button"
+                disabled={writesBlocked}
                 onClick={() => void runBulkPopulate()}
               >
                 Add riders
@@ -992,7 +999,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                           className="programme-drag-handle"
                           data-testid={`drag-handle-${race.eventNo}`}
                           aria-label={`Reorder event ${race.eventNo}: drag, or use arrow up and down keys`}
-                          disabled={pending}
+                          disabled={pending || writesBlocked}
                           onPointerDown={(event) => {
                             if (event.button !== 0) {
                               return;
@@ -1011,7 +1018,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                           className="button button--ghost button--small programme-move-button"
                           data-testid={`move-up-${race.eventNo}`}
                           aria-label={`Move event ${race.eventNo} up`}
-                          disabled={pending || index === 0}
+                          disabled={pending || writesBlocked || index === 0}
                           onClick={() => void reorderProgramme(index, index - 1)}
                         >
                           ↑
@@ -1021,7 +1028,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                           className="button button--ghost button--small programme-move-button"
                           data-testid={`move-down-${race.eventNo}`}
                           aria-label={`Move event ${race.eventNo} down`}
-                          disabled={pending || index === page.races.length - 1}
+                          disabled={pending || writesBlocked || index === page.races.length - 1}
                           onClick={() => void reorderProgramme(index, index + 1)}
                         >
                           ↓
@@ -1126,6 +1133,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                         disabled={
                           !canStatus ||
                           pending ||
+                          writesBlocked ||
                           !RACE_STATUSES.some((status) => selectable(race, status))
                         }
                         onChange={(event) => {
@@ -1422,7 +1430,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
             <button
               type="button"
               className="button"
-              disabled={pending}
+              disabled={pending || writesBlocked}
               onClick={() => void saveRace()}
             >
               Save race
@@ -1480,7 +1488,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
             <button
               type="button"
               className="button"
-              disabled={pending}
+              disabled={pending || writesBlocked}
               onClick={() => {
                 const race = page.races.find((item) => item.id === shortenRaceId);
                 if (race) {
@@ -1524,7 +1532,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
             <button
               type="button"
               className="button"
-              disabled={pending}
+              disabled={pending || writesBlocked}
               onClick={() => void confirmCancel()}
             >
               Confirm cancel
