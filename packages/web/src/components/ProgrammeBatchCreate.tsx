@@ -16,6 +16,7 @@ import {
   type BatchDraft,
 } from "../lib/programmeBatch";
 import { InlineError } from "./InlineError";
+import { useLiveStatus } from "../live/liveContext";
 
 const DISCIPLINES: BatchDiscipline[] = ["points", "scratch", "1500m"];
 
@@ -47,6 +48,7 @@ export function ProgrammeBatchCreate({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const { writesBlocked } = useLiveStatus();
   const binding = useRef<IdempotentWriteBinding | null>(null);
 
   const toggle = <T extends string>(list: T[], value: T): T[] =>
@@ -264,7 +266,7 @@ export function ProgrammeBatchCreate({
             <button
               type="button"
               className="button"
-              disabled={pending || drafts.length === 0}
+              disabled={pending || writesBlocked || drafts.length === 0}
               onClick={() => void save()}
             >
               {pending ? "Saving…" : `Save ${drafts.length} races`}

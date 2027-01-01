@@ -1326,6 +1326,10 @@ body {
 }
 
 .offline-banner {
+  /* Long screens: the reason stays in view while the buttons further down are blocked. */
+  position: sticky;
+  top: 0.5rem;
+  z-index: 5;
   margin: 0 0 0.75rem;
   padding: 0.6rem 0.8rem;
   border: 2px solid var(--text-danger);

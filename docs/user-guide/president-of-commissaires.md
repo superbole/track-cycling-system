@@ -72,7 +72,7 @@ While the race is `racing`, `provisional` or `corrected`, each of those sections
 2. Enter the **Reason for the correction**. It is required, and kept in the audit log with the old and new values.
 3. Tap **Save correction**. Places and points are worked out again at once.
 
-An unsaved correction stays on the device as **Not saved**, also after a reload. If someone else changed the same thing first, both copies are shown and you choose **Keep my draft** or **Use server copy**. While **Offline**, saving is blocked. An `official` race has no correction buttons: reopen it first.
+An unsaved correction stays on the device as **Not saved**, also after a reload. If someone else changed the same thing first, both copies are shown and you choose **Keep my draft** or **Use server copy**. While **Offline**, saving, **Sign off as official**, **Reopen for correction** and **Return to provisional** are blocked, and so are race status changes on the Programme. An `official` race has no correction buttons: reopen it first.
 
 ### Sign-off, reopen and race states
 

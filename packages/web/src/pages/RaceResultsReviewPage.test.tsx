@@ -6,7 +6,7 @@ import {
   StartListResponseSchema,
   type AuthMeResponse,
 } from "@tcs/shared";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LiveContext, type LiveContextValue, type LiveUpdate } from "../live/liveContext";
 import { formatWinnerTime, recordCell } from "../lib/recordLabels";
@@ -604,6 +604,22 @@ describe("RaceResultsReviewPage", () => {
       document.body.replaceChildren();
       await open({ status: "official" });
       expect(screen.queryByTestId("correct-status")).toBeNull();
+    });
+
+    it.each([
+      ["provisional", "sign-off-button"],
+      ["official", "reopen-button"],
+      ["corrected", "back-to-provisional-button"],
+    ] as const)("blocks the %s race state button while offline (#472)", async (status, testId) => {
+      await open({ status }, pcAuth, { writesBlocked: true });
+      if (status === "official") change("reopen-reason", "Protest upheld");
+      expect(screen.getByTestId("offline-not-saved")).toBeTruthy();
+      expect(button(testId).disabled).toBe(true);
+      cleanup();
+
+      await open({ status });
+      if (status === "official") change("reopen-reason", "Protest upheld");
+      expect(button(testId).disabled).toBe(false);
     });
 
     it("blocks saving a correction while offline and keeps the draft", async () => {
