@@ -31,6 +31,7 @@ import {
   updateRaceStatus,
 } from "../api";
 import { DemoRoleBanner } from "../components/DemoRoleBanner";
+import { WorkflowChecklist } from "../components/WorkflowChecklist";
 import {
   canBuildProgramme,
   canChangeRaceStatus,
@@ -40,7 +41,15 @@ import {
 import { dropIndexFromPointer, moveItem } from "../lib/programmeReorder";
 import { effectiveOfficialRoles } from "../lib/entryPermissions";
 import { officialRolesEyebrow } from "../lib/officialRoleLabels.js";
+import { loadWorkflowExtras } from "../lib/meetingWorkflowData";
+import { populateOpenStartLists, type BulkRaceOutcome } from "../lib/startListBulk";
 import { canManageStartList } from "../lib/startListPermissions";
+import {
+  bulkPopulatePreview,
+  buildWorkflowSteps,
+  openStartListRaces,
+  type RaceListSummary,
+} from "../lib/workflowGuidance";
 import {
   clearIdempotentWriteBinding,
   resolveIdempotencyKey,
@@ -59,9 +68,17 @@ type PageState =
       meeting: MeetingResponse;
       categories: CategoryResponse[];
       races: RaceResponse[];
+      entryCount: number | null;
+      summaries: Record<string, RaceListSummary>;
     }
   | { kind: "denied"; message: string }
   | { kind: "error"; message: string };
+
+type BulkState =
+  | { kind: "idle" }
+  | { kind: "confirm" }
+  | { kind: "running" }
+  | { kind: "done"; outcomes: BulkRaceOutcome[] };
 
 type EditorState = { kind: "closed" } | { kind: "create" } | { kind: "edit"; race: RaceResponse };
 
@@ -155,6 +172,8 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
   const [shortenDistanceUnit, setShortenDistanceUnit] = useState<"m" | "km" | "laps">("km");
   const [shortenReason, setShortenReason] = useState("");
   const [shortenError, setShortenError] = useState<string | null>(null);
+  const [justPublished, setJustPublished] = useState(false);
+  const [bulk, setBulk] = useState<BulkState>({ kind: "idle" });
   const idempotencyBindingRef = useRef<IdempotentWriteBinding | null>(null);
   const [dragRaceId, setDragRaceId] = useState<string | null>(null);
   const tbodyRef = useRef<HTMLTableSectionElement | null>(null);
@@ -186,12 +205,14 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
         fetchMeetingCategories(scopedId),
         fetchRaces(scopedId),
       ]);
+      const extras = await loadWorkflowExtras(racesList.races, scopedId);
       setPage({
         kind: "ok",
         auth,
         meeting,
         categories: categories.categories,
         races: racesList.races,
+        ...extras,
       });
     } catch (error) {
       setPage({
@@ -531,6 +552,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
     clearAllErrors();
     try {
       await publishMeeting(page.meeting.id, binding.key, page.meeting.version);
+      setJustPublished(true);
       await load();
     } catch (error) {
       setPublishError(isApiError(error) ? error.message : "Publish failed");
@@ -603,6 +625,23 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
     }
   };
 
+  const runBulkPopulate = async () => {
+    if (page.kind !== "ok") {
+      return;
+    }
+    setBulk({ kind: "running" });
+    const targets = openStartListRaces(page.races, page.summaries).filter(
+      (race) => (page.summaries[race.id]?.missing ?? 0) > 0,
+    );
+    const outcomes = await populateOpenStartLists(
+      targets,
+      effectiveOfficialRoles(page.auth),
+      page.meeting.startListUseRailSides,
+    );
+    await load();
+    setBulk({ kind: "done", outcomes });
+  };
+
   const confirmCancel = async () => {
     if (page.kind !== "ok" || !statusRaceId) {
       return;
@@ -665,6 +704,16 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
   );
   const canStatus = canChangeRaceStatus(roles);
   const canShorten = canShortenPublishedRace(roles) && Boolean(page.meeting.publishedAt);
+  const workflowData = {
+    meeting: page.meeting,
+    races: page.races,
+    entryCount: page.entryCount,
+    summaries: page.summaries,
+  };
+  const preview = bulkPopulatePreview(page.races, page.summaries);
+  const canBulkPopulate = canToggleStartListSides && preview.riderCount > 0;
+  const startListsStep = buildWorkflowSteps(workflowData).find((step) => step.id === "prepare");
+  const showStartListNextStep = Boolean(page.meeting.publishedAt) && !startListsStep?.done;
 
   const isRaceSetupLocked = (race: RaceResponse): boolean =>
     race.status === "cancelled" || race.status === "official" || race.status === "corrected";
@@ -698,6 +747,29 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
           <p className="status__body">Draft programme — publish to lock distances.</p>
         )}
       </header>
+
+      {justPublished && page.meeting.publishedAt ? (
+        <p
+          className="status__body workflow-notice"
+          role="status"
+          data-testid="publish-confirmation"
+        >
+          Programme published. Distances and programme setup are now locked.
+        </p>
+      ) : null}
+
+      <WorkflowChecklist data={workflowData} currentScreen="programme" />
+
+      {showStartListNextStep ? (
+        <section className="workflow-notice" data-testid="start-list-next-step">
+          <h2 className="status__heading">Next: add riders to each start list</h2>
+          <p className="status__body status__body--compact">
+            Publishing did not create any start lists. Open each race&apos;s{" "}
+            <strong>Start list</strong> below and tap <strong>Add riders</strong>, or add the
+            eligible riders to every open start list in one go.
+          </p>
+        </section>
+      ) : null}
 
       <section className="status" data-error-scope="toolbar">
         {canToggleStartListSides ? (
@@ -759,8 +831,116 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
         <InlineError id="publish-error" message={publishError} testId="publish-error" />
         <InlineError id="reorder-error" message={reorderError} testId="reorder-error" />
 
+        {canPublish ? (
+          <div className="workflow-notice" data-testid="publish-explainer">
+            <p className="status__body status__body--compact">
+              <strong>What publishing does</strong>
+            </p>
+            <p className="status__body status__body--compact">Locks for everyone:</p>
+            <ul className="workflow-notice__list">
+              <li>Adding or editing races, distances and sprint intervals</li>
+              <li>Meeting details</li>
+            </ul>
+            <p className="status__body status__body--compact">Does not lock:</p>
+            <ul className="workflow-notice__list">
+              <li>Entries (until a race&apos;s start list is closed)</li>
+              <li>Start lists, which you can prepare before or after publishing</li>
+            </ul>
+            <p className="status__body status__body--compact">
+              Publishing does not create start lists. Afterwards, open each race&apos;s Start list
+              and add the eligible riders.
+            </p>
+          </div>
+        ) : null}
+
+        {canBulkPopulate && bulk.kind === "idle" ? (
+          <div className="entries-toolbar">
+            <button
+              type="button"
+              className="button button--secondary"
+              data-testid="bulk-populate-open"
+              disabled={pending}
+              onClick={() => setBulk({ kind: "confirm" })}
+            >
+              Add eligible riders to all open start lists
+            </button>
+          </div>
+        ) : null}
+
+        {bulk.kind === "confirm" ? (
+          <div
+            className="workflow-notice"
+            role="alertdialog"
+            aria-label="Confirm add riders"
+            data-testid="bulk-populate-confirm"
+          >
+            <p className="status__body">
+              Add {preview.riderCount} eligible rider{preview.riderCount === 1 ? "" : "s"} across{" "}
+              {preview.raceCount} open start list{preview.raceCount === 1 ? "" : "s"}? Riders
+              already listed keep their order and status. Closed lists are not changed.
+            </p>
+            <div className="entries-toolbar">
+              <button
+                type="button"
+                className="button"
+                data-testid="bulk-populate-confirm-button"
+                onClick={() => void runBulkPopulate()}
+              >
+                Add riders
+              </button>
+              <button
+                type="button"
+                className="button button--ghost"
+                autoFocus
+                onClick={() => setBulk({ kind: "idle" })}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        ) : null}
+
+        {bulk.kind === "running" ? (
+          <p className="status__body" role="status">
+            Adding riders to start lists…
+          </p>
+        ) : null}
+
+        {bulk.kind === "done" ? (
+          <div className="workflow-notice" role="status" data-testid="bulk-populate-result">
+            <p className="status__body">
+              Added {bulk.outcomes.reduce((sum, outcome) => sum + outcome.added, 0)} rider
+              {bulk.outcomes.reduce((sum, outcome) => sum + outcome.added, 0) === 1
+                ? ""
+                : "s"} to {bulk.outcomes.filter((outcome) => outcome.kind === "added").length} start
+              list
+              {bulk.outcomes.filter((outcome) => outcome.kind === "added").length === 1 ? "" : "s"}.
+            </p>
+            {bulk.outcomes.some(
+              (outcome) => outcome.kind === "failed" || outcome.kind === "skipped",
+            ) ? (
+              <ul className="workflow-notice__list">
+                {bulk.outcomes
+                  .filter((outcome) => outcome.kind === "failed" || outcome.kind === "skipped")
+                  .map((outcome) => (
+                    <li key={outcome.raceId}>
+                      Event {outcome.eventNo}: not changed. {outcome.message}
+                    </li>
+                  ))}
+              </ul>
+            ) : null}
+            <button
+              type="button"
+              className="button button--ghost"
+              onClick={() => setBulk({ kind: "idle" })}
+            >
+              Dismiss
+            </button>
+          </div>
+        ) : null}
+
         {page.races.length === 0 ? (
-          <p className="status__body">No races yet.</p>
+          <p className="status__body">No races yet. Tap Add race to start the programme.</p>
         ) : (
           <div className="entries-table-wrap programme-races">
             <table className="entries-table">
@@ -833,7 +1013,16 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                           href={`/meetings/${page.meeting.id}/races/${race.id}/start-list`}
                           className="button button--ghost button--small"
                         >
-                          Open
+                          Start list
+                          {page.summaries[race.id] ? (
+                            <span className="start-list-link-count">
+                              {page.summaries[race.id]!.listed} rider
+                              {page.summaries[race.id]!.listed === 1 ? "" : "s"}
+                              {page.summaries[race.id]!.missing > 0
+                                ? `, ${page.summaries[race.id]!.missing} to add`
+                                : ""}
+                            </span>
+                          ) : null}
                         </a>
                       ) : null}
                       {canPerform(roles, "view_races") ? (
@@ -842,6 +1031,16 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                           className="button button--ghost button--small"
                         >
                           Results
+                        </a>
+                      ) : null}
+                      {(race.discipline === "scratch" || race.discipline === "1500m") &&
+                      (canPerform(roles, "enter_finishing_order") ||
+                        canPerform(roles, "enter_manual_1500m_times")) ? (
+                        <a
+                          href={`/meetings/${page.meeting.id}/races/${race.id}/finish-order`}
+                          className="button button--ghost button--small"
+                        >
+                          Enter
                         </a>
                       ) : null}
                       {race.discipline === "points" &&

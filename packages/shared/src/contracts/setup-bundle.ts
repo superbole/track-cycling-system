@@ -141,6 +141,7 @@ export const SetupBundleStartListEntrySchema = z.object({
   status: RiderStatus.nullable(),
   status_note: OptText,
   rel_to_place: z.number().int().nullable(),
+  rel_sequence: z.number().int().nullable().optional(),
   version: Version,
   created_at: Iso,
   updated_at: Iso,

@@ -142,6 +142,37 @@ function mockPage(roles: string[], startListClosedAt: string | null) {
 }
 
 describe("StartListPage", () => {
+  function mockEmptyPage(eligibleEntryCount: number) {
+    mockPage(["race_secretary"], null);
+    vi.mocked(api.fetchStartList).mockResolvedValue(
+      StartListResponseSchema.parse({
+        raceId,
+        startListClosedAt: null,
+        eligibleEntryCount,
+        entries: [],
+      }),
+    );
+  }
+
+  it("explains which entries are eligible on an empty start list", async () => {
+    mockEmptyPage(3);
+    render(<StartListPage meetingId={meetingId} raceId={raceId} />);
+    const note = await screen.findByTestId("start-list-empty-eligible");
+    expect(note).toHaveTextContent("3 entries are eligible: riders in Elite Men who entered");
+    expect(note).toHaveTextContent("Tap Add 3 riders");
+  });
+
+  it("explains why nobody is eligible and links to Entries", async () => {
+    mockEmptyPage(0);
+    render(<StartListPage meetingId={meetingId} raceId={raceId} />);
+    const note = await screen.findByTestId("start-list-empty-none");
+    expect(note).toHaveTextContent("category is one of this race");
+    expect(screen.getByRole("link", { name: "Go to Entries" })).toHaveAttribute(
+      "href",
+      `/meetings/${meetingId}/entries`,
+    );
+  });
+
   it("shows Withdrawn action for Race Secretary when the list is closed", async () => {
     mockPage(["race_secretary"], "2030-01-01T12:00:00.000Z");
     render(<StartListPage meetingId={meetingId} raceId={raceId} />);

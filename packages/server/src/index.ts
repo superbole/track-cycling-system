@@ -114,7 +114,6 @@ const app = await buildApp({
   cookieSecure: config.cookieSecure,
   adminPassword: config.adminPassword,
   demoMode: config.demoMode,
-  dataPaths: paths,
   ...(config.publicUrl !== undefined ? { publicUrl: config.publicUrl } : {}),
   dataPaths: paths,
   onWiped: () => {

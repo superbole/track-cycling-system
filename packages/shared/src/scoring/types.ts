@@ -28,6 +28,13 @@ export type ScoringStartListEntry = {
   /** For REL: place relegated to (SPEC.md 4.5). */
   relToPlace: number | null;
   /**
+   * For REL: order of relegation in the race (1 = relegated first). When
+   * several riders are relegated to the same place, the first-relegated
+   * finishes lowest (decided 1 Jan 2027, #411). Null/omitted ⇒ unknown;
+   * ties then fall back to pre-relegation place, then entry id.
+   */
+  relSequence?: number | null;
+  /**
    * Among WBC riders, lower means withdrawn earlier and placed lower
    * (V1 default from #18).
    */

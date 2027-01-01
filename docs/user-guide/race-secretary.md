@@ -37,6 +37,19 @@ Not allowed:
 - Changing distances after publication
 - Audit log, wipe, or demo mode (System Admin)
 
+## Quick walkthrough: from programme to start lists
+
+The home screen and the **Programme** screen show a **Meeting checklist**. It ticks off each step and links to the next one. The steps, in order:
+
+1. **Check meeting details.** Name, dates, venue and track length. The System Admin sets these when the meeting is created.
+2. **Build the programme.** Open **Programme**, tap **Add race**, and enter event number, group, categories and distance for every race.
+3. **Add entries.** Open **Entries** to add riders one at a time, or **Import CSV**. A rider can go on a race's start list only when their category is one of that race's categories and their events include that race's discipline.
+4. **Publish the programme.** Before you publish, **Programme** lists what publishing locks (adding or editing races, distances, sprint intervals and meeting details) and what it does not lock (entries, and start lists). Publishing does **not** create start lists. Start lists can also be prepared before you publish.
+5. **Prepare start lists.** After publishing, the screen tells you the next step. Each race has its own start list: tap **Start list** in that race's row (it shows how many riders are listed and how many are waiting to be added), then tap **Add N riders**. To do every race at once, tap **Add eligible riders to all open start lists** on **Programme** and confirm. This adds only eligible riders who are not already listed, keeps the existing order and rider statuses, and skips closed start lists. If one race fails, the others are still saved and the screen names the race that was not changed.
+6. **Close start lists** when each order is final.
+
+If a start list is empty, it says how many entries are eligible. If none are, it explains the category and discipline rule and links to **Entries**.
+
 ## V1 workflows
 
 ### Meeting and programme
@@ -123,7 +136,7 @@ API: `POST /api/v1/meetings/{id}/records/import`, `GET/PUT .../records/mapping`,
 
 ### Start lists
 
-Open **Programme**, then **Open** on a race (`/meetings/{meetingId}/races/{raceId}/start-list`). Eligible riders are entries whose category is on the race and whose `events` include that race's discipline (combined races: all listed categories, positions assigned manually).
+Open **Programme**, then **Start list** on a race (`/meetings/{meetingId}/races/{raceId}/start-list`). Eligible riders are entries whose category is on the race and whose `events` include that race's discipline (combined races: all listed categories, positions assigned manually).
 
 On **Programme**, tick **Use rail and blue band on start lists** when the meeting uses rail/blue band (off by default). Turning it off later does not erase stored sides in the database.
 
