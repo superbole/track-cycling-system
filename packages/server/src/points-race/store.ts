@@ -314,22 +314,21 @@ export function recomputePointsRaceResults(db: SqliteDatabase, raceId: string): 
   const meeting = getMeetingById(db, race.meetingId);
   if (!meeting) throw new PointsRaceError("not_found", 404, "Meeting not found");
 
-  const startList = (
-    db
-      .prepare(
-        `SELECT s.entry_id AS entryId, e.category_id AS categoryId, s.status,
-                s.rel_to_place AS relToPlace, s.rel_sequence AS relSequence
+  const startList = db
+    .prepare(
+      `SELECT s.entry_id AS entryId, e.category_id AS categoryId, s.status,
+                s.rel_to_place AS relToPlace, s.rel_sequence AS relSequence, s.wbc_sequence AS wbcSequence
          FROM StartListEntry s JOIN Entry e ON e.id = s.entry_id
          WHERE s.race_id = ? ORDER BY s.start_position`,
-      )
-      .all(raceId) as Array<{
-      entryId: string;
-      categoryId: string;
-      status: ScoreRaceInput["startList"][number]["status"];
-      relToPlace: number | null;
-      relSequence: number | null;
-    }>
-  ).map((r) => ({ ...r, wbcSequence: null }));
+    )
+    .all(raceId) as Array<{
+    entryId: string;
+    categoryId: string;
+    status: ScoreRaceInput["startList"][number]["status"];
+    relToPlace: number | null;
+    relSequence: number | null;
+    wbcSequence: number | null;
+  }>;
 
   const categories = (
     db
