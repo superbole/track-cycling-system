@@ -8,7 +8,7 @@ import {
   trackConsoleErrors,
 } from "./checks";
 
-const { meetingId } = JSON.parse(readFileSync(SEED_PATH, "utf8")) as SeedData;
+const { meetingId, programmeMeetingId } = JSON.parse(readFileSync(SEED_PATH, "utf8")) as SeedData;
 
 test.describe("officials pages at phone and big-screen widths", () => {
   test("records mapping with unavailable-band rows (#319)", async ({ page }, testInfo) => {
@@ -201,6 +201,20 @@ test.describe("officials pages at phone and big-screen widths", () => {
       name: "entries-rider-form-server-duplicate",
       keyControls: [form.getByLabel(/race number/i)],
       errors: errors.filter((entry) => !entry.includes("409")),
+    });
+  });
+
+  test("draft programme page lists races (#325)", async ({ page }, testInfo) => {
+    const errors = trackConsoleErrors(page);
+    await page.goto(`/meetings/${programmeMeetingId}/programme`);
+    await expect(page.getByTestId("programme-page")).toBeVisible();
+    await checkPage(page, testInfo, {
+      name: "programme-draft-page",
+      keyControls: [
+        page.getByRole("button", { name: "Add race" }),
+        page.getByRole("link", { name: "Import programme" }),
+      ],
+      errors,
     });
   });
 });

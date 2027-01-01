@@ -25,7 +25,7 @@ Larger features can be split into sub-issues.
 
 ## Browser viewport checks (E2E)
 
-Playwright (Chromium only) opens the key officials pages at phone (375×812) and big-screen (1920×1080) widths. Each page is checked for horizontal overflow, visible key controls (44px tap targets at 375px), console errors, and zero serious/critical axe-core violations. The server runs in demo mode on `127.0.0.1:4173` with a throwaway data directory and synthetic seed data (see `e2e/global-setup.ts`).
+Playwright (Chromium only) opens the key officials pages at phone (375×812) and big-screen (1920×1080) widths. Each page is checked for horizontal overflow, visible key controls (every matching control is at least 44px tall at 375px), console errors, and zero serious/critical axe-core violations. The server runs in demo mode on `127.0.0.1:4173` with a throwaway data directory and synthetic seed data (see `e2e/global-setup.ts`).
 
 ```bash
 npm ci
@@ -34,7 +34,7 @@ npm run build                     # the server serves packages/web/dist
 npm run test:e2e
 ```
 
-Screenshots are written to `e2e-results/screenshots/` (git-ignored; CI uploads them as an artifact). Visual-diff baselines are out of scope for now. Add new pages to `e2e/officials-pages.spec.ts` using `checkPage` from `e2e/checks.ts`.
+Screenshots are written to `e2e-results/screenshots/` (git-ignored; CI uploads them as an artifact). The saved login state and seed live in `e2e-results/.auth/`; Playwright's own output (traces) goes to `test-results/`, which Playwright clears at the start of a run, so keep the two apart. Visual-diff baselines are out of scope for now. Add new pages to `e2e/officials-pages.spec.ts` (or the programme and home specs beside it) using `checkPage` from `e2e/checks.ts`.
 
 ## Branch protection
 
