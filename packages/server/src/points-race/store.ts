@@ -20,6 +20,11 @@ import { PointsRaceError } from "./errors.js";
 /** Race states in which Points Race results may be entered or corrected. */
 const OPEN_STATUSES = new Set(["racing", "provisional", "corrected"]);
 
+/** True while Points Race results may be entered, corrected or rescored. */
+export function isOpenForResults(status: string): boolean {
+  return OPEN_STATUSES.has(status);
+}
+
 type RaceCtx = NonNullable<ReturnType<typeof getRaceById>>;
 
 /** Load a race and check it can take Points Race writes. */
@@ -307,9 +312,14 @@ export function applyFinalLapOrderPut(
 /**
  * Re-run the scoring engine over everything stored for the race and replace
  * its RaceResult rows. Bumps `Race.results_version` exactly once (SPEC.md 6.1).
- * Call inside the write's transaction.
+ * Pass `bumpVersion: false` when the caller already bumped it. Call inside the write's
+ * transaction.
  */
-export function recomputePointsRaceResults(db: SqliteDatabase, raceId: string): number {
+export function recomputePointsRaceResults(
+  db: SqliteDatabase,
+  raceId: string,
+  options: { bumpVersion?: boolean } = {},
+): number {
   const race = loadPointsRace(db, raceId);
   const meeting = getMeetingById(db, race.meetingId);
   if (!meeting) throw new PointsRaceError("not_found", 404, "Meeting not found");
@@ -392,7 +402,7 @@ export function recomputePointsRaceResults(db: SqliteDatabase, raceId: string): 
     winnerTimeMs: null,
     records: [],
   };
-  replaceRaceResults(db, raceId, scoreRace(input).results);
+  replaceRaceResults(db, raceId, scoreRace(input).results, options);
   return (
     db.prepare(`SELECT results_version AS v FROM Race WHERE id = ?`).get(raceId) as { v: number }
   ).v;

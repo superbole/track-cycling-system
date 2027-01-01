@@ -40,3 +40,9 @@ export function formatZodError(
 export function apiErrorResponse(code: string, message: string): ApiErrorResponse {
   return ApiErrorResponseSchema.parse({ error: { code, message } });
 }
+
+/**
+ * Optional reason on a result write, kept in the audit row. The PC review screen always
+ * sends one (SPEC.md 6.5 C); the officials' entry screens do not ask for it.
+ */
+export const CorrectionReasonSchema = z.string().trim().min(1).max(500);

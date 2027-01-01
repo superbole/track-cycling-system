@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { isOpenForResults, recomputePointsRaceResults } from "../points-race/store.js";
 import { recomputeFinishOrderRaceResults } from "../results/recompute.js";
 import {
   type PutStartListInput,
@@ -564,8 +565,14 @@ export function applyStartListRiderStatus(
   db.prepare(
     `UPDATE Race SET results_version = results_version + 1, updated_at = ? WHERE id = ?`,
   ).run(now, raceId);
-  // Scratch and 1500m results depend on rider statuses (SPEC.md 4.5).
-  recomputeFinishOrderRaceResults(db, raceId, { bumpVersion: false });
+  // Results depend on rider statuses in every discipline (SPEC.md 4.5).
+  if (race.discipline === "points") {
+    if (isOpenForResults(race.status)) {
+      recomputePointsRaceResults(db, raceId, { bumpVersion: false });
+    }
+  } else {
+    recomputeFinishOrderRaceResults(db, raceId, { bumpVersion: false });
+  }
 
   return toStartListResponse(db, raceId, includeCsaId);
 }

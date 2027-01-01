@@ -523,4 +523,64 @@ describe("Scratch and 1500m results (issue #34, server slice)", () => {
     );
     expect(acknowledged.statusCode).toBe(200);
   });
+
+  it("takes corrections with an audited reason once the PC has reopened the race", async () => {
+    const ctx = await setup();
+    const rs = await ctx.cookie("race_secretary");
+    const pc = await ctx.cookie("pc");
+    const race = await createRace(ctx, rs);
+    const a = await createEntry(ctx, rs, "71", "elite-men");
+    const b = await createEntry(ctx, rs, "72", "elite-men");
+    putStartList(ctx.db, race.id, [a.id, b.id]);
+    startRacing(ctx.db, race.id);
+    const order = [
+      { entryId: a.id, position: 1 },
+      { entryId: b.id, position: 2 },
+    ];
+    expect((await putOrder(ctx, pc, race.id, order, 0)).statusCode).toBe(200);
+
+    const correct = (url: string, payload: object, version: number) =>
+      ctx.app.inject({
+        method: "PUT",
+        url: `/api/v1/races/${race.id}/${url}`,
+        headers: {
+          cookie: pc,
+          [IDEMPOTENCY_KEY_HEADER]: key(),
+          [IF_MATCH_HEADER]: String(version),
+        },
+        payload,
+      });
+    const swapped = {
+      entries: [
+        { entryId: b.id, position: 1 },
+        { entryId: a.id, position: 2 },
+      ],
+      reason: "Judges' sheet",
+    };
+    // SPEC.md 4.7 rule 4: official locks every result write; corrected does not.
+    ctx.db.prepare(`UPDATE Race SET status = 'official' WHERE id = ?`).run(race.id);
+    const locked = await correct("finish-order", swapped, 1);
+    expect(locked.statusCode).toBe(409);
+    expect(ApiErrorResponseSchema.parse(locked.json()).error.code).toBe("race_locked");
+
+    ctx.db.prepare(`UPDATE Race SET status = 'corrected' WHERE id = ?`).run(race.id);
+    expect((await correct("finish-order", swapped, 1)).statusCode).toBe(200);
+    expect(
+      (await correct("winner-time", { overallMs: 700_000, reason: "Second watch" }, 0)).statusCode,
+    ).toBe(200);
+    const winner = ctx.db
+      .prepare(`SELECT entry_id AS id FROM RaceResult WHERE race_id = ? AND overall_place = 1`)
+      .get(race.id);
+    expect(winner).toEqual({ id: b.id });
+    const reasons = listAuditEntries(ctx.db, { meetingId: ctx.meeting.id })
+      .entries.filter((row) => row.reason !== null)
+      .map((row) => [row.action, row.reason]);
+    expect(reasons).toEqual(
+      expect.arrayContaining([
+        ["finish_order.put", "Judges' sheet"],
+        ["winner_time.put", "Second watch"],
+      ]),
+    );
+    expect(reasons).toHaveLength(2);
+  });
 });

@@ -4,9 +4,9 @@ export function isRaceBeforeStart(raceStatus: string): boolean {
   return raceStatus === "scheduled" || raceStatus === "start_list";
 }
 
-/** No DNS/WD (or other status changes) once the result is locked or the race is cancelled. */
+/** SPEC.md 4.7 rule 4: only `official` and `cancelled` lock a result. `corrected` takes changes. */
 export function isRaceStatusLockedForStatusChanges(raceStatus: string): boolean {
-  return raceStatus === "official" || raceStatus === "corrected" || raceStatus === "cancelled";
+  return raceStatus === "official" || raceStatus === "cancelled";
 }
 
 export function isStartListPutBlockedByRacePhase(raceStatus: string): boolean {

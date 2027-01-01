@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { UuidSchema } from "./common.js";
+import { CorrectionReasonSchema, UuidSchema } from "./common.js";
 
 /** Points Race entry: sprints, lap events, final-lap order (SPEC.md 3.2, 4.2, 6.2). */
 
@@ -23,6 +23,7 @@ export const PutSprintInputSchema = z
     thirdEntryId: PlaceSchema,
     fourthEntryId: PlaceSchema,
     version: z.number().int().nonnegative().optional(),
+    reason: CorrectionReasonSchema.optional(),
   })
   .strict()
   .superRefine((value, ctx) => {
@@ -64,10 +65,18 @@ export const CreateLapEventInputSchema = z
     entryId: UuidSchema,
     delta: z.union([z.literal(1), z.literal(-1)]),
     lapNo: z.number().int().positive().nullable().optional(),
+    reason: CorrectionReasonSchema.optional(),
   })
   .strict();
 
 export type CreateLapEventInput = z.infer<typeof CreateLapEventInputSchema>;
+
+/** POST /api/v1/races/{id}/lap-events/{lapEventId}/void. The body may be empty. */
+export const VoidLapEventInputSchema = z
+  .object({ reason: CorrectionReasonSchema.optional() })
+  .strict();
+
+export type VoidLapEventInput = z.infer<typeof VoidLapEventInputSchema>;
 
 export const LapEventSchema = z.object({
   id: UuidSchema,
@@ -93,6 +102,7 @@ export const PutFinalLapOrderInputSchema = z
   .object({
     entryIds: z.array(UuidSchema),
     version: z.number().int().nonnegative().optional(),
+    reason: CorrectionReasonSchema.optional(),
   })
   .strict()
   .superRefine((value, ctx) => {
