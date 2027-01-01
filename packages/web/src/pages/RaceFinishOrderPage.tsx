@@ -1,4 +1,5 @@
 import {
+  CANONICAL_CATEGORIES,
   canPerform,
   type AuthMeResponse,
   type EntryPublicResponse,
@@ -65,6 +66,14 @@ type PageState =
     }
   | { kind: "denied"; message: string }
   | { kind: "error"; message: string };
+
+/** Statuses that never take a place (matches the server rule, SPEC.md 4.5). REL can still be placed. */
+const NO_PLACE_STATUSES = new Set(["DNS", "WD", "DNQ", "DNF", "DSQ", "WBC"]);
+
+/** Display name for a category id; an unknown id stays readable as the id itself. */
+export function categoryDisplayName(categoryId: string): string {
+  return CANONICAL_CATEGORIES.find((category) => category.id === categoryId)?.name ?? categoryId;
+}
 
 const CONFLICT_MESSAGE = "This was changed by another official; reload and check";
 
@@ -142,7 +151,9 @@ export function RaceFinishOrderPage({ meetingId, raceId }: RaceFinishOrderPagePr
         return;
       }
       const unavailable = new Set(
-        startList.entries.filter((row) => row.status !== null).map((row) => row.entryId),
+        startList.entries
+          .filter((row) => row.status !== null && NO_PLACE_STATUSES.has(row.status))
+          .map((row) => row.entryId),
       );
       const riders = startList.entries
         .map((row) => row.entry)
@@ -533,7 +544,9 @@ export function RaceFinishOrderPage({ meetingId, raceId }: RaceFinishOrderPagePr
             {combined && is1500
               ? server?.winnerTime.categories.map((category) => (
                   <label key={category.categoryId} className="finish-order__field">
-                    <span>{category.categoryId} winner (optional, information only)</span>
+                    <span>
+                      {categoryDisplayName(category.categoryId)} winner (optional, information only)
+                    </span>
                     <input
                       type="text"
                       inputMode="decimal"

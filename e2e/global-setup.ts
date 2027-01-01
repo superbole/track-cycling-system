@@ -14,6 +14,8 @@ export type SeedData = {
   officialLoginUrl: string;
   /** Points Race (Elite Women) in racing status, used by the entry and live screen specs. */
   pointsRaceId: string;
+  /** Scratch Race (Junior Women) in racing status, used by the finish-order spec (#34). */
+  scratchRaceId: string;
 };
 
 const ADMIN_PASSWORD = "e2e-only-admin-password";
@@ -264,7 +266,59 @@ export default async function globalSetup(config: FullConfig) {
     }),
     "close start list",
   );
-  // Race Secretary cannot start a race (SPEC.md 5.6); act as Judge for this one step.
+
+  // Scratch Race with a closed start list, moved to racing, for the finish-order screen (#34).
+  // Junior Women and a high event number keep it away from the live screen's current race
+  // (lowest racing event number) and from the Elite Men add-rider form.
+  for (const raceNumber of ["31", "32", "33", "34"]) {
+    await expectOk(
+      await api.post(`/api/v1/meetings/${meetingId}/entries`, {
+        headers: { "Idempotency-Key": key() },
+        data: {
+          raceNumber,
+          firstName: `Scratchrider${raceNumber}`,
+          lastName: "Sample",
+          gender: "W",
+          categoryId: "junior-women",
+          events: ["scratch"],
+        },
+      }),
+      `create scratch entry ${raceNumber}`,
+    );
+  }
+  const scratchRace = await expectOk(
+    await api.post(`/api/v1/meetings/${meetingId}/races`, {
+      headers: { "Idempotency-Key": key() },
+      data: {
+        eventNo: 50,
+        day: 1,
+        discipline: "scratch",
+        raceGroup: "Junior Women Scratch",
+        categories: ["junior-women"],
+        distanceValue: 10,
+        distanceUnit: "km",
+      },
+    }),
+    "create scratch race",
+  );
+  const scratchRaceId = String(scratchRace.id);
+  await expectOk(
+    await api.put(`/api/v1/races/${scratchRaceId}/start-list`, {
+      headers: { "Idempotency-Key": key() },
+      data: { entries: [], seed: true, version: Number(scratchRace.version) },
+    }),
+    "seed scratch start list",
+  );
+  const scratchClosed = await expectOk(
+    await api.post(`/api/v1/races/${scratchRaceId}/start-list/close`, {
+      headers: { "Idempotency-Key": key() },
+      data: {
+        version: Number((await (await api.get(`/api/v1/races/${scratchRaceId}`)).json()).version),
+      },
+    }),
+    "close scratch start list",
+  );
+  // Race Secretary cannot start a race (SPEC.md 5.6); act as Judge for these steps.
   await expectOk(
     await api.post("/api/v1/admin/demo/switch-role", { data: { role: "judge" } }),
     "switch demo role to judge",
@@ -275,6 +329,13 @@ export default async function globalSetup(config: FullConfig) {
       data: { status: "racing", version: Number(closed.version) },
     }),
     "start race",
+  );
+  await expectOk(
+    await api.patch(`/api/v1/races/${scratchRaceId}/status`, {
+      headers: { "Idempotency-Key": key() },
+      data: { status: "racing", version: Number(scratchClosed.version) },
+    }),
+    "start scratch race",
   );
   await expectOk(
     await api.post("/api/v1/admin/demo/switch-role", { data: { role: "race_secretary" } }),
@@ -290,6 +351,7 @@ export default async function globalSetup(config: FullConfig) {
       programmeMeetingId,
       officialLoginUrl,
       pointsRaceId,
+      scratchRaceId,
     } satisfies SeedData),
   );
   await api.dispose();

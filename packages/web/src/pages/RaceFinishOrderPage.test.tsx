@@ -159,6 +159,45 @@ describe("RaceFinishOrderPage", () => {
     expect(vi.mocked(api.putWinnerTime).mock.calls[0]![1]).toEqual({ overallMs: 118_420 });
   });
 
+  it("keeps a relegated rider in the pick list and hides no-place statuses (#457)", async () => {
+    mockLoad(judge);
+    const statuses = ["REL", "DNS", "WBC", null];
+    vi.mocked(api.fetchStartList).mockResolvedValue({
+      ...startList,
+      entries: startList.entries.map((row, index) => ({
+        ...row,
+        status: statuses[index] as never,
+      })),
+    });
+    render(<RaceFinishOrderPage meetingId={meetingId} raceId={raceId} />);
+    await screen.findByTestId("finish-order-unplaced");
+    expect(screen.getByTestId(`finish-order-add-${ids[0]}`)).toBeTruthy();
+    expect(screen.getByTestId(`finish-order-add-${ids[3]}`)).toBeTruthy();
+    expect(screen.queryByTestId(`finish-order-add-${ids[1]}`)).toBeNull();
+    expect(screen.queryByTestId(`finish-order-add-${ids[2]}`)).toBeNull();
+  });
+
+  it("labels combined 1500 category winners with display names (#456)", async () => {
+    mockLoad(
+      judge,
+      raceOf("1500m", ["elite-men", "not-a-known-category"]),
+      serverState({
+        winnerTime: {
+          overall: { timeMs: null, entryIds: [] },
+          categories: [
+            { categoryId: "elite-men", timeMs: null, entryIds: [] },
+            { categoryId: "not-a-known-category", timeMs: null, entryIds: [] },
+          ],
+        },
+      }),
+    );
+    render(<RaceFinishOrderPage meetingId={meetingId} raceId={raceId} />);
+    await screen.findByTestId("winner-time-category-elite-men");
+    expect(screen.getByText(/Elite Men winner \(optional/)).toBeTruthy();
+    expect(screen.queryByText(/^elite-men winner/)).toBeNull();
+    expect(screen.getByText(/not-a-known-category winner \(optional/)).toBeTruthy();
+  });
+
   it("lists missing riders from the server warning", async () => {
     mockLoad(
       judge,
