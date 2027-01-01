@@ -49,10 +49,10 @@ The same legend is shown under the start list on officials' screens. Use the **R
 - [ ] On the start list, swipe **right** (or use the desktop control) to mark **DNS** before the start; clear DNS from the scratch section when needed.
 - [ ] Set DNF, DSQ, WBC (and REL, with its place) from the **Rider status** panel on the start list screen once the race is under way.
 - [ ] For REL, set the place the rider is relegated to. Each relegated rider ends exactly on their own place. If two riders are relegated to the same place, the one who finished higher keeps it, the other goes one place lower, and a warning is shown. Relegating a rider out of a drawn place gives the remaining riders a strict order (ties by entry id) until the TD rules otherwise (#18).
-- [ ] Record lap gains and losses on Points Race (confirm with PC/TD if unsure).
+- [ ] Record lap gains and losses on Points Race (confirm with PC/TD if unsure): on **Enter points**, tap the rider's number, then **Lap gain +1** or **Lap loss −1**. A mistake is corrected with **Void** next to the entry, which keeps it in the audit log; record the right one again. Points update at once.
 - [ ] Review computed results and category split.
 - [ ] Sign off provisional → official; confirm record flags on 1500m when shown.
-- [ ] Assist with sprint / finish / final-lap entry when covering for a judge (proposed).
+- [ ] Assist with sprint / finish / final-lap entry when covering for a judge (proposed). The Points Race screen is described in the Judge guide.
 
 ### Signing off
 

@@ -61,3 +61,82 @@ export const LiveSnapshotResponseSchema = z.object({
   races: z.array(LiveSnapshotRaceSchema),
 });
 export type LiveSnapshotResponse = z.infer<typeof LiveSnapshotResponseSchema>;
+
+/** Query for the live display: pin one race by programme number (default: the current race). */
+export const LiveDisplayQuerySchema = z.object({
+  eventNo: z.coerce.number().int().positive().optional(),
+});
+export type LiveDisplayQuery = z.infer<typeof LiveDisplayQuerySchema>;
+
+/**
+ * One rider on the live screen. Public fields only: no CSA ID, no internal ids
+ * (SPEC.md 1.3 item 4, 5.6). `name` is the full name.
+ */
+export const LiveDisplayRowSchema = z.object({
+  position: z.number().int().positive().nullable(),
+  raceNumber: z.string(),
+  name: z.string(),
+  categoryId: CategoryIdSchema,
+  categoryName: z.string(),
+  provinceOrClub: z.string(),
+  totalPoints: z.number().int().nullable(),
+  /** Points scored in the latest saved sprint (Points Race only). */
+  lastSprintPoints: z.number().int().nullable(),
+  winnerTimeMs: z.number().int().nonnegative().nullable(),
+  status: z.string().nullable(),
+  recordFlag: z.enum([
+    "none",
+    "provincial_equalled",
+    "provincial_broken",
+    "national_equalled",
+    "national_broken",
+  ]),
+  recordSignedOff: z.boolean(),
+});
+export type LiveDisplayRow = z.infer<typeof LiveDisplayRowSchema>;
+
+export const LiveDisplayCategoryGroupSchema = z.object({
+  categoryId: CategoryIdSchema,
+  name: z.string(),
+  rows: z.array(LiveDisplayRowSchema),
+});
+
+export const LiveDisplayRaceSchema = z.object({
+  eventNo: z.number().int().positive(),
+  discipline: DisciplineSchema,
+  round: z.string().nullable(),
+  raceGroup: z.string(),
+  categories: z.array(CategoryIdSchema),
+  distanceValue: z.number().positive(),
+  distanceUnit: DistanceUnitSchema,
+  status: RaceStatusSchema,
+  cancelReason: z.string().nullable(),
+  /** Latest sprint with saved places, and how many sprints the race has (Points Race). */
+  sprintNo: z.number().int().positive().nullable(),
+  sprintCount: z.number().int().nonnegative().nullable(),
+  /** One overall order as ridden. */
+  overall: z.array(LiveDisplayRowSchema),
+  /** Category split: only once the race is provisional or later (SPEC.md 4.6). */
+  categoryGroups: z.array(LiveDisplayCategoryGroupSchema).nullable(),
+  /** "Not checked against records" text where it applies (SPEC.md 4.4). */
+  recordCheckMessage: z.string().nullable(),
+});
+export type LiveDisplayRace = z.infer<typeof LiveDisplayRaceSchema>;
+
+export const LiveDisplayNextRaceSchema = z.object({
+  eventNo: z.number().int().positive(),
+  discipline: DisciplineSchema,
+  round: z.string().nullable(),
+  raceGroup: z.string(),
+  startTime: z.string().nullable(),
+  status: RaceStatusSchema,
+});
+export type LiveDisplayNextRace = z.infer<typeof LiveDisplayNextRaceSchema>;
+
+/** `GET /api/v1/live/{meetingId}/display`: everything the live screen shows. */
+export const LiveDisplayResponseSchema = z.object({
+  meetingName: z.string(),
+  race: LiveDisplayRaceSchema.nullable(),
+  nextRaces: z.array(LiveDisplayNextRaceSchema),
+});
+export type LiveDisplayResponse = z.infer<typeof LiveDisplayResponseSchema>;
