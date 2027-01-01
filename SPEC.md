@@ -276,6 +276,7 @@ U23-within-Elite is a South African national-level-only sub-classification (not 
 | status | TEXT enum nullable | `DNS`, `DNF`, `DSQ`, `WBC`, `REL`, `WD`, `DNQ` or null |
 | status_note | TEXT nullable | e.g. lap of withdrawal |
 | rel_to_place | INTEGER nullable | For REL, the place relegated to |
+| rel_sequence | INTEGER nullable | For REL, the order of relegation in the race (1 = relegated first); set by the server |
 | version | INTEGER | |
 
 **SprintResult** — Points Race intermediate sprints. The final sprint is not stored here; it is worked out from `FinalLapOrder` (section 4.2)
@@ -511,7 +512,7 @@ The scoring engine is a pure TypeScript module with no I/O, fully unit-tested wi
 | DNF | Did not finish | Listed as DNF after placed riders, no place | Judge Referee, PC |
 | DSQ | Disqualified | Listed as DSQ, no place; riders below move up | Judge Referee, PC |
 | WBC | **Withdrawn by Commissaire** | Takes the **last position still available on the track**; **counts as an official finish** (decided) | Judge Referee, PC |
-| REL | Relegated | Moved down to the place set by the commissaires (`rel_to_place`) | Judge Referee, PC (**proposed**) |
+| REL | Relegated | Moved down to the place set by the commissaires (`rel_to_place`): a chosen place (back of a bunch) or the last place (back of the race). When several riders are relegated to the same place, the rider relegated **first** finishes **lowest** (decided 1 Jan 2027, #411); the order is recorded in `rel_sequence`. A rider who does not end on the requested place gets a `rel_place_conflict` warning naming the place given | Judge Referee, PC (**proposed**) |
 | WD | Withdrawn | Listed as WD, no place | Race Secretary before start; PC (**proposed**) |
 | DNQ | Did not qualify | Listed as DNQ, no place (mainly relevant once heats exist) | Race Secretary, PC (**proposed**) |
 

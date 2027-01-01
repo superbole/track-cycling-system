@@ -35,6 +35,10 @@ import {
   UpdateRaceStatusInputSchema,
   PutStartListInputSchema,
   RaceResultsResponseSchema,
+  FinishOrderResponseSchema,
+  FinishOrderVersionConflictResponseSchema,
+  PutFinishOrderInputSchema,
+  PutWinnerTimeInputSchema,
   PointsRaceEntryResponseSchema,
   SprintWriteResponseSchema,
   LapEventWriteResponseSchema,
@@ -81,6 +85,9 @@ import {
   type UpdateRaceStatusInput,
   type PutStartListInput,
   type RaceResultsResponse,
+  type FinishOrderResponse,
+  type PutFinishOrderInput,
+  type PutWinnerTimeInput,
   type PointsRaceEntryResponse,
   type PutSprintInput,
   type SprintWriteResponse,
@@ -970,5 +977,99 @@ export async function putFinalLapOrder(
 export async function fetchBackupStatus(): Promise<BackupStatusResponse> {
   return requestJson("/api/v1/admin/backup/status", { method: "GET" }, (data) =>
     BackupStatusResponseSchema.parse(data),
+  );
+}
+
+export type FinishOrderVersionConflictError = ApiError & {
+  code: "version_conflict";
+  current: FinishOrderResponse;
+};
+
+export function isFinishOrderVersionConflict(
+  error: unknown,
+): error is FinishOrderVersionConflictError {
+  return (
+    isApiError(error) &&
+    error.status === 409 &&
+    error.code === "version_conflict" &&
+    "current" in error &&
+    FinishOrderResponseSchema.safeParse((error as FinishOrderVersionConflictError).current).success
+  );
+}
+
+export async function fetchFinishOrder(raceId: string): Promise<FinishOrderResponse> {
+  return requestJson(`/api/v1/races/${encodeId(raceId)}/finish-order`, { method: "GET" }, (data) =>
+    FinishOrderResponseSchema.parse(data),
+  );
+}
+
+async function writeFinishOrderJson(
+  path: string,
+  body: unknown,
+  idempotencyKey: string,
+  version: number,
+): Promise<FinishOrderResponse> {
+  const response = await fetch(path, {
+    credentials: "same-origin",
+    method: "PUT",
+    body: JSON.stringify(body),
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      [IDEMPOTENCY_KEY_HEADER]: idempotencyKey,
+      [IF_MATCH_HEADER]: String(version),
+    },
+  });
+  if (response.status === 409) {
+    const raw: unknown = await response.json();
+    const conflict = FinishOrderVersionConflictResponseSchema.safeParse(raw);
+    if (conflict.success) {
+      throw {
+        status: 409,
+        code: "version_conflict",
+        message: conflict.data.error.message,
+        current: conflict.data.current,
+      } satisfies FinishOrderVersionConflictError;
+    }
+    throw await parseError(
+      new Response(JSON.stringify(raw), {
+        status: 409,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+  }
+  if (!response.ok) {
+    throw await parseError(response);
+  }
+  return FinishOrderResponseSchema.parse(await response.json());
+}
+
+export async function putFinishOrder(
+  raceId: string,
+  input: PutFinishOrderInput,
+  idempotencyKey: string,
+  finishOrderVersion: number,
+): Promise<FinishOrderResponse> {
+  const body = PutFinishOrderInputSchema.parse({ ...input, version: finishOrderVersion });
+  return writeFinishOrderJson(
+    `/api/v1/races/${encodeId(raceId)}/finish-order`,
+    body,
+    idempotencyKey,
+    finishOrderVersion,
+  );
+}
+
+export async function putWinnerTime(
+  raceId: string,
+  input: PutWinnerTimeInput,
+  idempotencyKey: string,
+  winnerTimeVersion: number,
+): Promise<FinishOrderResponse> {
+  const body = PutWinnerTimeInputSchema.parse({ ...input, version: winnerTimeVersion });
+  return writeFinishOrderJson(
+    `/api/v1/races/${encodeId(raceId)}/winner-time`,
+    body,
+    idempotencyKey,
+    winnerTimeVersion,
   );
 }

@@ -35,9 +35,14 @@ export function isNonFinishingStatus(status: ScoringStartListEntry["status"]): b
  * - `relToPlace` past the last place ⇒ clamp to field size and warn.
  * - All relegated riders are lifted out first, then re-inserted from the best
  *   target place to the worst, so one relegation never undoes another.
- * - Two riders relegated to the same place: the one who was higher before
- *   relegation (then lower entry id) keeps it; the other takes the next place
- *   down, with a `rel_place_conflict` warning.
+ * - A relegation targets any place (back of a bunch) or the last place (back
+ *   of the race). Two or more riders relegated to the same place (decided
+ *   1 Jan 2027, #411): the one relegated first (lowest `relSequence`) finishes
+ *   lowest; later relegations sit above it. At the last place the group takes
+ *   the last places, first-relegated last. Every rider who does not end on the
+ *   place asked for gets a `rel_place_conflict` warning naming the place
+ *   actually given. Without `relSequence` the rider who was higher before
+ *   relegation (then lower entry id) is treated as relegated later.
  * - When any REL is applied, a draw (shared place) is flattened to a strict
  *   order, ties broken by entry id, so the result never has two riders on one
  *   place. Draws are only possible in Scratch / 1500m, not Points.
@@ -56,7 +61,7 @@ export function applyRelegations(
   const ordered = [...placed].sort(byOrder);
   const placeOf = new Map(ordered.map((r) => [r.entryId, r.place]));
 
-  const moving: { entryId: string; target: number }[] = [];
+  const moving: { entryId: string; target: number; relSequence: number | null }[] = [];
   const seenRel = new Set<string>();
   for (const entry of relEntries) {
     // A duplicate REL row for the same entry is ignored: first row wins.
@@ -71,7 +76,11 @@ export function applyRelegations(
       continue;
     }
     if (!placeOf.has(entry.entryId)) continue;
-    moving.push({ entryId: entry.entryId, target: entry.relToPlace });
+    moving.push({
+      entryId: entry.entryId,
+      target: entry.relToPlace,
+      relSequence: entry.relSequence ?? null,
+    });
   }
   if (moving.length === 0) return { placed, warnings };
 
@@ -95,16 +104,20 @@ export function applyRelegations(
   moving.sort(
     (a, b) =>
       a.target - b.target ||
+      // Later relegation is inserted first, so it keeps the higher place.
+      (b.relSequence ?? -1) - (a.relSequence ?? -1) ||
       (placeOf.get(a.entryId) ?? 0) - (placeOf.get(b.entryId) ?? 0) ||
       a.entryId.localeCompare(b.entryId),
   );
 
   const taken = new Set<number>();
+  const targetCount = new Map<number, number>();
+  for (const m of moving) targetCount.set(m.target, (targetCount.get(m.target) ?? 0) + 1);
   const conflicts: { entryId: string; target: number }[] = [];
   for (const m of moving) {
     let slot = m.target;
     while (taken.has(slot)) slot += 1;
-    if (slot !== m.target) {
+    if (slot !== m.target || (targetCount.get(m.target) ?? 0) > 1) {
       conflicts.push({ entryId: m.entryId, target: m.target });
     }
     taken.add(slot);
@@ -114,9 +127,11 @@ export function applyRelegations(
   // Report the place the rider actually got (never past the field size).
   for (const c of conflicts) {
     const finalPlace = sequence.indexOf(c.entryId) + 1;
+    // The rider who ends on the requested place (the first-relegated one) needs no warning.
+    if (finalPlace === c.target) continue;
     warnings.push({
       code: "rel_place_conflict",
-      message: `REL rider ${c.entryId}: place ${c.target} is already taken by another relegated rider; placed ${finalPlace} instead.`,
+      message: `REL rider ${c.entryId}: place ${c.target} is shared with another relegated rider (the one relegated first finishes lowest); placed ${finalPlace} instead.`,
       entryIds: [c.entryId],
     });
   }
