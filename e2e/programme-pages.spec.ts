@@ -9,7 +9,7 @@ import {
 } from "./checks";
 import { createDraftMeeting, createRace } from "./helpers";
 
-const { meetingId, programmeMeetingId } = JSON.parse(readFileSync(SEED_PATH, "utf8")) as SeedData;
+const { programmeMeetingId } = JSON.parse(readFileSync(SEED_PATH, "utf8")) as SeedData;
 
 /** Answers a mutating programme call with a structured API error (SPEC.md 6.1 envelope). */
 async function failWith(page: Page, urlPattern: RegExp, status: number, message: string) {
@@ -270,6 +270,8 @@ test.describe("entries page programme hints at phone and big-screen widths", () 
     page,
   }, testInfo) => {
     const errors = trackConsoleErrors(page);
+    // A fresh meeting: the seeded demo meeting now has a racing Points Race (#449).
+    const { meetingId } = await createDraftMeeting(page.request, "E2E Entries No Programme");
     await page.goto(`/meetings/${meetingId}/entries`);
     const hint = page.getByTestId("entries-order-hint");
     await expect(hint).toContainText("Recommended order");
