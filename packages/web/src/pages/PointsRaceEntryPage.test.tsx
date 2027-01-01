@@ -22,6 +22,8 @@ vi.mock("../api", () => ({
   putFinalLapOrder: vi.fn(),
   createLapEvent: vi.fn(),
   voidLapEvent: vi.fn(),
+  updateRaceStatus: vi.fn(),
+  fetchRaces: vi.fn(),
   isApiError: (e: unknown) => typeof e === "object" && e !== null && "status" in e,
 }));
 
@@ -132,6 +134,7 @@ function setup(role: string, status = "racing") {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(api.fetchRaces).mockResolvedValue({ races: [] } as never);
 });
 
 describe("PointsRaceEntryPage", () => {
@@ -189,5 +192,46 @@ describe("PointsRaceEntryPage", () => {
     setup("judge", "scheduled");
     expect(await screen.findByTestId("points-closed")).toBeTruthy();
     expect(screen.queryByTestId("final-save")).toBeNull();
+  });
+  it("reorders the final-lap order by dragging a row onto another", async () => {
+    setup("judge");
+    const pad = await screen.findByTestId("final-pad");
+    for (const n of [1, 2, 3]) {
+      fireEvent.click(within(pad).getByRole("button", { name: new RegExp(`Rider ${n} `) }));
+    }
+    fireEvent.dragStart(screen.getByTestId("final-row-3"));
+    fireEvent.drop(screen.getByTestId("final-row-1"));
+    const list = screen.getByTestId("final-order-list");
+    expect(within(list).getAllByRole("listitem")[0]?.textContent).toContain("#3");
+  });
+
+  it("warns about missing riders when moving to provisional and offers to continue", async () => {
+    vi.mocked(api.updateRaceStatus).mockRejectedValueOnce({
+      status: 409,
+      code: "results_incomplete",
+      message: "Final-lap order is missing 1 rider(s): #5.",
+    });
+    vi.mocked(api.updateRaceStatus).mockResolvedValueOnce(race("provisional"));
+    setup("judge");
+    fireEvent.click(await screen.findByTestId("points-provisional"));
+    const anyway = await screen.findByTestId("points-provisional-anyway");
+    expect(screen.getByText(/missing 1 rider/)).toBeTruthy();
+    fireEvent.click(anyway);
+    await waitFor(() => expect(api.updateRaceStatus).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(api.updateRaceStatus).mock.calls[1]![1]).toMatchObject({
+      status: "provisional",
+      acknowledgeWarnings: true,
+    });
+  });
+
+  it("lists the meeting's Points races with their state as a picker", async () => {
+    const other = { ...race("scheduled"), id: "00000000-0000-4000-8000-0000000000cc", eventNo: 9 };
+    vi.mocked(api.fetchRaces).mockResolvedValue({ races: [race("racing"), other] } as never);
+    setup("judge");
+    const picker = await screen.findByTestId("points-race-picker");
+    expect(picker.textContent).toContain("scheduled");
+    expect(within(picker).getByRole("link").getAttribute("href")).toContain(
+      "/races/00000000-0000-4000-8000-0000000000cc/points-entry",
+    );
   });
 });
