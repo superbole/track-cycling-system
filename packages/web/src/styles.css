@@ -1676,3 +1676,12 @@ body {
     font-size: 2rem;
   }
 }
+
+/* Big-screen page indicator (auto-paging of long lists, #40). */
+.live__page {
+  margin: var(--space-2) 0 0;
+  color: var(--live-muted);
+  font-size: 1.25rem;
+  font-weight: 700;
+  text-align: right;
+}
