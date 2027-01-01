@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { recomputeFinishOrderRaceResults } from "../results/recompute.js";
 import {
   type PutStartListInput,
   type RaceStatus,
@@ -563,6 +564,8 @@ export function applyStartListRiderStatus(
   db.prepare(
     `UPDATE Race SET results_version = results_version + 1, updated_at = ? WHERE id = ?`,
   ).run(now, raceId);
+  // Scratch and 1500m results depend on rider statuses (SPEC.md 4.5).
+  recomputeFinishOrderRaceResults(db, raceId, { bumpVersion: false });
 
   return toStartListResponse(db, raceId, includeCsaId);
 }
