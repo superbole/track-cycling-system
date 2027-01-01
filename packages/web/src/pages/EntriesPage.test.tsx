@@ -1,6 +1,7 @@
 import { CANONICAL_CATEGORIES, EntryOfficialResponseSchema } from "@tcs/shared";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SAVE_TIMEOUT_MS } from "../lib/drafts";
 import { EntriesPage } from "./EntriesPage";
 
 const meetingId = "00000000-0000-4000-8000-000000000001";
@@ -400,5 +401,38 @@ describe("EntriesPage", () => {
     const keys = vi.mocked(api.updateEntry).mock.calls.map((call) => call[3]);
     expect(keys[0]).toBe(keys[1]);
     await waitFor(() => expect(localStorage.length).toBe(0));
+  });
+
+  it("treats a hung save as 'Not confirmed' after the timeout and retries with the same key", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      vi.mocked(api.fetchAuthMe).mockResolvedValue(officialMe);
+      mockEntriesPageLoads();
+      vi.mocked(api.updateEntry)
+        .mockImplementationOnce(() => new Promise(() => {}))
+        .mockResolvedValueOnce({ ...sampleEntry, provinceOrClub: "Hung", version: 1 });
+
+      render(<EntriesPage meetingId={meetingId} />);
+      await waitFor(() => expect(screen.getByTestId("entries-table")).toBeInTheDocument());
+      fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+      fireEvent.change(screen.getByLabelText(/Province or club/i), { target: { value: "Hung" } });
+      fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+      await waitFor(() => expect(screen.getByRole("button", { name: "Saving…" })).toBeDisabled());
+      expect(screen.queryByTestId("entry-not-confirmed")).not.toBeInTheDocument();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(SAVE_TIMEOUT_MS + 1);
+      });
+      expect(screen.getByTestId("entry-not-confirmed")).toBeInTheDocument();
+      expect(screen.getByTestId("entry-draft-marker")).toBeInTheDocument();
+
+      fireEvent.click(screen.getByTestId("entry-retry"));
+      await waitFor(() => expect(api.updateEntry).toHaveBeenCalledTimes(2));
+      const keys = vi.mocked(api.updateEntry).mock.calls.map((call) => call[3]);
+      expect(keys[0]).toBe(keys[1]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
