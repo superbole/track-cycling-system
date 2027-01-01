@@ -22,6 +22,7 @@ import { OfflineNotice } from "../components/OfflineNotice";
 import { useLiveStatus, useLiveUpdates } from "../live/liveContext";
 import { InlineError } from "../components/InlineError";
 import {
+  changedByMessage,
   deleteDraft,
   draftKey,
   isNoAnswerError,
@@ -65,8 +66,6 @@ type PageState =
     }
   | { kind: "denied"; message: string }
   | { kind: "error"; message: string };
-
-const CONFLICT_MESSAGE = "This was changed by another official; reload and check";
 
 type TimeFields = { overall: string; categories: Record<string, string> };
 
@@ -560,7 +559,7 @@ export function RaceFinishOrderPage({ meetingId, raceId }: RaceFinishOrderPagePr
             {timeConflict ? (
               <DraftConflictPanel
                 testId="winner-time-conflict"
-                message={conflictMessage ?? CONFLICT_MESSAGE}
+                message={changedByMessage(server?.winnerTimeChangedByRole, conflictMessage)}
                 disabled={pending}
                 draft={<p>{overallText || "No time"}</p>}
                 server={<p>{serverFields.overall || "No time"}</p>}
@@ -662,7 +661,7 @@ export function RaceFinishOrderPage({ meetingId, raceId }: RaceFinishOrderPagePr
             {orderConflict ? (
               <DraftConflictPanel
                 testId="finish-order-conflict"
-                message={conflictMessage ?? CONFLICT_MESSAGE}
+                message={changedByMessage(server?.finishOrderChangedByRole, conflictMessage)}
                 disabled={pending}
                 draft={<OrderSummary rows={rows} nameOf={nameOf} />}
                 server={<OrderSummary rows={serverRows} nameOf={nameOf} />}

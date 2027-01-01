@@ -272,6 +272,32 @@ describe("PointsRaceEntryPage", () => {
     expect(localStorage.length).toBe(0);
   });
 
+  it("names the role for a conflict restored after a reload (#462)", async () => {
+    setup("judge");
+    const pad = await screen.findByTestId("sprint-1-pad");
+    fireEvent.click(within(pad).getByRole("button", { name: /Rider 3 / }));
+    fireEvent.click(
+      within(screen.getByTestId("final-pad")).getByRole("button", { name: /Rider 3 / }),
+    );
+    cleanup();
+
+    const changed = pointsWithSprint1(riderIds[1]!, 1);
+    vi.mocked(api.fetchPointsRace).mockResolvedValue({
+      ...changed,
+      sprints: changed.sprints.map((sprint) => ({ ...sprint, changedByRole: "pc" as const })),
+      finalLapOrder: { ...changed.finalLapOrder, version: 1, changedByRole: null },
+    });
+    render(<PointsRaceEntryPage meetingId={meetingId} raceId={raceId} />);
+    expect((await screen.findByTestId("sprint-1-conflict")).textContent).toContain(
+      "This was changed by President of Commissaires; reload and check",
+    );
+    // Not known: the generic wording, not the sprint's role.
+    expect(screen.getByTestId("final-conflict").textContent).toContain(
+      "This was changed by another official; reload and check",
+    );
+    expect(api.putSprint).not.toHaveBeenCalled();
+  });
+
   it("keeps the draft and saves on the new version after choosing Keep my draft", async () => {
     vi.mocked(api.putSprint).mockRejectedValueOnce({
       status: 409,

@@ -19,6 +19,7 @@ import {
   resolveExpectedVersion,
   sendSafeWriteOutcome,
   changedByMessage,
+  lastWriterRole,
 } from "../safe-write/index.js";
 import {
   applyFinishOrderPut,
@@ -63,6 +64,13 @@ export async function registerFinishOrderRoutes(
     throw error;
   };
 
+  /** The saved copy plus the role behind each part, for the conflict message (SPEC.md 6.4). */
+  const currentCopy = (db: SqliteDatabase, raceId: string) => ({
+    ...toFinishOrderResponse(db, raceId),
+    finishOrderChangedByRole: lastWriterRole(db, "finish_order", raceId),
+    winnerTimeChangedByRole: lastWriterRole(db, "winner_time", raceId),
+  });
+
   const snapshot = (db: SqliteDatabase, raceId: string) => {
     const current = toFinishOrderResponse(db, raceId);
     return {
@@ -89,7 +97,7 @@ export async function registerFinishOrderRoutes(
         return params.response;
       }
       try {
-        const body = toFinishOrderResponse(options.getDb(), params.data.raceId);
+        const body = currentCopy(options.getDb(), params.data.raceId);
         return reply.send(FinishOrderResponseSchema.parse(body));
       } catch (error) {
         return sendResultsError(reply, error);
@@ -157,7 +165,7 @@ export async function registerFinishOrderRoutes(
             reason: reason ?? null,
           }),
           conflictMessage: changedByMessage(db, "finish_order", raceId),
-          toConflictCurrent: () => toFinishOrderResponse(db, raceId),
+          toConflictCurrent: () => currentCopy(db, raceId),
         });
         return sendSafeWriteOutcome(reply, outcome);
       } catch (error) {
@@ -233,7 +241,7 @@ export async function registerFinishOrderRoutes(
             reason: reason ?? null,
           }),
           conflictMessage: changedByMessage(db, "winner_time", raceId),
-          toConflictCurrent: () => toFinishOrderResponse(db, raceId),
+          toConflictCurrent: () => currentCopy(db, raceId),
         });
         return sendSafeWriteOutcome(reply, outcome);
       } catch (error) {

@@ -1,6 +1,8 @@
+import type { Role } from "@tcs/shared";
 import { useRef, useState, type ReactNode } from "react";
 import { isApiError } from "../../api";
 import {
+  changedByMessage,
   deleteDraft,
   draftKey,
   isNoAnswerError,
@@ -39,6 +41,8 @@ export type CorrectionFormProps<T> = CorrectionContext & {
     version: (values: T) => number;
     /** The server copy of the same resource, for the conflict choice. */
     server: (values: T) => T;
+    /** Role that saved the server copy, when the server sends it. */
+    changedBy?: (values: T) => Role | null | undefined;
   };
   describe: (values: T) => ReactNode;
   /** A message when the values cannot be saved yet. */
@@ -169,7 +173,7 @@ export function CorrectionForm<T>(props: CorrectionFormProps<T>) {
       {conflict ? (
         <DraftConflictPanel
           testId={`correction-${id}-conflict`}
-          message={conflictMessage ?? "This was changed by another official; reload and check"}
+          message={changedByMessage(resource.changedBy?.(values), conflictMessage)}
           disabled={busy}
           draft={props.describe(values)}
           server={props.describe(resource.server(values))}

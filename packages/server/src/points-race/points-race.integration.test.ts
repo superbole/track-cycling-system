@@ -416,6 +416,15 @@ describe("Points Race entry (issue #33, server slice)", () => {
       expect(stale.json().error.message).toBe(
         "This was changed by President of Commissaires; reload and check",
       );
+      // A phone that reloads reads the role with the server copy (#462).
+      const read = async () =>
+        PointsRaceEntryResponseSchema.parse(
+          (
+            await app.inject({ method: "GET", url: `${base}/points-race`, headers: { cookie: pc } })
+          ).json(),
+        );
+      expect((await read()).sprints[0]?.changedByRole).toBe("pc");
+      expect((await read()).finalLapOrder.changedByRole).toBeNull();
 
       const missingVersion = await put(app, `${base}/sprints/1`, pc, places);
       expect(missingVersion.statusCode).toBe(400);
