@@ -11,6 +11,7 @@ import {
   type SprintResult,
 } from "@tcs/shared";
 import { getMeetingById } from "../auth/meetings.js";
+import { lastWriterRole } from "../safe-write/last-writer.js";
 import type { SqliteDatabase } from "../db/open.js";
 import { utcNowIso } from "../db/time.js";
 import { getRaceById } from "../races/store.js";
@@ -420,8 +421,14 @@ export function buildPointsRaceEntryResponse(
     raceId,
     resultsVersion: v,
     sprintLaps: sprintLapsForRace(db, race),
-    sprints: listSprints(db, raceId),
+    sprints: listSprints(db, raceId).map((sprint) => ({
+      ...sprint,
+      changedByRole: lastWriterRole(db, "sprint_result", `${raceId}:${sprint.sprintNo}`),
+    })),
     lapEvents: listLapEvents(db, raceId),
-    finalLapOrder: getFinalLapOrder(db, raceId),
+    finalLapOrder: {
+      ...getFinalLapOrder(db, raceId),
+      changedByRole: lastWriterRole(db, "final_lap_order", raceId),
+    },
   };
 }

@@ -117,8 +117,11 @@ test.describe("Safe saving: drafts, Not confirmed retry and 409 choice (#32)", (
       await expect(page.getByTestId("sprint-2-conflict-server")).toContainText("#11");
       await expect(page.getByTestId("sprint-2-save")).toBeDisabled();
 
+      // Still named after a reload (#462). Demo sessions are audited as System Admin.
       await page.reload();
-      await expect(page.getByTestId("sprint-2-conflict")).toBeVisible();
+      await expect(page.getByTestId("sprint-2-conflict")).toContainText(
+        "This was changed by System Admin; reload and check",
+      );
 
       await checkPage(page, testInfo, {
         name: "draft-conflict-choice",

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CorrectionReasonSchema, UuidSchema } from "./common.js";
+import { ChangedByRoleSchema, CorrectionReasonSchema, UuidSchema } from "./common.js";
 import { CategoryIdSchema } from "./categories.js";
 
 /** Longest winner's time accepted: 24 hours, as integer milliseconds. */
@@ -111,6 +111,9 @@ export const FinishOrderResponseSchema = z.object({
   finishOrderVersion: z.number().int().nonnegative(),
   winnerTimeVersion: z.number().int().nonnegative(),
   resultsVersion: z.number().int().nonnegative(),
+  /** Sent on reads and on a 409, not in the answer to a save. */
+  finishOrderChangedByRole: ChangedByRoleSchema.optional(),
+  winnerTimeChangedByRole: ChangedByRoleSchema.optional(),
   entries: z.array(FinishOrderRowSchema),
   winnerTime: z.object({
     overall: WinnerTimeEntrySchema,

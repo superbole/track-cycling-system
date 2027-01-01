@@ -308,6 +308,37 @@ describe("Scratch and 1500m results (issue #34, server slice)", () => {
     expect(stale.statusCode).toBe(409);
     const conflict = FinishOrderVersionConflictResponseSchema.parse(stale.json());
     expect(conflict.current.finishOrderVersion).toBe(1);
+    expect(conflict.current.finishOrderChangedByRole).toBe("judge");
+  });
+
+  it("names the role that last saved each part when the page is read again (#462)", async () => {
+    const ctx = await setup();
+    const rs = await ctx.cookie("race_secretary");
+    const judge = await ctx.cookie("judge");
+    const pc = await ctx.cookie("pc");
+    const race = await createRace(ctx, rs);
+    const a = await createEntry(ctx, rs, "33", "elite-men");
+    putStartList(ctx.db, race.id, [a.id]);
+    startRacing(ctx.db, race.id);
+    const read = async () => {
+      const response = await ctx.app.inject({
+        method: "GET",
+        url: `/api/v1/races/${race.id}/finish-order`,
+        headers: { cookie: judge },
+      });
+      return FinishOrderResponseSchema.parse(response.json());
+    };
+    expect(await read()).toMatchObject({
+      finishOrderChangedByRole: null,
+      winnerTimeChangedByRole: null,
+    });
+    const order = [{ entryId: a.id, position: 1 }];
+    expect((await putOrder(ctx, judge, race.id, order, 0)).statusCode).toBe(200);
+    expect((await putTime(ctx, pc, race.id, { overallMs: 109_800 }, 0)).statusCode).toBe(200);
+    expect(await read()).toMatchObject({
+      finishOrderChangedByRole: "judge",
+      winnerTimeChangedByRole: "pc",
+    });
   });
 
   it("applies the permission matrix and blocks locked or unstarted races", async () => {

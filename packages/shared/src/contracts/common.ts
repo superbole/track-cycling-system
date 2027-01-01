@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ROLES } from "../permissions.js";
 
 /**
  * Shared API error envelope (SPEC.md 6.1).
@@ -46,3 +47,9 @@ export function apiErrorResponse(code: string, message: string): ApiErrorRespons
  * sends one (SPEC.md 6.5 C); the officials' entry screens do not ask for it.
  */
 export const CorrectionReasonSchema = z.string().trim().min(1).max(500);
+
+/**
+ * Role that last saved a resource, so a conflict found after a reload can still name it
+ * (SPEC.md 6.4). A role only, never a name; null when nothing was audited yet.
+ */
+export const ChangedByRoleSchema = z.enum(ROLES).nullable();

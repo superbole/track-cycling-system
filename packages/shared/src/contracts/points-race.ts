@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CorrectionReasonSchema, UuidSchema } from "./common.js";
+import { ChangedByRoleSchema, CorrectionReasonSchema, UuidSchema } from "./common.js";
 
 /** Points Race entry: sprints, lap events, final-lap order (SPEC.md 3.2, 4.2, 6.2). */
 
@@ -50,6 +50,8 @@ export const SprintResultSchema = z.object({
   fourthEntryId: PlaceSchema,
   /** 0 until first saved. */
   version: z.number().int().nonnegative(),
+  /** Sent on reads only. */
+  changedByRole: ChangedByRoleSchema.optional(),
 });
 
 export type SprintResult = z.infer<typeof SprintResultSchema>;
@@ -127,6 +129,8 @@ export const FinalLapOrderSchema = z.object({
   finalSprintEntryIds: z.array(UuidSchema).max(4),
   /** `Race.final_lap_order_version`; 0 until first saved. */
   version: z.number().int().nonnegative(),
+  /** Sent on reads only. */
+  changedByRole: ChangedByRoleSchema.optional(),
 });
 
 export type FinalLapOrder = z.infer<typeof FinalLapOrderSchema>;

@@ -80,7 +80,7 @@ What the system checks:
 - Riders with DNS, WD, DNQ, DNF, DSQ or WBC cannot be given a place.
 - Moving a 1500 to `provisional` is blocked until the winner's time is in.
 - Moving a Scratch or 1500 to `provisional` with places missing (top 3, or any finisher in a combined race) shows the warning described above.
-- Two phones saving at once: the second save gets "This was changed by another official; reload and check" and shows the latest saved order.
+- Two phones saving at once: the second save gets "This was changed by <role>; reload and check" and shows the latest saved order.
 - The Race Secretary can enter 1500 times from the timesheets but not the finishing order. Scratch winner's times are for the Judge, Judge Referee and PC.
 
 ## Connection
@@ -104,5 +104,5 @@ _TODO_
 The same rules apply to the finishing order, the winner's time and (for Points Race) each sprint and the final-lap order:
 
 - Anything you have entered but not saved is kept on the phone as a draft marked **Not saved**. It survives a dropped connection and a page reload. It is deleted when you save, choose **Use server copy**, or log out, and is never sent automatically.
-- If another official saved the same thing first, the screen says "This was changed by <role>; reload and check" and shows **Your draft** beside the **Server copy**. Choose **Keep my draft** (save again on top of the new version) or **Use server copy**.
+- If another official saved the same thing first, the screen says "This was changed by <role>; reload and check" (also after a page reload) and shows **Your draft** beside the **Server copy**. Choose **Keep my draft** (save again on top of the new version) or **Use server copy**.
 - If a save gets no answer, or the server does not reply within 15 seconds, the screen shows **Not confirmed** and your draft stays. Tap **Retry save**; it uses the same key, so it cannot save twice.

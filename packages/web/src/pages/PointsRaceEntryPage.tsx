@@ -23,6 +23,7 @@ import { useLiveStatus, useLiveUpdates } from "../live/liveContext";
 import { DraftConflictPanel, NotConfirmedPanel, NotSavedBadge } from "../components/DraftPanels";
 import { TableScroll } from "../components/TableScroll";
 import {
+  changedByMessage,
   deleteDraft,
   draftKey,
   isNoAnswerError,
@@ -538,9 +539,7 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
             {conflict ? (
               <DraftConflictPanel
                 testId={`sprint-${sprintNo}-conflict`}
-                message={
-                  conflictMessage ?? "This was changed by another official; reload and check"
-                }
+                message={changedByMessage(saved?.changedByRole, conflictMessage)}
                 disabled={busy}
                 draft={<p>{slots.map((id, k) => `${PLACE_LABELS[k]} ${label(id)}`).join(" · ")}</p>}
                 server={
@@ -668,7 +667,7 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
         {orderConflict ? (
           <DraftConflictPanel
             testId="final-conflict"
-            message={conflictMessage ?? "This was changed by another official; reload and check"}
+            message={changedByMessage(points.finalLapOrder.changedByRole, conflictMessage)}
             disabled={busy}
             draft={<OrderList ids={finalOrder} label={label} />}
             server={<OrderList ids={points.finalLapOrder.entryIds} label={label} />}

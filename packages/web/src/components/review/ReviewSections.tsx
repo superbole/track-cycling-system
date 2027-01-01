@@ -4,6 +4,7 @@ import {
   type PointsRaceEntryResponse,
   type RaceResponse,
   type RiderStatusCode,
+  type Role,
   type StartListResponse,
 } from "@tcs/shared";
 import type { ReactNode } from "react";
@@ -354,6 +355,7 @@ function SprintsSection({
             key: (v) => String(v.sprintNo),
             version: (v) => savedOf(v.sprintNo)?.version ?? 0,
             server: (v) => valuesFor(v.sprintNo),
+            changedBy: (v) => savedOf(v.sprintNo)?.changedByRole,
           }}
           describe={(v) => (
             <p>
@@ -549,6 +551,7 @@ function OrderSection({
   buttonLabel,
   server,
   version,
+  changedByRole,
   allowDraws,
   missing,
   save,
@@ -562,6 +565,7 @@ function OrderSection({
     buttonLabel: string;
     server: FinishRow[];
     version: number;
+    changedByRole: Role | null | undefined;
     allowDraws: boolean;
     missing: string[];
     save: (rows: FinishRow[], version: number, reason: string, key: string) => Promise<unknown>;
@@ -579,7 +583,12 @@ function OrderSection({
         id={id}
         buttonLabel={buttonLabel}
         initial={() => server}
-        resource={{ key: () => "", version: () => version, server: () => server }}
+        resource={{
+          key: () => "",
+          version: () => version,
+          server: () => server,
+          changedBy: () => changedByRole,
+        }}
         describe={(rows) => <OrderView rows={rows} label={label} />}
         problem={(rows) => (rowsEqual(rows, server) ? "Nothing changed yet." : null)}
         save={save}
@@ -658,7 +667,12 @@ function WinnerTimeSection({
         id="time"
         buttonLabel="Correct the winner’s time"
         initial={server}
-        resource={{ key: () => "", version: () => finish.winnerTimeVersion, server }}
+        resource={{
+          key: () => "",
+          version: () => finish.winnerTimeVersion,
+          server,
+          changedBy: () => finish.winnerTimeChangedByRole,
+        }}
         describe={(v) => <p>{v.overall || "No time"}</p>}
         problem={(v) => {
           if ([v.overall, ...Object.values(v.categories)].some(bad)) {
@@ -753,6 +767,7 @@ export function ReviewSections({
               tiedWithPrevious: false,
             }))}
             version={points.finalLapOrder.version}
+            changedByRole={points.finalLapOrder.changedByRole}
             allowDraws={false}
             missing={points.finalLapOrder.missingEntryIds}
             save={(rows, version, reason, key) =>
@@ -776,6 +791,7 @@ export function ReviewSections({
             buttonLabel="Correct the finishing order"
             server={finishRows}
             version={finish.finishOrderVersion}
+            changedByRole={finish.finishOrderChangedByRole}
             allowDraws
             missing={riders
               .filter((rider) => placeable(rider) && !placed.has(rider.entryId))
