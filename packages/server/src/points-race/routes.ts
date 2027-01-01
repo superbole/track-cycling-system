@@ -22,6 +22,7 @@ import {
   readIdempotencyKey,
   resolveExpectedVersion,
   sendSafeWriteOutcome,
+  changedByMessage,
 } from "../safe-write/index.js";
 import { PointsRaceError } from "./errors.js";
 import {
@@ -128,6 +129,7 @@ export async function registerPointsRaceRoutes(
           path: `/api/v1/races/${raceId}/sprints/${sprintNo}`,
           body: request.body ?? {},
           expectedVersion: resolveExpectedVersion(request, bodyVersion),
+          conflictMessage: changedByMessage(db, "sprint_result", `${raceId}:${sprintNo}`),
           loadCurrent: () => getSprint(db, race, sprintNo),
           apply: (current) => {
             const saved = applySprintPut(db, race, current, places);
@@ -304,6 +306,7 @@ export async function registerPointsRaceRoutes(
           path: `/api/v1/races/${raceId}/final-lap-order`,
           body: request.body ?? {},
           expectedVersion: resolveExpectedVersion(request, parsed.data.version),
+          conflictMessage: changedByMessage(db, "final_lap_order", raceId),
           loadCurrent: () => getFinalLapOrder(db, raceId),
           apply: (current) => {
             const saved = applyFinalLapOrderPut(db, race, current.version, parsed.data.entryIds);

@@ -412,6 +412,10 @@ describe("Points Race entry (issue #33, server slice)", () => {
       );
       expect(stale.statusCode).toBe(409);
       expect(stale.json().current.version).toBe(1);
+      // The 409 names the role that saved the sprint first (SPEC.md 6.4).
+      expect(stale.json().error.message).toBe(
+        "This was changed by President of Commissaires; reload and check",
+      );
 
       const missingVersion = await put(app, `${base}/sprints/1`, pc, places);
       expect(missingVersion.statusCode).toBe(400);
