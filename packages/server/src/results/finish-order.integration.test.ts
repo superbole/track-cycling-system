@@ -583,4 +583,59 @@ describe("Scratch and 1500m results (issue #34, server slice)", () => {
     );
     expect(reasons).toHaveLength(2);
   });
+
+  it("places WBC riders last, the rider withdrawn first lowest (#471)", async () => {
+    const ctx = await setup();
+    const rs = await ctx.cookie("race_secretary");
+    const jr = await ctx.cookie("judge_referee");
+    const race = await createRace(ctx, rs);
+    const ids: string[] = [];
+    for (const n of ["81", "82", "83", "84"]) {
+      ids.push((await createEntry(ctx, rs, n, "elite-men")).id);
+    }
+    putStartList(ctx.db, race.id, ids);
+    startRacing(ctx.db, race.id);
+    const [first, second, a, b] = ids as [string, string, string, string];
+    const order = [
+      { entryId: first, position: 1 },
+      { entryId: second, position: 2 },
+    ];
+    expect((await putOrder(ctx, jr, race.id, order, 0)).statusCode).toBe(200);
+
+    const setRiderStatus = async (entryId: string, status: "WBC" | null) => {
+      const { version } = ctx.db
+        .prepare(`SELECT version FROM StartListEntry WHERE race_id = ? AND entry_id = ?`)
+        .get(race.id, entryId) as { version: number };
+      const response = await ctx.app.inject({
+        method: "PATCH",
+        url: `/api/v1/races/${race.id}/riders/${entryId}/status`,
+        headers: {
+          cookie: jr,
+          [IDEMPOTENCY_KEY_HEADER]: key(),
+          [IF_MATCH_HEADER]: String(version),
+        },
+        payload: { status },
+      });
+      expect(response.statusCode).toBe(200);
+    };
+    const placed = () =>
+      (
+        ctx.db
+          .prepare(
+            `SELECT entry_id AS id FROM RaceResult
+             WHERE race_id = ? AND overall_place IS NOT NULL ORDER BY overall_place`,
+          )
+          .all(race.id) as Array<{ id: string }>
+      ).map((row) => row.id);
+
+    await setRiderStatus(b, "WBC");
+    await setRiderStatus(a, "WBC");
+    expect(placed()).toEqual([first, second, a, b]);
+
+    // Withdrawn again after a correction: now last to be withdrawn, so placed higher. Entry ids
+    // do not change, so only the stored order can give both results.
+    await setRiderStatus(b, null);
+    await setRiderStatus(b, "WBC");
+    expect(placed()).toEqual([first, second, b, a]);
+  });
 });

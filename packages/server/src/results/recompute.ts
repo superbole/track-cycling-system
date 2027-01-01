@@ -36,17 +36,15 @@ export function recomputeFinishOrderRaceResults(
   const meeting = getMeetingById(db, race.meetingId);
   if (!meeting) throw new RaceWriteError("not_found", 404, "Meeting not found");
 
-  const startList: ScoringStartListEntry[] = (
-    db
-      .prepare(
-        `SELECT s.entry_id AS entryId, e.category_id AS categoryId, s.status,
-                s.rel_to_place AS relToPlace, s.rel_sequence AS relSequence,
-                e.province_or_club AS province
-         FROM StartListEntry s JOIN Entry e ON e.id = s.entry_id
-         WHERE s.race_id = ? ORDER BY s.start_position`,
-      )
-      .all(raceId) as Array<Omit<ScoringStartListEntry, "wbcSequence">>
-  ).map((r) => ({ ...r, wbcSequence: null }));
+  const startList = db
+    .prepare(
+      `SELECT s.entry_id AS entryId, e.category_id AS categoryId, s.status,
+              s.rel_to_place AS relToPlace, s.rel_sequence AS relSequence,
+              s.wbc_sequence AS wbcSequence, e.province_or_club AS province
+       FROM StartListEntry s JOIN Entry e ON e.id = s.entry_id
+       WHERE s.race_id = ? ORDER BY s.start_position`,
+    )
+    .all(raceId) as ScoringStartListEntry[];
 
   const categories: ScoringCategory[] = applyRecordMapping(
     db,
