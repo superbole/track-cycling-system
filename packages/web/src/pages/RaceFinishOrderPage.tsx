@@ -17,7 +17,16 @@ import {
   putWinnerTime,
   updateRaceStatus,
 } from "../api";
+import { DraftConflictPanel, NotConfirmedPanel, NotSavedBadge } from "../components/DraftPanels";
 import { InlineError } from "../components/InlineError";
+import {
+  deleteDraft,
+  draftKey,
+  isNoAnswerError,
+  loadDraft,
+  saveDraft,
+  withSaveTimeout,
+} from "../lib/drafts";
 import { disciplineLabel } from "../lib/disciplineLabel";
 import { effectiveOfficialRoles } from "../lib/entryPermissions";
 import {
@@ -55,7 +64,9 @@ type PageState =
   | { kind: "denied"; message: string }
   | { kind: "error"; message: string };
 
-const CONFLICT_MESSAGE = "This was changed by another official; reload and check.";
+const CONFLICT_MESSAGE = "This was changed by another official; reload and check";
+
+type TimeFields = { overall: string; categories: Record<string, string> };
 
 function resolveMeetingId(auth: AuthMeResponse, routeMeetingId: string): string | null {
   if (auth.kind === "official") {
@@ -93,6 +104,12 @@ export function RaceFinishOrderPage({ meetingId, raceId }: RaceFinishOrderPagePr
   const [notice, setNotice] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [offerAcknowledge, setOfferAcknowledge] = useState(false);
+  /** Server version each phone draft was started from (null = no draft). */
+  const [orderBase, setOrderBase] = useState<number | null>(null);
+  const [timeBase, setTimeBase] = useState<number | null>(null);
+  const [orderNotConfirmed, setOrderNotConfirmed] = useState(false);
+  const [timeNotConfirmed, setTimeNotConfirmed] = useState(false);
+  const [conflictMessage, setConflictMessage] = useState<string | null>(null);
   const orderBinding = useRef<IdempotentWriteBinding | null>(null);
   const timeBinding = useRef<IdempotentWriteBinding | null>(null);
 
@@ -129,6 +146,18 @@ export function RaceFinishOrderPage({ meetingId, raceId }: RaceFinishOrderPagePr
         .map((row) => row.entry)
         .sort((a, b) => a.raceNumber.localeCompare(b.raceNumber, undefined, { numeric: true }));
       applyServer(finishOrder);
+      // A draft kept on this phone (reload, dropped connection) comes back as "Not saved".
+      const orderDraft = loadDraft<FinishRow[]>(draftKey("finish-order", raceId));
+      if (orderDraft) {
+        setRows(orderDraft.values);
+        setOrderBase(orderDraft.baseVersion);
+      }
+      const timeDraft = loadDraft<TimeFields>(draftKey("winner-time", raceId));
+      if (timeDraft) {
+        setOverallText(timeDraft.values.overall);
+        setCategoryText(timeDraft.values.categories);
+        setTimeBase(timeDraft.baseVersion);
+      }
       setPage({ kind: "ok", auth, race, riders, unavailable });
     } catch (error) {
       setPage({
@@ -191,13 +220,104 @@ export function RaceFinishOrderPage({ meetingId, raceId }: RaceFinishOrderPagePr
     return rider ? `${rider.raceNumber} ${rider.firstName} ${rider.lastName}` : id;
   };
 
+  const orderKey = draftKey("finish-order", raceId);
+  const timeKey = draftKey("winner-time", raceId);
+
+  const updateRows = (next: FinishRow[]) => {
+    setRows(next);
+    setOrderNotConfirmed(false);
+    if (!server) {
+      return;
+    }
+    if (rowsEqual(next, serverRows)) {
+      deleteDraft(orderKey);
+      setOrderBase(null);
+      return;
+    }
+    const base = orderBase ?? server.finishOrderVersion;
+    setOrderBase(base);
+    saveDraft(orderKey, next, base);
+  };
+
+  const updateTime = (overall: string, categories: Record<string, string>) => {
+    setOverallText(overall);
+    setCategoryText(categories);
+    setTimeNotConfirmed(false);
+    if (!server) {
+      return;
+    }
+    const same =
+      overall === serverFields.overall &&
+      Object.entries(categories).every(
+        ([id, text]) => text === (serverFields.categories[id] ?? ""),
+      );
+    if (same) {
+      deleteDraft(timeKey);
+      setTimeBase(null);
+      return;
+    }
+    const base = timeBase ?? server.winnerTimeVersion;
+    setTimeBase(base);
+    saveDraft(timeKey, { overall, categories }, base);
+  };
+
+  /** Adopt a newer server copy; a part still held as a draft keeps the official's values. */
+  const adoptServer = (next: FinishOrderResponse, force: { order?: boolean; time?: boolean }) => {
+    setServer(next);
+    if (force.order || !orderDirty) {
+      setRows(rowsFromServer(next.entries));
+    }
+    if (force.time || !timeDirty) {
+      const fields = timeFieldsFrom(next);
+      setOverallText(fields.overall);
+      setCategoryText(fields.categories);
+    }
+  };
+
   const handleConflict = (error: unknown, setError: (message: string | null) => void): boolean => {
     if (isFinishOrderVersionConflict(error)) {
-      applyServer(error.current);
-      setError(CONFLICT_MESSAGE);
+      adoptServer(error.current, {});
+      setConflictMessage(error.message);
+      setError(null);
       return true;
     }
     return false;
+  };
+
+  const orderConflict =
+    orderDirty && orderBase !== null && orderBase !== server?.finishOrderVersion;
+  const timeConflict = timeDirty && timeBase !== null && timeBase !== server?.winnerTimeVersion;
+
+  const keepOrderDraft = () => {
+    if (!server) return;
+    setOrderBase(server.finishOrderVersion);
+    saveDraft(orderKey, rows, server.finishOrderVersion);
+    setConflictMessage(null);
+  };
+  const useServerOrder = () => {
+    deleteDraft(orderKey);
+    setOrderBase(null);
+    setRows(serverRows);
+    setConflictMessage(null);
+    orderBinding.current = null;
+  };
+  const keepTimeDraft = () => {
+    if (!server) return;
+    setTimeBase(server.winnerTimeVersion);
+    saveDraft(
+      timeKey,
+      { overall: overallText, categories: categoryText },
+      server.winnerTimeVersion,
+    );
+    setConflictMessage(null);
+  };
+  const useServerTime = () => {
+    deleteDraft(timeKey);
+    setTimeBase(null);
+    setOverallText(serverFields.overall);
+    setCategoryText(serverFields.categories);
+    setConflictMessage(null);
+    timeBinding.current = null;
   };
 
   const saveOrder = async () => {
@@ -207,6 +327,7 @@ export function RaceFinishOrderPage({ meetingId, raceId }: RaceFinishOrderPagePr
     setOrderError(null);
     setNotice(null);
     setOfferAcknowledge(false);
+    setOrderNotConfirmed(false);
     setPending(true);
     try {
       const input = { entries: toPutEntries(rows) };
@@ -215,12 +336,20 @@ export function RaceFinishOrderPage({ meetingId, raceId }: RaceFinishOrderPagePr
         JSON.stringify([input, server.finishOrderVersion]),
       );
       orderBinding.current = binding;
-      const saved = await putFinishOrder(raceId, input, binding.key, server.finishOrderVersion);
+      const saved = await withSaveTimeout(
+        putFinishOrder(raceId, input, binding.key, server.finishOrderVersion),
+      );
       orderBinding.current = null;
-      applyServer(saved);
+      deleteDraft(orderKey);
+      setOrderBase(null);
+      setConflictMessage(null);
+      adoptServer(saved, { order: true });
       setNotice("Finishing order saved.");
     } catch (error) {
-      if (!handleConflict(error, setOrderError)) {
+      if (isNoAnswerError(error)) {
+        // Keep the binding: the retry reuses the same idempotency key.
+        setOrderNotConfirmed(true);
+      } else if (!handleConflict(error, setOrderError)) {
         setOrderError(isApiError(error) ? error.message : "Unable to save finishing order");
       }
     } finally {
@@ -234,6 +363,7 @@ export function RaceFinishOrderPage({ meetingId, raceId }: RaceFinishOrderPagePr
     }
     setTimeError(null);
     setNotice(null);
+    setTimeNotConfirmed(false);
     const overallMs = overallText.trim() === "" ? null : parseWinnerTime(overallText);
     if (overallText.trim() !== "" && overallMs === null) {
       setTimeError("Enter the time as m:ss.fff, for example 1:58.420.");
@@ -259,12 +389,19 @@ export function RaceFinishOrderPage({ meetingId, raceId }: RaceFinishOrderPagePr
         JSON.stringify([input, server.winnerTimeVersion]),
       );
       timeBinding.current = binding;
-      const saved = await putWinnerTime(raceId, input, binding.key, server.winnerTimeVersion);
+      const saved = await withSaveTimeout(
+        putWinnerTime(raceId, input, binding.key, server.winnerTimeVersion),
+      );
       timeBinding.current = null;
-      applyServer(saved);
+      deleteDraft(timeKey);
+      setTimeBase(null);
+      setConflictMessage(null);
+      adoptServer(saved, { time: true });
       setNotice("Winner's time saved.");
     } catch (error) {
-      if (!handleConflict(error, setTimeError)) {
+      if (isNoAnswerError(error)) {
+        setTimeNotConfirmed(true);
+      } else if (!handleConflict(error, setTimeError)) {
         setTimeError(isApiError(error) ? error.message : "Unable to save winner's time");
       }
     } finally {
@@ -340,11 +477,7 @@ export function RaceFinishOrderPage({ meetingId, raceId }: RaceFinishOrderPagePr
               {notice}
             </p>
           ) : null}
-          {unsaved ? (
-            <p className="status__body" data-testid="finish-order-unsaved">
-              Not saved yet.
-            </p>
-          ) : null}
+          {unsaved ? <NotSavedBadge testId="finish-order-unsaved" /> : null}
 
           <section aria-labelledby="finish-order-time-heading" className="finish-order__section">
             <h2 id="finish-order-time-heading">Winner&apos;s time</h2>
@@ -363,7 +496,7 @@ export function RaceFinishOrderPage({ meetingId, raceId }: RaceFinishOrderPagePr
                 placeholder="1:58.420"
                 value={overallText}
                 disabled={!canEditTime || raceLocked || pending}
-                onChange={(event) => setOverallText(event.target.value)}
+                onChange={(event) => updateTime(event.target.value, categoryText)}
                 aria-describedby="finish-order-time-error"
                 data-testid="winner-time-input"
               />
@@ -385,7 +518,7 @@ export function RaceFinishOrderPage({ meetingId, raceId }: RaceFinishOrderPagePr
                       value={categoryText[category.categoryId] ?? ""}
                       disabled={!canEditTime || raceLocked || pending}
                       onChange={(event) =>
-                        setCategoryText({
+                        updateTime(overallText, {
                           ...categoryText,
                           [category.categoryId]: event.target.value,
                         })
@@ -400,11 +533,29 @@ export function RaceFinishOrderPage({ meetingId, raceId }: RaceFinishOrderPagePr
               message={timeError}
               testId="winner-time-error"
             />
+            {timeConflict ? (
+              <DraftConflictPanel
+                testId="winner-time-conflict"
+                message={conflictMessage ?? CONFLICT_MESSAGE}
+                disabled={pending}
+                draft={<p>{overallText || "No time"}</p>}
+                server={<p>{serverFields.overall || "No time"}</p>}
+                onKeepDraft={keepTimeDraft}
+                onUseServer={useServerTime}
+              />
+            ) : null}
+            {timeNotConfirmed ? (
+              <NotConfirmedPanel
+                testId="winner-time-not-confirmed"
+                disabled={pending}
+                onRetry={() => void saveTime()}
+              />
+            ) : null}
             {canEditTime && !raceLocked ? (
               <button
                 type="button"
                 className="button"
-                disabled={pending || !timeDirty}
+                disabled={pending || !timeDirty || timeConflict}
                 onClick={() => void saveTime()}
                 data-testid="winner-time-save"
               >
@@ -444,7 +595,7 @@ export function RaceFinishOrderPage({ meetingId, raceId }: RaceFinishOrderPagePr
                           className="button button--secondary button--small"
                           aria-label={`Move ${nameOf(row.entryId)} up`}
                           disabled={pending || index === 0}
-                          onClick={() => setRows(moveRider(rows, row.entryId, -1))}
+                          onClick={() => updateRows(moveRider(rows, row.entryId, -1))}
                         >
                           Up
                         </button>
@@ -453,7 +604,7 @@ export function RaceFinishOrderPage({ meetingId, raceId }: RaceFinishOrderPagePr
                           className="button button--secondary button--small"
                           aria-label={`Move ${nameOf(row.entryId)} down`}
                           disabled={pending || index === rows.length - 1}
-                          onClick={() => setRows(moveRider(rows, row.entryId, 1))}
+                          onClick={() => updateRows(moveRider(rows, row.entryId, 1))}
                         >
                           Down
                         </button>
@@ -463,7 +614,7 @@ export function RaceFinishOrderPage({ meetingId, raceId }: RaceFinishOrderPagePr
                           aria-pressed={row.tiedWithPrevious}
                           aria-label={`Draw with rider above: ${nameOf(row.entryId)}`}
                           disabled={pending || index === 0}
-                          onClick={() => setRows(toggleDraw(rows, row.entryId))}
+                          onClick={() => updateRows(toggleDraw(rows, row.entryId))}
                           data-testid={`finish-order-draw-${row.entryId}`}
                         >
                           Draw
@@ -473,7 +624,7 @@ export function RaceFinishOrderPage({ meetingId, raceId }: RaceFinishOrderPagePr
                           className="button button--secondary button--small"
                           aria-label={`Remove ${nameOf(row.entryId)}`}
                           disabled={pending}
-                          onClick={() => setRows(removeRider(rows, row.entryId))}
+                          onClick={() => updateRows(removeRider(rows, row.entryId))}
                         >
                           Remove
                         </button>
@@ -484,11 +635,29 @@ export function RaceFinishOrderPage({ meetingId, raceId }: RaceFinishOrderPagePr
               </ol>
             )}
             <InlineError id="finish-order-error" message={orderError} testId="finish-order-error" />
+            {orderConflict ? (
+              <DraftConflictPanel
+                testId="finish-order-conflict"
+                message={conflictMessage ?? CONFLICT_MESSAGE}
+                disabled={pending}
+                draft={<OrderSummary rows={rows} nameOf={nameOf} />}
+                server={<OrderSummary rows={serverRows} nameOf={nameOf} />}
+                onKeepDraft={keepOrderDraft}
+                onUseServer={useServerOrder}
+              />
+            ) : null}
+            {orderNotConfirmed ? (
+              <NotConfirmedPanel
+                testId="finish-order-not-confirmed"
+                disabled={pending}
+                onRetry={() => void saveOrder()}
+              />
+            ) : null}
             {canEditOrder && !raceLocked ? (
               <button
                 type="button"
                 className="button"
-                disabled={pending || !orderDirty}
+                disabled={pending || !orderDirty || orderConflict}
                 onClick={() => void saveOrder()}
                 data-testid="finish-order-save"
               >
@@ -515,7 +684,7 @@ export function RaceFinishOrderPage({ meetingId, raceId }: RaceFinishOrderPagePr
                         type="button"
                         className="button button--secondary finish-order__pick-button"
                         disabled={pending}
-                        onClick={() => setRows(addRider(rows, rider.id))}
+                        onClick={() => updateRows(addRider(rows, rider.id))}
                         data-testid={`finish-order-add-${rider.id}`}
                       >
                         {rider.raceNumber} {rider.firstName} {rider.lastName}
@@ -585,5 +754,27 @@ export function RaceFinishOrderPage({ meetingId, raceId }: RaceFinishOrderPagePr
         </>
       )}
     </div>
+  );
+}
+
+function OrderSummary({
+  rows,
+  nameOf,
+}: {
+  rows: readonly FinishRow[];
+  nameOf: (id: string) => string;
+}) {
+  if (rows.length === 0) {
+    return <p>No riders placed.</p>;
+  }
+  const positions = positionsOf(rows);
+  return (
+    <ol className="finish-order__list">
+      {rows.map((row, index) => (
+        <li key={row.entryId}>
+          {positions[index]}. {nameOf(row.entryId)}
+        </li>
+      ))}
+    </ol>
   );
 }

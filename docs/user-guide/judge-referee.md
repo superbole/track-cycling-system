@@ -61,3 +61,7 @@ You can sign off a provisional race, and confirm record flags with it. If you we
 ## Screenshots
 
 _TODO_
+
+### Drafts, conflicts and retries
+
+Sprint places and the final-lap order you have not saved are kept on the phone as **Not saved** drafts, with the same **Keep my draft / Use server copy** choice and **Not confirmed** retry described in the [Judge guide](judge.md#if-your-work-is-not-saved-yet). Lap gains and losses are added one at a time and never clash with a Judge saving a sprint; if a tap gets no answer, **Retry save** records it once.
