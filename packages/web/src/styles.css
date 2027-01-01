@@ -1319,6 +1319,109 @@ body {
   padding-left: 1.25rem;
 }
 
+/* Scratch / 1500m result entry: phone first, wider layouts get more room. */
+.finish-order {
+  max-width: 40rem;
+}
+
+.finish-order__section {
+  margin-top: 1.25rem;
+}
+
+.finish-order__field {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0.5rem 0;
+}
+
+.finish-order__field input {
+  min-height: 3rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--line-stronger);
+  border-radius: 0.65rem;
+  background: var(--surface-solid);
+  color: var(--ink);
+  font: inherit;
+  font-size: 1.25rem;
+}
+
+.finish-order__notice {
+  color: var(--text-ok);
+}
+
+.finish-order__list {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.5rem 0;
+  padding: 0;
+  list-style: none;
+}
+
+.finish-order__row {
+  display: grid;
+  grid-template-columns: 3rem 1fr;
+  gap: 0.35rem 0.75rem;
+  align-items: center;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.65rem;
+  background: var(--surface-solid);
+}
+
+.finish-order__place {
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: var(--brand);
+}
+
+.finish-order__actions {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.finish-order__actions .button {
+  min-width: 3.5rem;
+  min-height: 2.75rem;
+  margin-top: 0;
+}
+
+.finish-order__actions .button[aria-pressed="true"] {
+  background: var(--brand);
+  color: var(--text-on-brand);
+}
+
+.finish-order__pick {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.finish-order__pick-button {
+  width: 100%;
+  justify-self: stretch;
+  margin-top: 0;
+  text-align: left;
+}
+
+@media (min-width: 900px) {
+  .finish-order {
+    max-width: 64rem;
+  }
+
+  .finish-order__row {
+    grid-template-columns: 3rem 1fr auto;
+  }
+
+  .finish-order__actions {
+    grid-column: auto;
+  }
+}
+
 /* Combined live screen (#40). Phone first; big screen at 1200px+. Tokens only. */
 .live {
   min-height: 100vh;

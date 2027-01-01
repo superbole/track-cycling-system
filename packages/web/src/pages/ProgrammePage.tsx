@@ -1033,6 +1033,16 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                           Results
                         </a>
                       ) : null}
+                      {(race.discipline === "scratch" || race.discipline === "1500m") &&
+                      (canPerform(roles, "enter_finishing_order") ||
+                        canPerform(roles, "enter_manual_1500m_times")) ? (
+                        <a
+                          href={`/meetings/${page.meeting.id}/races/${race.id}/finish-order`}
+                          className="button button--ghost button--small"
+                        >
+                          Enter
+                        </a>
+                      ) : null}
                       {race.discipline === "points" &&
                       (canPerform(roles, "enter_sprint_places") ||
                         canPerform(roles, "record_lap_gain_loss")) ? (
