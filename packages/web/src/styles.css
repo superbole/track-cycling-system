@@ -1110,6 +1110,84 @@ body {
   color: var(--muted);
 }
 
+/* Points Race entry (issue #33) */
+.points-pad {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(3.25rem, 1fr));
+  gap: 0.5rem;
+  margin: 0.75rem 0;
+}
+.points-pad__rider {
+  margin-top: 0;
+  justify-self: stretch;
+  min-height: 3rem;
+}
+.points-slots {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 0.5rem;
+}
+.points-slot {
+  justify-self: stretch;
+  margin-top: 0;
+  min-height: 3rem;
+}
+.points-slot--active {
+  border-width: 3px;
+  background: var(--surface-warn);
+}
+.points-order {
+  list-style: none;
+  padding: 0;
+  margin: 0.5rem 0;
+}
+.points-order__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.35rem 0;
+  border-bottom: 1px solid var(--line-stronger);
+}
+.points-order__place {
+  min-width: 2rem;
+  font-weight: 700;
+}
+.points-order__rider {
+  flex: 1 1 8rem;
+}
+.points-order__actions {
+  display: flex;
+  gap: 0.35rem;
+  align-items: center;
+}
+.points-order__actions .button {
+  margin-top: 0;
+  min-width: 3rem;
+  padding: 0.5rem;
+}
+.points-order__input {
+  width: 3.5rem;
+  min-height: 3rem;
+  font: inherit;
+}
+.points-laps {
+  padding-left: 1.2rem;
+}
+@media (min-width: 900px) {
+  .points-slots {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
 /* Connection indicator (SPEC.md 6.4): colour plus text, never colour alone. */
 .connection-indicator {
   position: fixed;
@@ -1167,4 +1245,231 @@ body {
 .status--warning ul {
   margin: 0 0 0.5rem;
   padding-left: 1.25rem;
+}
+
+/* Combined live screen (#40). Phone first; big screen at 1200px+. Tokens only. */
+.live {
+  min-height: 100vh;
+  /* Bottom room so the connection indicator never covers the last row. */
+  padding: var(--space-4) var(--space-4) var(--space-6);
+  background: var(--live-bg);
+  color: var(--live-ink);
+  font-family: var(--live-font-family);
+  line-height: var(--line-height);
+}
+
+.live__meeting {
+  margin: 0;
+  color: var(--live-muted);
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.live__race {
+  margin: var(--space-1) 0;
+  font-size: 1.75rem;
+  line-height: 1.15;
+}
+
+.live__meta {
+  margin: 0 0 var(--space-3);
+  color: var(--live-muted);
+  font-size: 1.1rem;
+}
+
+.live__banner {
+  margin: 0 0 var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius);
+  font-size: 1.75rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-align: center;
+}
+
+.live__banner--provisional {
+  background: var(--live-provisional-bg);
+  color: var(--live-provisional-ink);
+}
+
+.live__banner--official {
+  background: var(--live-official-bg);
+  color: var(--live-official-ink);
+}
+
+.live__banner--corrected {
+  background: var(--live-corrected-bg);
+  color: var(--live-corrected-ink);
+}
+
+.live__banner--cancelled {
+  background: var(--live-cancelled-bg);
+  color: var(--live-cancelled-ink);
+}
+
+.live__banner--pending {
+  border: 3px solid var(--live-line);
+  background: var(--live-surface);
+  color: var(--live-ink);
+}
+
+.live__record {
+  margin: 0 0 var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius);
+  background: var(--live-record-bg);
+  color: var(--live-record-ink);
+  font-size: 1.35rem;
+  font-weight: 800;
+}
+
+.live__note,
+.live__notice,
+.live__empty,
+.live__sprint,
+.live__time {
+  margin: 0 0 var(--space-3);
+  font-size: 1.15rem;
+}
+
+.live__sprint,
+.live__time {
+  font-weight: 700;
+}
+
+.live__notice {
+  padding: var(--space-3);
+  border: 3px solid var(--live-line);
+  border-radius: var(--radius);
+}
+
+.live__panel {
+  margin-bottom: var(--space-4);
+  padding: var(--space-3);
+  border: 2px solid var(--live-line);
+  border-radius: var(--radius);
+  background: var(--live-surface);
+}
+
+.live__heading {
+  margin: 0 0 var(--space-2);
+  font-size: 1.35rem;
+}
+
+.live__next {
+  margin: 0;
+  padding-left: var(--space-5);
+  font-size: 1.15rem;
+}
+
+.live__next li {
+  padding: var(--space-1) 0;
+}
+
+.live-table {
+  width: 100%;
+  margin-bottom: var(--space-3);
+  border-collapse: collapse;
+  font-size: 1.15rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.live-table__caption {
+  padding: var(--space-1) 0 var(--space-2);
+  font-size: 1.2rem;
+  font-weight: 800;
+  text-align: left;
+}
+
+.live-table th,
+.live-table td {
+  padding: var(--space-2);
+  border-bottom: 1px solid var(--live-line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.live-table thead th {
+  color: var(--live-muted);
+  font-size: 0.95rem;
+}
+
+.live-table__pos,
+.live-table__pts {
+  font-size: 1.35rem;
+  font-weight: 800;
+}
+
+.live-table__name {
+  font-weight: 700;
+}
+
+.live-table__sub {
+  display: block;
+  color: var(--live-muted);
+  font-size: 0.95rem;
+  font-weight: 400;
+}
+
+/* Category and province/club get their own columns on wider screens. */
+.live-table__wide {
+  display: none;
+}
+
+@media (min-width: 900px) {
+  .live-table__wide {
+    display: table-cell;
+  }
+
+  .live-table__sub {
+    display: none;
+  }
+}
+
+/* Big screen / projector: large type for the back of the infield. */
+@media (min-width: 1200px) {
+  .live {
+    padding: var(--space-5) var(--space-6);
+  }
+
+  .live__race {
+    font-size: 3.25rem;
+  }
+
+  .live__meta,
+  .live__meeting {
+    font-size: 1.5rem;
+  }
+
+  .live__banner {
+    font-size: 3rem;
+  }
+
+  .live__record {
+    font-size: 2rem;
+  }
+
+  .live-table,
+  .live__next,
+  .live__note,
+  .live__sprint,
+  .live__time,
+  .live__empty {
+    font-size: 1.9rem;
+  }
+
+  .live-table thead th {
+    font-size: 1.3rem;
+  }
+
+  .live-table__pos,
+  .live-table__pts {
+    font-size: 2.2rem;
+  }
+
+  .live__heading {
+    font-size: 2rem;
+  }
 }

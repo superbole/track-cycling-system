@@ -55,6 +55,15 @@ RUN npm ci --omit=dev \
 # -----------------------------------------------------------------------------
 FROM node:${NODE_VERSION}-bookworm-slim AS runtime
 
+# The runtime only needs `node`. Remove the bundled npm, corepack and yarn: they
+# carry their own library copies (tar, cross-spawn, ...) that Trivy flags and
+# that are never used at runtime. A minimal `npm` shim is added back so the
+# documented `docker compose exec tcs npm run backup|restore` (SPEC.md 2.4) works.
+RUN rm -rf /usr/local/lib/node_modules /opt/yarn-* \
+    /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
+    /usr/local/bin/yarn /usr/local/bin/yarnpkg
+COPY --chmod=755 scripts/docker-npm-shim.sh /usr/local/bin/npm
+
 RUN groupadd --gid 10001 tcs \
   && useradd --uid 10001 --gid tcs --home-dir /app --shell /usr/sbin/nologin tcs \
   && mkdir -p /data /backup \

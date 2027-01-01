@@ -86,7 +86,7 @@ API: `GET /api/v1/programme/sample.csv`, `POST /api/v1/meetings/{id}/programme/i
 - If someone else changed the same entry first, the server returns **409 Conflict** with the current entry (including fresh `version` and `riderVersion`).
 - The app shows a **Conflict on save** banner with a one-line summary of the server copy (race number, name, entry version, rider version) above your draft. Choose **Keep my draft** (save again on top of the server version) or **Use server copy** (throw your draft away). There is no side-by-side field diff on this screen yet.
 - A half-entered rider form is kept on the phone as a draft marked **Not saved**. It survives a dropped connection, a page reload (the form reopens with your draft) and a conflict. It is deleted when you save, tap **Discard draft**, or log out, and is never sent automatically. If the server changed the entry since you started the draft, you are asked to **Keep my draft** or **Use server copy**.
-- If a save gets no answer, the page shows **Not confirmed** and your draft stays. Tap **Retry save**; it reuses the same idempotency key, so it cannot save twice (SPEC.md 6.4).
+- If a save gets no answer, or the server does not reply within 15 seconds, the page shows **Not confirmed** and your draft stays. Tap **Retry save**; it reuses the same idempotency key, so it cannot save twice (SPEC.md 6.4).
 
 #### Connection indicator and offline (V0.3)
 
@@ -150,12 +150,13 @@ API: `GET/PUT /api/v1/races/{id}/start-list`, `POST .../start-list/close` and `.
 #### Single-use role codes (API; screen to follow)
 
 - [x] Mint one code per slot for a role, for example three Judge codes, one PC code and one Commentator code: `POST /api/v1/meetings/{id}/slot-codes` with `{ role, slots, labels? }` (needs `Idempotency-Key`). Codes are not tied to a person.
+- [x] In the app, open **Officials and QR** and use **Single-use slot codes**: pick a role, set the number of slots, optionally label each one (a number such as "Judge 1" or initials; avoid full names, never phone numbers), then **Generate**. Each code shows as a QR with **Copy link**. Use **Re-issue slot** on a card to replace a lost code. Codes are shown only on this screen until you leave it, so print or share them first.
 - [x] The **first device that scans a code claims it**. The code is bound to that device, and every later scan, from any device, is refused with "This code has already been used".
 - [x] **Labels are optional.** Use the least information that helps: a number such as "Judge 1" or initials. Avoid full names and never enter phone numbers (POPIA).
 - [x] If a phone is lost, or the browser data is cleared, **Re-issue** that slot: the old code, its device binding and its sessions are ended and a fresh code is created.
 - [x] Single-use codes never appear on the printable QR sheet. The live screen keeps its anonymous read-only token.
 - [x] If a phone scans its own code a second time (for example after the login cookie was lost), it is still refused. Do not try again: **Re-issue** the slot and give the official the new code.
-- [x] Slot codes will replace the printable QR sheet. The sheet is removed in a follow-up once the mint screen ships.
+- [x] Slot codes will replace the printable QR sheet. The sheet is removed in a follow-up.
 - [ ] A mint screen in the app is still to come; until then use the API.
 
 QR login (API): scan opens `https://<host>/login#t=<token>` (fragment only). Writes use `Idempotency-Key`. Endpoints: `GET/POST/PATCH /api/v1/meetings/{id}/officials`, `GET .../officials/printable-qr-sheet`, `POST .../tokens/generate`, `POST /api/v1/tokens/{id}/revoke` (optional `reissue`).
