@@ -150,22 +150,44 @@ describe("applyRelegations — branch coverage", () => {
     expect(out.warnings).toEqual([]);
   });
 
-  it("names the actual final place when a conflict is at the last place", () => {
+  it("puts the first-relegated rider last when two riders are relegated to the last place", () => {
     const out = applyRelegations(placed, [
-      row("a", "REL", { relToPlace: 3 }),
-      row("b", "REL", { relToPlace: 3 }),
+      row("a", "REL", { relToPlace: 3, relSequence: 1 }),
+      row("b", "REL", { relToPlace: 3, relSequence: 2 }),
       row("c"),
     ]);
     expect(out.placed).toEqual([
       { entryId: "c", place: 1 },
-      { entryId: "a", place: 2 },
-      { entryId: "b", place: 3 },
+      { entryId: "b", place: 2 },
+      { entryId: "a", place: 3 },
     ]);
     const conflicts = out.warnings.filter((w) => w.code === "rel_place_conflict");
     expect(conflicts).toHaveLength(1);
     expect(conflicts[0]?.entryIds).toEqual(["b"]);
-    expect(conflicts[0]?.message).toContain("placed 3 instead");
+    expect(conflicts[0]?.message).toContain("placed 2 instead");
     expect(conflicts[0]?.message).not.toContain("placed 4");
+  });
+
+  it("reverses the order when the other rider was relegated first", () => {
+    const out = applyRelegations(placed, [
+      row("a", "REL", { relToPlace: 3, relSequence: 2 }),
+      row("b", "REL", { relToPlace: 3, relSequence: 1 }),
+      row("c"),
+    ]);
+    expect(out.placed.map((p) => p.entryId)).toEqual(["c", "a", "b"]);
+  });
+
+  it("puts the first-relegated rider lowest in a bunch that is not the last place", () => {
+    const field = [1, 2, 3, 4, 5].map((n) => ({ entryId: `r${n}`, place: n }));
+    const out = applyRelegations(field, [
+      row("r1", "REL", { relToPlace: 3, relSequence: 1 }),
+      row("r2", "REL", { relToPlace: 3, relSequence: 2 }),
+      row("r3"),
+      row("r4"),
+      row("r5"),
+    ]);
+    expect(out.placed.map((p) => p.entryId)).toEqual(["r3", "r4", "r2", "r1", "r5"]);
+    expect(out.warnings.map((w) => w.entryIds)).toEqual([["r1"]]);
   });
 
   it("never lets one relegation undo another (draw in place 1, two RELs to place 2)", () => {

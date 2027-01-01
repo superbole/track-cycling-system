@@ -314,7 +314,7 @@ export function recomputePointsRaceResults(db: SqliteDatabase, raceId: string): 
     db
       .prepare(
         `SELECT s.entry_id AS entryId, e.category_id AS categoryId, s.status,
-                s.rel_to_place AS relToPlace
+                s.rel_to_place AS relToPlace, s.rel_sequence AS relSequence
          FROM StartListEntry s JOIN Entry e ON e.id = s.entry_id
          WHERE s.race_id = ? ORDER BY s.start_position`,
       )
@@ -323,6 +323,7 @@ export function recomputePointsRaceResults(db: SqliteDatabase, raceId: string): 
       categoryId: string;
       status: ScoreRaceInput["startList"][number]["status"];
       relToPlace: number | null;
+      relSequence: number | null;
     }>
   ).map((r) => ({ ...r, wbcSequence: null }));
 
