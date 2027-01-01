@@ -51,7 +51,7 @@ test.describe("programme inline errors (#349)", () => {
     // Under a field: duplicate event number, then focus lands on the first invalid field.
     await page.getByRole("button", { name: "Add race", exact: true }).click();
     const editor = page.getByTestId("race-editor");
-    await editor.getByLabel("Event number").fill("1");
+    await editor.getByLabel("Event number", { exact: true }).fill("1");
     await editor.getByRole("button", { name: /^save/i }).click();
     const fieldError = page.getByTestId("race-event-no-error");
     await expect(fieldError).toContainText("already used");
@@ -161,13 +161,13 @@ test.describe("programme batch and duplicate (#361)", () => {
     // Duplicate prefills the Add race form with the next free event number.
     await page.getByTestId("duplicate-race-1").click();
     const editor = page.getByTestId("race-editor");
-    await expect(editor.getByLabel("Group name")).toHaveValue("Seed group");
-    await expect(editor.getByLabel("Event number")).toHaveValue("2");
+    await expect(editor.getByLabel("Group name", { exact: true })).toHaveValue("Seed group");
+    await expect(editor.getByLabel("Event number", { exact: true })).toHaveValue("2");
     await checkPage(page, testInfo, {
       name: "programme-duplicate-form",
       keyControls: [
-        editor.getByLabel("Event number"),
-        editor.getByLabel("Group name"),
+        editor.getByLabel("Event number", { exact: true }),
+        editor.getByLabel("Group name", { exact: true }),
         editor.getByRole("button", { name: /^save/i }),
       ],
       errors,

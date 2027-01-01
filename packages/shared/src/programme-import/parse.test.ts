@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CANONICAL_CATEGORIES, type CategoryResponse } from "../contracts/categories.js";
 import { parseCsvRows } from "../entries-csv/rfc4180.js";
-import { PROGRAMME_IMPORT_SAMPLE_CSV, parseProgrammeRows } from "./parse.js";
+import { PROGRAMME_IMPORT_SAMPLE_CSV, generateRaceGroupName, parseProgrammeRows } from "./parse.js";
 
 const categories = CANONICAL_CATEGORIES.map((c) => ({ ...c })) as unknown as CategoryResponse[];
 
@@ -129,5 +129,32 @@ describe("parseProgrammeRows", () => {
     expect(repeated.errors[0]).toMatchObject({ column: "categories" });
     const long = parse([`1,scratch,${"x".repeat(201)},Elite Men,10,km,`]);
     expect(long.errors[0]).toMatchObject({ column: "group_name" });
+  });
+});
+
+describe("generateRaceGroupName", () => {
+  it("keeps a single category name", () => {
+    expect(generateRaceGroupName(["Elite Men"])).toBe("Elite Men");
+  });
+  it("merges categories that share a final word", () => {
+    expect(generateRaceGroupName(["Elite Men", "U23 Men"])).toBe("Elite & U23 Men");
+    expect(generateRaceGroupName(["Elite Women", "U23 Women", "Junior Women"])).toBe(
+      "Elite & U23 & Junior Women",
+    );
+  });
+  it("joins unrelated categories with a slash", () => {
+    expect(generateRaceGroupName(["Elite Men", "U23 Women"])).toBe("Elite Men / U23 Women");
+  });
+  it("returns an empty string for no categories", () => {
+    expect(generateRaceGroupName([])).toBe("");
+  });
+  it("handles very long runs of spaces in linear time", () => {
+    const gap = " ".repeat(100_000);
+    const started = Date.now();
+    expect(generateRaceGroupName([`Elite${gap}Men`, `U23${gap}Men`])).toBe("Elite & U23 Men");
+    expect(generateRaceGroupName([`Elite${gap}Men`, `U23${gap}Women`])).toContain(" / ");
+    expect(generateRaceGroupName([`Elite${gap}`, `U23${gap}!`])).toContain(" / ");
+    // Generous limit: a backtracking regex would take far longer than this.
+    expect(Date.now() - started).toBeLessThan(5000);
   });
 });

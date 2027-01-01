@@ -121,9 +121,48 @@ function resolveCategory(
   return categories.find((c) => normalizeLabel(c.name) === normalized);
 }
 
-/** Group name used when the file leaves it empty (names joined, SPEC.md 7.3). */
+/**
+ * Shared group-name rule (issue #293): one category keeps its name ("Elite Men");
+ * several categories that end in the same word merge ("Elite & U23 Men"); any other
+ * combination joins the names with " / ". Used by the programme form and the importer.
+ */
 export function generateRaceGroupName(categoryNames: readonly string[]): string {
-  return categoryNames.join(" / ");
+  const names = categoryNames.map((name) => name.trim()).filter((name) => name !== "");
+  if (names.length <= 1) {
+    return names[0] ?? "";
+  }
+  const parts = names.map(splitLastWord);
+  const lastWords = parts.map((p) => p.last.toLowerCase());
+  const sharedSuffix = lastWords.every((word) => word === lastWords[0]);
+  const allMultiWord = parts.every((p) => p.stem !== "");
+  if (sharedSuffix && allMultiWord) {
+    const stems = parts.map((p) => p.stem);
+    return `${stems.join(" & ")} ${parts[0]!.last}`;
+  }
+  return names.join(" / ");
+}
+
+/**
+ * Split a trimmed name into everything before its last word and the last word,
+ * using a single linear scan (no backtracking regex on user-supplied text).
+ * `stem` is "" when the name is a single word.
+ */
+function splitLastWord(name: string): { stem: string; last: string } {
+  let end = name.length;
+  let i = end - 1;
+  while (i >= 0 && !isWhitespace(name.charCodeAt(i))) {
+    i -= 1;
+  }
+  const last = name.slice(i + 1, end);
+  end = i + 1;
+  while (end > 0 && isWhitespace(name.charCodeAt(end - 1))) {
+    end -= 1;
+  }
+  return { stem: name.slice(0, end), last };
+}
+
+function isWhitespace(code: number): boolean {
+  return code === 32 || (code >= 9 && code <= 13) || code === 160 || code === 0xfeff;
 }
 
 /**

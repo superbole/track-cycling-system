@@ -1191,6 +1191,25 @@ body {
   color: var(--muted);
 }
 
+.field-help {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.25rem;
+  margin-left: 0.25rem;
+}
+
+.field-help__button {
+  min-width: 2rem;
+  min-height: 2rem;
+  padding: 0 0.5rem;
+  border-radius: 999px;
+}
+
+.field-help__text {
+  flex-basis: 100%;
+}
+
 /* Points Race entry (issue #33) */
 .points-pad {
   display: grid;
