@@ -7,6 +7,7 @@ import {
 import type { SqliteDatabase } from "../db/open.js";
 import { utcNowIso } from "../db/time.js";
 import { RaceWriteError } from "../races/errors.js";
+import { recomputeFinishOrderRaceResults } from "./recompute.js";
 
 /** Scratch / 1500m result entry: FinishOrder, WinnerTime and the versions (SPEC.md 3.2, 6.1). */
 export type ResultsRaceState = {
@@ -293,6 +294,7 @@ export function applyFinishOrderPut(
   if (!bumpResults(db, raceId, "finish_order_version", expectedVersion)) {
     return null;
   }
+  recomputeFinishOrderRaceResults(db, raceId, { bumpVersion: false });
   return toFinishOrderResponse(db, raceId);
 }
 
@@ -344,5 +346,6 @@ export function applyWinnerTimePut(
   if (!bumpResults(db, raceId, "winner_time_version", expectedVersion)) {
     return null;
   }
+  recomputeFinishOrderRaceResults(db, raceId, { bumpVersion: false });
   return toFinishOrderResponse(db, raceId);
 }
