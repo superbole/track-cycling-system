@@ -35,6 +35,11 @@ import {
   UpdateRaceStatusInputSchema,
   PutStartListInputSchema,
   RaceResultsResponseSchema,
+  ReopenInputSchema,
+  SignOffGapsResponseSchema,
+  SignOffInputSchema,
+  SignOffResponseSchema,
+  SignOffVersionConflictResponseSchema,
   FinishOrderResponseSchema,
   FinishOrderVersionConflictResponseSchema,
   PutFinishOrderInputSchema,
@@ -85,6 +90,10 @@ import {
   type UpdateRaceStatusInput,
   type PutStartListInput,
   type RaceResultsResponse,
+  type ReopenInput,
+  type SignOffGap,
+  type SignOffInput,
+  type SignOffResponse,
   type FinishOrderResponse,
   type PutFinishOrderInput,
   type PutWinnerTimeInput,
@@ -977,6 +986,88 @@ export async function putFinalLapOrder(
 export async function fetchBackupStatus(): Promise<BackupStatusResponse> {
   return requestJson("/api/v1/admin/backup/status", { method: "GET" }, (data) =>
     BackupStatusResponseSchema.parse(data),
+  );
+}
+
+/** 409 from sign-off: the results changed under the official, or gaps need confirming. */
+export type SignOffConflictError =
+  | (ApiError & { code: "results_version_conflict"; results: RaceResultsResponse })
+  | (ApiError & { code: "sign_off_gaps_unconfirmed"; gaps: SignOffGap[] });
+
+export function isSignOffConflict(error: unknown): error is SignOffConflictError {
+  return (
+    isApiError(error) &&
+    error.status === 409 &&
+    ((error.code === "results_version_conflict" && "results" in error) ||
+      (error.code === "sign_off_gaps_unconfirmed" && "gaps" in error))
+  );
+}
+
+/** POST /races/{id}/sign-off (SPEC.md 4.7, 6.1). Throws a SignOffConflictError on 409 conflicts. */
+export async function signOffRace(
+  raceId: string,
+  input: SignOffInput,
+  idempotencyKey: string,
+): Promise<SignOffResponse> {
+  const body = SignOffInputSchema.parse(input);
+  const response = await fetch(`/api/v1/races/${encodeId(raceId)}/sign-off`, {
+    method: "POST",
+    credentials: "same-origin",
+    body: JSON.stringify(body),
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      [IDEMPOTENCY_KEY_HEADER]: idempotencyKey,
+    },
+  });
+  if (response.status === 409) {
+    const raw: unknown = await response.json();
+    const version = SignOffVersionConflictResponseSchema.safeParse(raw);
+    if (version.success) {
+      throw {
+        status: 409,
+        code: "results_version_conflict",
+        message: version.data.error.message,
+        results: version.data.results,
+      } satisfies SignOffConflictError;
+    }
+    const gaps = SignOffGapsResponseSchema.safeParse(raw);
+    if (gaps.success) {
+      throw {
+        status: 409,
+        code: "sign_off_gaps_unconfirmed",
+        message: gaps.data.error.message,
+        gaps: gaps.data.gaps,
+      } satisfies SignOffConflictError;
+    }
+    throw await parseError(
+      new Response(JSON.stringify(raw), {
+        status: 409,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+  }
+  if (!response.ok) {
+    throw await parseError(response);
+  }
+  return SignOffResponseSchema.parse(await response.json());
+}
+
+/** POST /races/{id}/reopen: PC only, official → corrected, reason audited. */
+export async function reopenRace(
+  raceId: string,
+  input: ReopenInput,
+  idempotencyKey: string,
+): Promise<RaceResponse> {
+  const body = ReopenInputSchema.parse(input);
+  return requestJson(
+    `/api/v1/races/${encodeId(raceId)}/reopen`,
+    {
+      method: "POST",
+      body: JSON.stringify(body),
+      headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey },
+    },
+    (data) => RaceResponseSchema.parse(data),
   );
 }
 

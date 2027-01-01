@@ -1347,6 +1347,85 @@ body {
   padding-left: 1.25rem;
 }
 
+.signoff {
+  margin: 1rem 0;
+  padding: 1rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 0.75rem;
+  background: var(--surface-solid);
+}
+
+.signoff h2 {
+  margin: 0 0 0.5rem;
+}
+
+.signoff__state {
+  display: inline-block;
+  margin: 0 0 0.75rem;
+  padding: 0.4rem 0.8rem;
+  border: 2px solid var(--line-stronger);
+  border-radius: 0.5rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.signoff__state[data-state="provisional"] {
+  border-color: var(--warn-line);
+  background: var(--surface-warn);
+}
+
+.signoff__state[data-state="official"] {
+  border-color: var(--ok-line);
+  background: var(--surface-ok);
+  color: var(--text-ok);
+}
+
+.signoff__state[data-state="cancelled"] {
+  border-color: var(--danger);
+  background: var(--surface-danger);
+  color: var(--text-danger);
+}
+
+.signoff__actions {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.signoff__actions .button {
+  justify-self: stretch;
+  min-height: var(--tap-target);
+}
+
+.signoff__check {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  min-height: var(--tap-target);
+}
+
+.signoff__check input {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+
+.signoff__gaps {
+  padding: 0.75rem 1rem;
+  border: 2px solid var(--warn-line);
+  border-radius: 0.65rem;
+  background: var(--surface-warn);
+}
+
+.signoff__gaps ul {
+  margin: 0 0 0.5rem;
+  padding-left: 1.25rem;
+}
+
+@media (min-width: 720px) {
+  .signoff__actions .button {
+    justify-self: start;
+  }
+}
+
 /* Scratch / 1500m result entry: phone first, wider layouts get more room. */
 .finish-order {
   max-width: 40rem;

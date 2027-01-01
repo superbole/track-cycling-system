@@ -56,7 +56,9 @@ The same legend is shown under the start list on officials' screens. Use the **R
 
 ### Signing off
 
-You can sign off a provisional race, and confirm record flags with it. If you were looking at older results the sign-off is refused and you see the new ones. If riders are missing from the final-lap order or have no place, you are shown the list and must confirm it before signing off; the confirmation is audited. Once official, the race is locked for everyone: only the PC can reopen it. You cannot reopen. The sign-off screen itself is a later release.
+You can sign off a provisional race, and confirm record flags with it. If you were looking at older results the sign-off is refused and you see the new ones. If riders are missing from the final-lap order or have no place, you are shown the list and must confirm it before signing off; the confirmation is audited. Once official, the race is locked for everyone: only the PC can reopen it. You cannot reopen.
+
+On the results page (**Programme** → **Results**), the **Race state** box shows the state. While the race is **Provisional**, tap **Sign off as official**. If a 1500m record flag is waiting, tick **Confirm the record flags** first. If the page lists gaps, tick the confirmation and tap the button again. If you are told the results changed, check the new results, then sign off again.
 
 ## Screenshots
 
