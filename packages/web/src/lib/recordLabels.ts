@@ -19,7 +19,7 @@ export function formatWinnerTime(ms: number | null): string {
 }
 
 /** A flag is pending ("Record? — awaiting sign-off") until the PC or Judge Referee confirms it. */
-export function recordCell(row: RaceResultRow): string {
+export function recordCell(row: Pick<RaceResultRow, "recordFlag" | "recordSignedOff">): string {
   if (row.recordFlag === "none") return "";
   const label = RECORD_FLAG_LABELS[row.recordFlag];
   return row.recordSignedOff ? `${label} (signed off)` : `Record? — awaiting sign-off (${label})`;

@@ -12,6 +12,8 @@ export type SeedData = {
   programmeMeetingId: string;
   /** Login URL (with `#t=` token) for a real Race Secretary session on `meetingId`. */
   officialLoginUrl: string;
+  /** Points Race (Elite Women) in racing status, used by the entry and live screen specs. */
+  pointsRaceId: string;
 };
 
 const ADMIN_PASSWORD = "e2e-only-admin-password";
@@ -208,11 +210,87 @@ export default async function globalSetup(config: FullConfig) {
     "create programme entry",
   );
 
+  // Points Race with a closed start list, moved to racing, for the entry screens (#33).
+  // Kept in Elite Women so the Elite Men add-rider form (#324) is not locked by a racing
+  // programme; the live screen specs see this race as the current one.
+  const riderNumbers = ["11", "12", "13", "14", "15"];
+  for (const raceNumber of riderNumbers) {
+    await expectOk(
+      await api.post(`/api/v1/meetings/${meetingId}/entries`, {
+        headers: { "Idempotency-Key": key() },
+        data: {
+          raceNumber,
+          firstName: `Pointsrider${raceNumber}`,
+          lastName: "Sample",
+          gender: "W",
+          categoryId: "elite-women",
+          events: ["points"],
+        },
+      }),
+      `create points entry ${raceNumber}`,
+    );
+  }
+  const race = await expectOk(
+    await api.post(`/api/v1/meetings/${meetingId}/races`, {
+      headers: { "Idempotency-Key": key() },
+      data: {
+        eventNo: 1,
+        day: 1,
+        discipline: "points",
+        raceGroup: "Elite Women Points",
+        categories: ["elite-women"],
+        distanceValue: 10,
+        distanceUnit: "km",
+        sprintIntervalLaps: 10,
+      },
+    }),
+    "create points race",
+  );
+  const pointsRaceId = String(race.id);
+  const startList = await expectOk(
+    await api.put(`/api/v1/races/${pointsRaceId}/start-list`, {
+      headers: { "Idempotency-Key": key() },
+      data: { entries: [], seed: true, version: Number(race.version) },
+    }),
+    "seed start list",
+  );
+  void startList;
+  const closed = await expectOk(
+    await api.post(`/api/v1/races/${pointsRaceId}/start-list/close`, {
+      headers: { "Idempotency-Key": key() },
+      data: {
+        version: Number((await (await api.get(`/api/v1/races/${pointsRaceId}`)).json()).version),
+      },
+    }),
+    "close start list",
+  );
+  // Race Secretary cannot start a race (SPEC.md 5.6); act as Judge for this one step.
+  await expectOk(
+    await api.post("/api/v1/admin/demo/switch-role", { data: { role: "judge" } }),
+    "switch demo role to judge",
+  );
+  await expectOk(
+    await api.patch(`/api/v1/races/${pointsRaceId}/status`, {
+      headers: { "Idempotency-Key": key() },
+      data: { status: "racing", version: Number(closed.version) },
+    }),
+    "start race",
+  );
+  await expectOk(
+    await api.post("/api/v1/admin/demo/switch-role", { data: { role: "race_secretary" } }),
+    "switch demo role back",
+  );
+
   mkdirSync(path.dirname(AUTH_STATE_PATH), { recursive: true });
   await api.storageState({ path: AUTH_STATE_PATH });
   writeFileSync(
     SEED_PATH,
-    JSON.stringify({ meetingId, programmeMeetingId, officialLoginUrl } satisfies SeedData),
+    JSON.stringify({
+      meetingId,
+      programmeMeetingId,
+      officialLoginUrl,
+      pointsRaceId,
+    } satisfies SeedData),
   );
   await api.dispose();
 }

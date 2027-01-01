@@ -85,4 +85,19 @@
   --live-ink: var(--text-on-brand);
   --live-accent: var(--ok);
   --live-font-family: var(--font-family);
+
+  /* Live screen state banners and panels (colour is always paired with a text label) */
+  --live-surface: #0f2a20;
+  --live-line: #5f8f79;
+  --live-muted: #c9dfd3;
+  --live-provisional-bg: #ffbf3c;
+  --live-provisional-ink: #2a1b00;
+  --live-official-bg: #2ecc71;
+  --live-official-ink: #04210f;
+  --live-corrected-bg: #7db4ff;
+  --live-corrected-ink: #04183a;
+  --live-cancelled-bg: #ff7b7b;
+  --live-cancelled-ink: #3a0505;
+  --live-record-bg: #ffffff;
+  --live-record-ink: #12241c;
 }
