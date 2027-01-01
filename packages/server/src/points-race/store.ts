@@ -309,7 +309,11 @@ export function applyFinalLapOrderPut(
  * its RaceResult rows. Bumps `Race.results_version` exactly once (SPEC.md 6.1).
  * Call inside the write's transaction.
  */
-export function recomputePointsRaceResults(db: SqliteDatabase, raceId: string): number {
+export function recomputePointsRaceResults(
+  db: SqliteDatabase,
+  raceId: string,
+  options: { bumpVersion?: boolean } = {},
+): number {
   const race = loadPointsRace(db, raceId);
   const meeting = getMeetingById(db, race.meetingId);
   if (!meeting) throw new PointsRaceError("not_found", 404, "Meeting not found");
@@ -392,7 +396,7 @@ export function recomputePointsRaceResults(db: SqliteDatabase, raceId: string): 
     winnerTimeMs: null,
     records: [],
   };
-  replaceRaceResults(db, raceId, scoreRace(input).results);
+  replaceRaceResults(db, raceId, scoreRace(input).results, options);
   return (
     db.prepare(`SELECT results_version AS v FROM Race WHERE id = ?`).get(raceId) as { v: number }
   ).v;

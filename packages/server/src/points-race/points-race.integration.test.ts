@@ -622,3 +622,120 @@ describe("Points Race entry (issue #33, server slice)", () => {
     }
   });
 });
+
+describe("Combined Points Race stores split results (issue #36)", () => {
+  it("returns overall, category and U23 places from API writes, and rescoring follows a status change", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = newMeeting(db, "Combined Split Meeting");
+      const pc = await officialCookie(db, paths, sessionSecret, meeting.id, ["pc"], "Synthetic PC");
+      const referee = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["judge_referee"],
+        "Synthetic Referee",
+      );
+      const race = await createRace(app, meeting.id, pc);
+      const spec: Array<[string, string]> = [
+        ["21", "elite-men"],
+        ["22", "u23-men"],
+        ["23", "elite-men"],
+        ["24", "u23-men"],
+      ];
+      const ids: Record<string, string> = {};
+      for (const [n, category] of spec) {
+        ids[n] = (await createEntry(app, meeting.id, pc, n, category)).id;
+        db.prepare(
+          `INSERT INTO StartListEntry (id, race_id, entry_id, start_position, version, created_at, updated_at)
+           VALUES (?, ?, ?, ?, 0, 'x', 'x')`,
+        ).run(`sl-${n}`, race.id, ids[n], Number(n));
+      }
+      db.prepare(`UPDATE Race SET status = 'racing' WHERE id = ?`).run(race.id);
+      const base = `/api/v1/races/${race.id}`;
+      const results = async () =>
+        RaceResultsResponseSchema.parse(
+          (
+            await app.inject({ method: "GET", url: `${base}/results`, headers: { cookie: pc } })
+          ).json(),
+        );
+
+      // Sprint points go by position across the line, whatever the category.
+      const sprint = await put(
+        app,
+        `${base}/sprints/1`,
+        pc,
+        {
+          firstEntryId: ids["21"],
+          secondEntryId: ids["22"],
+          thirdEntryId: ids["23"],
+          fourthEntryId: ids["24"],
+        },
+        0,
+      );
+      expect(sprint.statusCode).toBe(200);
+      const saved = await put(
+        app,
+        `${base}/final-lap-order`,
+        pc,
+        { entryIds: ["21", "22", "23", "24"].map((n) => ids[n]) },
+        0,
+      );
+      expect(saved.statusCode).toBe(200);
+
+      const body = await results();
+      expect(body.overall.map((r) => [r.raceNumber, r.overallPlace])).toEqual([
+        ["21", 1],
+        ["22", 2],
+        ["23", 3],
+        ["24", 4],
+      ]);
+      const elite = body.categories.find((c) => c.categoryId === "elite-men");
+      expect(elite?.results.map((r) => [r.raceNumber, r.categoryPlace])).toEqual([
+        ["21", 1],
+        ["22", 2],
+        ["23", 3],
+        ["24", 4],
+      ]);
+      const u23 = elite?.subClassifications.find((c) => c.categoryId === "u23-men");
+      expect(u23?.results.map((r) => [r.raceNumber, r.subClassificationPlace])).toEqual([
+        ["22", 1],
+        ["24", 2],
+      ]);
+      // SPEC.md 8.6 example 2: U23 rider 2nd overall behind one Elite.
+      expect(elite?.results[1]).toMatchObject({
+        overallPlace: 2,
+        categoryPlace: 2,
+        subClassificationPlace: 1,
+      });
+      expect(elite?.results[0]?.subClassificationPlace).toBeNull();
+
+      // A rider status change rescores and re-splits the stored results.
+      const dnf = await app.inject({
+        method: "PATCH",
+        url: `${base}/riders/${ids["22"]}/status`,
+        headers: {
+          cookie: referee,
+          [IDEMPOTENCY_KEY_HEADER]: key(),
+          [IF_MATCH_HEADER]: "0",
+        },
+        payload: { status: "DNF", version: 0 },
+      });
+      expect(dnf.statusCode).toBe(200);
+      const after = await results();
+      expect(after.resultsVersion).toBe(body.resultsVersion + 1);
+      expect(after.overall.find((r) => r.raceNumber === "22")?.overallPlace).toBeNull();
+      expect(after.overall.find((r) => r.raceNumber === "24")?.overallPlace).toBe(3);
+      const u23After = after.categories[0]?.subClassifications[0];
+      expect(u23After?.results.map((r) => [r.raceNumber, r.subClassificationPlace])).toEqual([
+        ["24", 1],
+        ["22", null],
+      ]);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+});

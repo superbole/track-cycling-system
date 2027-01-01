@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { recomputePointsRaceResults } from "../points-race/store.js";
 import { recomputeFinishOrderRaceResults } from "../results/recompute.js";
 import {
   type PutStartListInput,
@@ -322,7 +323,21 @@ export function applyStartListPut(
   if (versionConflict) {
     return null;
   }
+  // Riders added or removed change the field, so stored results must follow.
+  db.transaction(() => rescoreAfterStartListChange(db, raceId))();
   return toStartListResponse(db, raceId, includeCsaId);
+}
+
+/** Rescore a race already in results entry after its start list or a rider status changed. */
+function rescoreAfterStartListChange(db: SqliteDatabase, raceId: string): void {
+  const race = getRaceById(db, raceId);
+  if (race?.discipline === "points") {
+    if (["racing", "provisional", "corrected"].includes(race.status)) {
+      recomputePointsRaceResults(db, raceId, { bumpVersion: false });
+    }
+    return;
+  }
+  recomputeFinishOrderRaceResults(db, raceId, { bumpVersion: false });
 }
 
 export function applyStartListClose(
@@ -565,7 +580,7 @@ export function applyStartListRiderStatus(
     `UPDATE Race SET results_version = results_version + 1, updated_at = ? WHERE id = ?`,
   ).run(now, raceId);
   // Scratch and 1500m results depend on rider statuses (SPEC.md 4.5).
-  recomputeFinishOrderRaceResults(db, raceId, { bumpVersion: false });
+  rescoreAfterStartListChange(db, raceId);
 
   return toStartListResponse(db, raceId, includeCsaId);
 }
