@@ -5,13 +5,11 @@ import {
   IDEMPOTENCY_KEY_HEADER,
   OfficialsListResponseSchema,
   OfficialResponseSchema,
-  PrintableQrSheetResponseSchema,
   RevokeTokenResponseSchema,
 } from "@tcs/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import { listAuditEntries } from "../audit/index.js";
 import { buildApp } from "../app.js";
-import { utcNowIso } from "../db/time.js";
 import {
   SESSION_COOKIE_NAME,
   createMeeting,
@@ -332,162 +330,6 @@ describe("officials and QR routes (SPEC.md 5.6)", () => {
         payload: { personName: "Synthetic Official", roles: ["race_secretary"] },
       });
       expect(res.statusCode, JSON.stringify(res.json())).toBe(200);
-    } finally {
-      await app.close();
-      db.close();
-    }
-  });
-
-  it("audits printable QR sheet views with live token count", async () => {
-    const { db, sessionSecret, paths } = await openTestDb();
-    const keys = loadQrSigningKey(paths);
-    const meeting = await seedMeeting(db);
-    const judge = createOfficialWithRoles(db, {
-      meetingId: meeting.id,
-      personName: "Sheet Judge",
-      roles: ["judge"],
-    });
-    await issueQrToken(db, keys.privateKey, {
-      officialId: judge.id,
-      publicUrl: PUBLIC_URL,
-      actor: { role: "system_admin" },
-    });
-    const { cookie: rsCookie } = await officialSessionCookie(db, paths, sessionSecret, meeting.id, [
-      "race_secretary",
-    ]);
-    const app = await buildApp({
-      db,
-      resolveAuth: createResolveAuth({ getDb: () => db, sessionSecret }),
-      sessionSecret,
-      qrPublicKey: keys.publicKey,
-      qrPrivateKey: keys.privateKey,
-      cookieSecure: false,
-      publicUrl: PUBLIC_URL,
-    });
-    try {
-      const before = listAuditEntries(db, { action: "official.qr_sheet_view" }).total;
-      const sheet = await app.inject({
-        method: "GET",
-        url: `/api/v1/meetings/${meeting.id}/officials/printable-qr-sheet`,
-        headers: { cookie: rsCookie },
-      });
-      expect(sheet.statusCode).toBe(200);
-      const parsed = PrintableQrSheetResponseSchema.parse(sheet.json());
-      const withTokens = parsed.items.filter((item) => item.token !== null).length;
-      expect(withTokens).toBeGreaterThan(0);
-      const listed = listAuditEntries(db, { action: "official.qr_sheet_view" });
-      expect(listed.total).toBe(before + 1);
-      const entry = listed.entries[0];
-      expect(entry?.actorRole).toBe("race_secretary");
-      expect(entry?.after).toEqual({ tokensShown: withTokens });
-    } finally {
-      await app.close();
-      db.close();
-    }
-  });
-
-  it("writes official.qr_sheet_view when the printable sheet exposes active login links", async () => {
-    const { db, sessionSecret, paths } = await openTestDb();
-    const keys = loadQrSigningKey(paths);
-    const meeting = await seedMeeting(db);
-    const judge = createOfficialWithRoles(db, {
-      meetingId: meeting.id,
-      personName: "Audited Sheet Judge",
-      roles: ["judge"],
-    });
-    await issueQrToken(db, keys.privateKey, {
-      officialId: judge.id,
-      publicUrl: PUBLIC_URL,
-      actor: { role: "system_admin" },
-    });
-    const { cookie: rsCookie } = await officialSessionCookie(db, paths, sessionSecret, meeting.id, [
-      "race_secretary",
-    ]);
-    const app = await buildApp({
-      db,
-      resolveAuth: createResolveAuth({ getDb: () => db, sessionSecret }),
-      sessionSecret,
-      qrPublicKey: keys.publicKey,
-      qrPrivateKey: keys.privateKey,
-      cookieSecure: false,
-      publicUrl: PUBLIC_URL,
-    });
-    try {
-      const before = listAuditEntries(db, {
-        meetingId: meeting.id,
-        action: "official.qr_sheet_view",
-      }).total;
-      const sheet = await app.inject({
-        method: "GET",
-        url: `/api/v1/meetings/${meeting.id}/officials/printable-qr-sheet`,
-        headers: { cookie: rsCookie },
-      });
-      expect(sheet.statusCode).toBe(200);
-      const after = listAuditEntries(db, {
-        meetingId: meeting.id,
-        action: "official.qr_sheet_view",
-      }).total;
-      expect(after).toBe(before + 1);
-    } finally {
-      await app.close();
-      db.close();
-    }
-  });
-
-  it("omits expired tokens from the printable sheet", async () => {
-    const { db, sessionSecret, paths } = await openTestDb();
-    const keys = loadQrSigningKey(paths);
-    const meeting = await seedMeeting(db);
-    const judge = createOfficialWithRoles(db, {
-      meetingId: meeting.id,
-      personName: "Expired Judge",
-      roles: ["judge"],
-    });
-    const token = await issueQrToken(db, keys.privateKey, {
-      officialId: judge.id,
-      publicUrl: PUBLIC_URL,
-      actor: { role: "system_admin" },
-    });
-    db.prepare(`UPDATE QrToken SET expires_at = ? WHERE id = ?`).run(
-      utcNowIso(new Date(Date.now() - 60_000)),
-      token.id,
-    );
-    const { cookie: rsCookie } = await officialSessionCookie(db, paths, sessionSecret, meeting.id, [
-      "race_secretary",
-    ]);
-    const app = await buildApp({
-      db,
-      resolveAuth: createResolveAuth({ getDb: () => db, sessionSecret }),
-      sessionSecret,
-      qrPublicKey: keys.publicKey,
-      qrPrivateKey: keys.privateKey,
-      cookieSecure: false,
-      publicUrl: PUBLIC_URL,
-    });
-    try {
-      const auditBefore = listAuditEntries(db, {
-        meetingId: meeting.id,
-        action: "official.qr_sheet_view",
-      }).total;
-      const sheet = await app.inject({
-        method: "GET",
-        url: `/api/v1/meetings/${meeting.id}/officials/printable-qr-sheet`,
-        headers: { cookie: rsCookie },
-      });
-      expect(sheet.statusCode).toBe(200);
-      const parsed = PrintableQrSheetResponseSchema.parse(sheet.json());
-      const judgeRow = parsed.items.find((item) => item.officialId === judge.id);
-      expect(judgeRow?.token).toBeNull();
-      const tokensOnSheet = parsed.items.filter((item) => item.token !== null).length;
-      const auditAfter = listAuditEntries(db, {
-        meetingId: meeting.id,
-        action: "official.qr_sheet_view",
-      }).total;
-      if (tokensOnSheet === 0) {
-        expect(auditAfter).toBe(auditBefore);
-      } else {
-        expect(auditAfter).toBe(auditBefore + 1);
-      }
     } finally {
       await app.close();
       db.close();

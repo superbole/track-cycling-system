@@ -3,9 +3,9 @@ import {
   OFFICIAL_ROLES,
   canPerform,
   type AuthMeResponse,
+  type IssuedTokenResponse,
   type OfficialListItem,
   type OfficialRole,
-  type PrintableQrSheetResponse,
 } from "@tcs/shared";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
@@ -13,14 +13,13 @@ import {
   fetchAuthMe,
   fetchMeeting,
   fetchOfficials,
-  fetchPrintableQrSheet,
   generateOfficialToken,
   isApiError,
   revokeOfficialToken,
   updateOfficial,
 } from "../api";
 import { DemoRoleBanner } from "../components/DemoRoleBanner";
-import { QrLoginActions } from "../components/QrLoginActions";
+import { LoginCode } from "../components/LoginCode";
 import { SlotCodesPanel } from "../components/SlotCodesPanel";
 import { newIdempotencyKey } from "../lib/idempotency";
 import { resolveIdempotencyKey, type IdempotentWriteBinding } from "../lib/idempotentWrite";
@@ -46,8 +45,6 @@ type PageState =
 type EditorState =
   { kind: "closed" } | { kind: "create" } | { kind: "edit"; official: OfficialListItem };
 
-type PrintState = { kind: "closed" } | { kind: "open"; sheet: PrintableQrSheetResponse };
-
 type ConfirmState =
   | { kind: "closed" }
   | { kind: "revoke"; official: OfficialListItem; tokenId: string }
@@ -56,7 +53,7 @@ type ConfirmState =
 function officialDisplayName(official: OfficialListItem): string {
   return official.isLiveScreen
     ? "Combined live screen (anonymous)"
-    : (official.personName ?? "Unnamed official");
+    : (official.personName ?? official.token?.label ?? "this slot code");
 }
 
 function isOwnActiveSession(auth: AuthMeResponse, official: OfficialListItem): boolean {
@@ -80,12 +77,17 @@ function canInvalidateToken(auth: AuthMeResponse): boolean {
 export function OfficialsPage({ meetingId }: OfficialsPageProps) {
   const [page, setPage] = useState<PageState>({ kind: "loading" });
   const [editor, setEditor] = useState<EditorState>({ kind: "closed" });
-  const [print, setPrint] = useState<PrintState>({ kind: "closed" });
+  // The code just made for one official. A named person's code is not listed again.
+  const [issued, setIssued] = useState<{
+    who: string;
+    token: IssuedTokenResponse;
+    showAgain: boolean;
+  } | null>(null);
   const [confirm, setConfirm] = useState<ConfirmState>({ kind: "closed" });
   const [pending, setPending] = useState(false);
   const { writesBlocked } = useLiveStatus();
   const [formError, setFormError] = useState<string | null>(null);
-  // Errors from buttons outside a panel: a card's QR button, or the print-sheet button.
+  // Errors from a card's QR button, outside any panel.
   const [rowError, setRowError] = useState<{ target: string; message: string } | null>(null);
   const [personName, setPersonName] = useState("");
   const [roles, setRoles] = useState<OfficialRole[]>(["judge"]);
@@ -214,11 +216,23 @@ export function OfficialsPage({ meetingId }: OfficialsPageProps) {
     setRowError(null);
     try {
       const key = newIdempotencyKey();
+      let token: IssuedTokenResponse | null;
       if (official.token && !official.token.revokedAt) {
-        await revokeOfficialToken(official.token.tokenId, { reissue: true }, key);
+        token = (await revokeOfficialToken(official.token.tokenId, { reissue: true }, key))
+          .reissued;
       } else {
-        await generateOfficialToken(meetingId, official.id, key);
+        token = await generateOfficialToken(meetingId, official.id, key);
       }
+      // Before the reload: after re-issuing your own login the reload is refused.
+      setIssued(
+        token
+          ? {
+              who: officialDisplayName(official),
+              token,
+              showAgain: official.isLiveScreen || official.token?.singleUse === true,
+            }
+          : null,
+      );
       setConfirm({ kind: "closed" });
       await reload();
     } catch (error) {
@@ -258,23 +272,6 @@ export function OfficialsPage({ meetingId }: OfficialsPageProps) {
     }
   };
 
-  const onOpenPrintSheet = async () => {
-    setPending(true);
-    setFormError(null);
-    setRowError(null);
-    try {
-      const sheet = await fetchPrintableQrSheet(meetingId);
-      setPrint({ kind: "open", sheet });
-    } catch (error) {
-      setRowError({
-        target: "print",
-        message: isApiError(error) ? error.message : "Could not load printable sheet",
-      });
-    } finally {
-      setPending(false);
-    }
-  };
-
   if (page.kind === "loading") {
     return (
       <div className="shell">
@@ -306,7 +303,7 @@ export function OfficialsPage({ meetingId }: OfficialsPageProps) {
         <p className="shell__eyebrow">Officials and QR</p>
         <h1 className="shell__title">{page.meetingName}</h1>
         <p className="shell__lede">
-          Role assignments, printable login QR codes, and live-screen token (anonymous read-only).
+          Role assignments, login QR codes, and the read-only live screen code.
         </p>
         <p className="shell__nav">
           <a href="/">Home</a>
@@ -333,21 +330,8 @@ export function OfficialsPage({ meetingId }: OfficialsPageProps) {
             >
               Add official
             </button>
-            <button
-              className="button button--secondary"
-              type="button"
-              disabled={pending}
-              onClick={() => void onOpenPrintSheet()}
-              data-testid="open-print-sheet"
-            >
-              Printable QR sheet
-            </button>
           </div>
         </div>
-        <FormError
-          message={rowError?.target === "print" ? rowError.message : null}
-          testId="officials-print-error"
-        />
 
         {page.officials.filter((official) => !official.isLiveScreen).length === 0 ? (
           <p className="status__body" data-testid="officials-empty">
@@ -363,7 +347,7 @@ export function OfficialsPage({ meetingId }: OfficialsPageProps) {
                   <strong>
                     {official.isLiveScreen
                       ? "Combined live screen (anonymous)"
-                      : (official.personName ?? "Unnamed official")}
+                      : (official.personName ?? official.token?.label ?? "Slot code")}
                   </strong>
                   <p className="status__body">
                     {official.roles.map((role) => OFFICIAL_ROLE_LABELS[role]).join(", ")}
@@ -374,6 +358,9 @@ export function OfficialsPage({ meetingId }: OfficialsPageProps) {
                         <span className="status__body--error">Token revoked</span>
                       ) : (
                         <>
+                          {official.token.singleUse && !official.token.claimedAt
+                            ? "Not scanned yet · "
+                            : null}
                           Active sessions: <strong>{official.token.activeSessionCount}</strong>
                           {official.token.lastSeenAt
                             ? ` · Last seen ${new Date(official.token.lastSeenAt).toLocaleString()}`
@@ -533,63 +520,33 @@ export function OfficialsPage({ meetingId }: OfficialsPageProps) {
         </section>
       ) : null}
 
-      <SlotCodesPanel meetingId={meetingId} />
-
-      {print.kind === "open" ? (
-        <section className="status qr-sheet" data-testid="qr-sheet">
-          <h2 className="status__heading">Printable QR sheet — {print.sheet.meetingName}</h2>
-          <p className="status__body">
-            Print this page at home setup. Live screen uses the anonymous token card below.
+      {issued ? (
+        <section className="status qr-sheet" data-testid="issued-code">
+          <h2 className="status__heading">New login code for {issued.who}</h2>
+          <p className="status__body no-print">
+            {issued.showAgain
+              ? "To see it again later, use Show issued codes below."
+              : "Hand it out now: it is not shown again. If it gets lost, re-issue it."}
           </p>
-          <p className="status__body qr-sheet__warning" data-testid="qr-sheet-warning">
-            Opening a link signs this browser in as the official or live screen on that card. Use a
-            private window if you want to stay signed in as yourself.
-          </p>
-          <div className="qr-sheet__grid">
-            {print.sheet.items.map((item) => (
-              <article key={item.officialId} className="qr-print qr-sheet__card">
-                <h3 className="qr-sheet__title">
-                  {item.isLiveScreen ? "Combined live screen" : (item.personName ?? "Official")}
-                </h3>
-                <p className="status__body">
-                  {item.roles.map((role) => OFFICIAL_ROLE_LABELS[role]).join(", ")}
-                </p>
-                {item.token ? (
-                  <>
-                    <img
-                      className="qr-print__svg"
-                      alt=""
-                      src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(item.token.qrSvg)}`}
-                    />
-                    <p className="qr-print__url">{item.token.loginUrl}</p>
-                    <QrLoginActions
-                      showWarning={false}
-                      loginUrl={item.token.loginUrl}
-                      who={
-                        item.isLiveScreen
-                          ? "the combined live screen"
-                          : (item.personName ?? "this official")
-                      }
-                    />
-                  </>
-                ) : (
-                  <p className="status__body status__body--error">Generate a token first</p>
-                )}
-              </article>
-            ))}
+          <article className="qr-print qr-sheet__card">
+            <LoginCode login={issued.token} who={issued.who} />
+          </article>
+          <div className="form__actions">
+            <button className="button" type="button" onClick={() => window.print()}>
+              Print
+            </button>
+            <button
+              className="button button--secondary"
+              type="button"
+              onClick={() => setIssued(null)}
+            >
+              Close
+            </button>
           </div>
-          <button className="button" type="button" onClick={() => window.print()}>
-            Print
-          </button>
-          <button
-            className="button button--secondary"
-            type="button"
-            onClick={() => setPrint({ kind: "closed" })}
-          >
-            Close
-          </button>
         </section>
       ) : null}
+
+      <SlotCodesPanel meetingId={meetingId} />
     </div>
   );
 }
