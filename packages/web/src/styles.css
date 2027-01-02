@@ -712,6 +712,12 @@ body {
   background: var(--surface-warn);
 }
 
+.conflict .form__actions,
+.form + .status__heading,
+.button + .status__heading {
+  margin-top: var(--space-4);
+}
+
 .button {
   justify-self: start;
   margin-top: 0.35rem;
