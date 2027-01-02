@@ -1,6 +1,3 @@
-import { DeviceProofError, registerDeviceProofBodyHash } from "./auth/device-proof.js";
-import { registerPrivatePathGuard } from "./http/private-paths.js";
-import { registerSetupBundleRoutes } from "./setup-bundle/index.js";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import type { KeyObject } from "node:crypto";
@@ -31,6 +28,9 @@ import { registerSignOffRoutes } from "./sign-off/index.js";
 import { registerPointsRaceRoutes } from "./points-race/index.js";
 import { logMissingAuthConfiguration } from "./app-auth-warnings.js";
 import { registerSecurityHeaders } from "./security-headers.js";
+import { DeviceProofError, registerDeviceProofBodyHash } from "./auth/device-proof.js";
+import { registerPrivatePathGuard } from "./http/private-paths.js";
+import { registerSetupBundleRoutes } from "./setup-bundle/index.js";
 
 export type BuildAppOptions = {
   /** Absolute path to the built PWA (`packages/web/dist`). */
