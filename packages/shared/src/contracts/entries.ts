@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { CategoryGenderSchema, CategoryIdSchema } from "./categories.js";
-import { UuidSchema } from "./common.js";
+import { CorrectionReasonSchema, UuidSchema } from "./common.js";
 
 export const ENTRY_GENDER_NOT_SUPPORTED_MESSAGE =
   "Open/mixed gender (X) is not accepted for entries in V1; use M or W";
@@ -116,6 +116,8 @@ export const UpdateEntryInputSchema = z
     version: z.number().int().nonnegative().optional(),
     /** Rider row version the client last saw when editing embedded rider fields. */
     riderVersion: z.number().int().nonnegative().optional(),
+    /** Required when the change rescores a reopened race the rider is in (#504). */
+    reason: CorrectionReasonSchema.optional(),
   })
   .refine(
     (value) =>

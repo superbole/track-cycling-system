@@ -10,6 +10,7 @@ import {
 } from "@tcs/shared";
 import type { SqliteDatabase } from "../db/open.js";
 import { listRacesForMeeting, toRaceResponse } from "../races/store.js";
+import { assertCorrectionReason } from "../results/correction-reason.js";
 import { racesAffectedByEntryChange, type EntryResultChange } from "../results/rescore.js";
 import { getCategoryById, type EntryJoinRow } from "./store.js";
 import { EntryWriteError } from "./errors.js";
@@ -319,6 +320,21 @@ export function assertNoOfficialRaceAffected(
       ? `Race ${numbers} is official and this rider is in it. The PC must reopen it before the ${field} can change.`
       : `Races ${numbers} are official and this rider is in them. The PC must reopen them before the ${field} can change.`,
   );
+}
+
+/**
+ * An entry change that rescores a reopened race needs a reason, like every other change to one
+ * (SPEC.md 6.5 C, #504). Call inside the write's transaction.
+ */
+export function assertEntryCorrectionReason(
+  db: SqliteDatabase,
+  entryId: string,
+  change: EntryResultChange,
+  reason: string | undefined,
+): void {
+  for (const race of racesAffectedByEntryChange(db, entryId, change)) {
+    assertCorrectionReason(db, race.id, reason);
+  }
 }
 
 export function assertRiderPatchAllowed(

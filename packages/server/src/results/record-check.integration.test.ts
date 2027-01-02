@@ -381,8 +381,22 @@ describe("1500m record check wired into results (issue #37)", () => {
     // A name correction does not touch the result, so it stays open.
     expect((await patch({ firstName: "Corrected" })).statusCode).toBe(200);
 
-    ctx.db.prepare(`UPDATE Race SET status = 'provisional' WHERE id = ?`).run(race.id);
-    expect((await patch({ provinceOrClub: "WC" })).statusCode).toBe(200);
+    // Reopened: the change works the race out again, so it needs a reason (#504).
+    ctx.db.prepare(`UPDATE Race SET status = 'corrected' WHERE id = ?`).run(race.id);
+    const noReason = await patch({ provinceOrClub: "WC" });
+    expect(noReason.statusCode).toBe(400);
+    expect(noReason.json().error.code).toBe("correction_reason_required");
+    expect(await results(ctx, rs, race.id)).toMatchObject({
+      resultsVersion: before.resultsVersion,
+    });
+    const reason = "Wrong province on the entry";
+    expect((await patch({ provinceOrClub: "WC", reason })).statusCode).toBe(200);
+    const audit = ctx.db
+      .prepare(
+        `SELECT reason FROM AuditLog WHERE action = 'entry.correct' ORDER BY id DESC LIMIT 1`,
+      )
+      .get() as { reason: string | null };
+    expect(audit.reason).toBe(reason);
     expect((await results(ctx, rs, race.id)).overall[0]!.recordFlag).toBe("none");
   });
 

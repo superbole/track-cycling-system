@@ -95,7 +95,7 @@ Confirming a flag (`POST /api/v1/races/{id}/record-sign-off`, race `provisional`
 
 ## Audit
 
-Once a race is reopened (`corrected`), every change to its results, start list or rider statuses needs a reason, from every role. The server refuses it otherwise. The audit log itself is System Admin only.
+Once a race is reopened (`corrected`), every change to its results, start list or rider statuses needs a reason, from every role. So does changing the category of a rider in it on **Entries**, or the province or club of a rider in a reopened 1500: the form then shows a reason field. The server refuses it otherwise. The audit log itself is System Admin only.
 
 ## Screenshots
 

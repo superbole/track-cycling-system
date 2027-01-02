@@ -1,4 +1,4 @@
-import { CANONICAL_CATEGORIES, EntryOfficialResponseSchema } from "@tcs/shared";
+import { CANONICAL_CATEGORIES, EntryOfficialResponseSchema, RaceResponseSchema } from "@tcs/shared";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SAVE_TIMEOUT_MS } from "../lib/drafts";
@@ -256,6 +256,81 @@ describe("EntriesPage", () => {
     const firstKey = vi.mocked(api.updateEntry).mock.calls[0]?.[3];
     const secondKey = vi.mocked(api.updateEntry).mock.calls[1]?.[3];
     expect(firstKey).toBe(secondKey);
+  });
+
+  const race = (discipline: string, status: string) =>
+    RaceResponseSchema.parse({
+      id: "00000000-0000-4000-8000-000000000020",
+      meetingId,
+      eventNo: 1,
+      day: 1,
+      discipline,
+      round: null,
+      raceGroup: "Men",
+      categories: ["elite-men", "u23-men"],
+      distanceValue: 10,
+      distanceUnit: "km",
+      laps: 40,
+      riddenDistanceM: 10_000,
+      sprintIntervalLaps: discipline === "points" ? 10 : null,
+      startTime: null,
+      status,
+      cancelReason: null,
+      startListClosedAt: null,
+      version: 1,
+    });
+
+  it("asks for a reason when a category change affects a reopened race (#504)", async () => {
+    vi.mocked(api.fetchAuthMe).mockResolvedValue({
+      ...officialMe,
+      roles: ["pc"],
+      tokenRoles: ["pc"],
+    });
+    mockEntriesPageLoads();
+    vi.mocked(api.fetchRaces).mockResolvedValue({ races: [race("points", "corrected")] });
+    vi.mocked(api.updateEntry).mockResolvedValue({ ...sampleEntry, version: 1 });
+    render(<EntriesPage meetingId={meetingId} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    expect(screen.queryByTestId("correction-reason")).toBeNull();
+    // A club correction cannot change a Points Race.
+    fireEvent.change(screen.getByLabelText(/Province or club/i), { target: { value: "Club A" } });
+    expect(screen.queryByTestId("correction-reason")).toBeNull();
+
+    fireEvent.change(screen.getByLabelText("Category"), { target: { value: "u23-men" } });
+    fireEvent.change(screen.getByTestId("correction-reason"), {
+      target: { value: " Wrong category " },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(api.updateEntry).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(api.updateEntry).mock.calls[0]?.[2]).toEqual({
+      categoryId: "u23-men",
+      provinceOrClub: "Club A",
+      reason: "Wrong category",
+    });
+  });
+
+  it("shows and focuses the reason field when the server asks for one (#504)", async () => {
+    vi.mocked(api.fetchAuthMe).mockResolvedValue(officialMe);
+    mockEntriesPageLoads();
+    vi.mocked(api.updateEntry)
+      .mockRejectedValueOnce({
+        status: 400,
+        code: "correction_reason_required",
+        message: "This race was reopened. Give the reason for the correction.",
+      })
+      .mockResolvedValueOnce({ ...sampleEntry, version: 1 });
+    render(<EntriesPage meetingId={meetingId} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByLabelText(/Province or club/i), { target: { value: "WC" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    const field = await screen.findByTestId("correction-reason");
+    await waitFor(() => expect(field).toHaveFocus());
+    fireEvent.change(field, { target: { value: "Wrong province" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(api.updateEntry).toHaveBeenCalledTimes(2));
+    const [first, second] = vi.mocked(api.updateEntry).mock.calls;
+    expect(second?.[2]).toEqual({ provinceOrClub: "WC", reason: "Wrong province" });
+    expect(second?.[3]).not.toBe(first?.[3]);
   });
 
   it("shows conflict banner and preserves draft until reload", async () => {
