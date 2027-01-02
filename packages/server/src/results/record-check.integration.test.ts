@@ -634,6 +634,18 @@ describe("1500m record check wired into results (issue #37)", () => {
     expect(await flag()).toBe("national_equalled");
     expect((await results(ctx, judge, race.id)).overall[0]?.recordSignedOff).toBe(false);
 
+    // Provisional and corrected results follow a records change too (#492).
+    for (const [status, time, expected] of [
+      ["provisional", "1:50.00", "national_broken"],
+      ["corrected", "1:49.80", "national_equalled"],
+    ] as const) {
+      ctx.db.prepare(`UPDATE Race SET status = ? WHERE id = ?`).run(status, race.id);
+      const version = (await results(ctx, judge, race.id)).resultsVersion;
+      await importRecords(time);
+      expect(await flag()).toBe(expected);
+      expect((await results(ctx, judge, race.id)).resultsVersion).toBe(version + 1);
+    }
+
     // Official and cancelled results never change.
     for (const status of ["official", "cancelled"]) {
       ctx.db.prepare(`UPDATE Race SET status = ? WHERE id = ?`).run(status, race.id);
