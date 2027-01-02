@@ -20,16 +20,17 @@ cleanup() {
 }
 trap 'cleanup; rm -f "$HEALTH_FILE"' EXIT
 
-echo "==> Building ${IMAGE_TAG}"
-docker build -t "$IMAGE_TAG" .
-
-echo "==> Starting container on port ${HOST_PORT}"
 cleanup
 # Checked after the cleanup, so a container left by an earlier run does not count.
 if (exec 3<>"/dev/tcp/127.0.0.1/${HOST_PORT}") 2>/dev/null; then
   echo "Port ${HOST_PORT} is already in use. Choose another: TCS_SMOKE_PORT=18081 $0" >&2
   exit 1
 fi
+
+echo "==> Building ${IMAGE_TAG}"
+docker build -t "$IMAGE_TAG" .
+
+echo "==> Starting container on port ${HOST_PORT}"
 docker volume create "$VOLUME_NAME" >/dev/null
 docker run -d \
   --name "$CONTAINER_NAME" \
