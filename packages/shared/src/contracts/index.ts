@@ -411,6 +411,7 @@ export {
   SprintNoParamsSchema,
   SprintResultSchema,
   SprintWriteResponseSchema,
+  VoidLapEventInputSchema,
   type CreateLapEventInput,
   type FinalLapOrder,
   type FinalLapOrderWriteResponse,
@@ -422,3 +423,16 @@ export {
   type SprintResult,
   type SprintWriteResponse,
 } from "./points-race.js";
+
+export {
+  ReopenInputSchema,
+  SignOffGapSchema,
+  SignOffGapsResponseSchema,
+  SignOffInputSchema,
+  SignOffResponseSchema,
+  SignOffVersionConflictResponseSchema,
+  type ReopenInput,
+  type SignOffGap,
+  type SignOffInput,
+  type SignOffResponse,
+} from "./sign-off.js";

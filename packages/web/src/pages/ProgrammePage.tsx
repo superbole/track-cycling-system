@@ -5,6 +5,7 @@ import {
   canPerform,
   computeLaps,
   defaultSprintIntervalLaps,
+  generateRaceGroupName,
   suggestCombinedDistance,
   type AuthMeResponse,
   type CategoryResponse,
@@ -12,6 +13,7 @@ import {
   type RaceResponse,
 } from "@tcs/shared";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { FieldHelp } from "../components/FieldHelp";
 import { InlineError } from "../components/InlineError";
 import { ProgrammeBatchCreate } from "../components/ProgrammeBatchCreate";
 import { describedBy, focusFirstError, nextFreeEventNo } from "../lib/formErrors";
@@ -31,6 +33,7 @@ import {
   updateRaceStatus,
 } from "../api";
 import { DemoRoleBanner } from "../components/DemoRoleBanner";
+import { WorkflowChecklist } from "../components/WorkflowChecklist";
 import {
   canBuildProgramme,
   canChangeRaceStatus,
@@ -40,12 +43,22 @@ import {
 import { dropIndexFromPointer, moveItem } from "../lib/programmeReorder";
 import { effectiveOfficialRoles } from "../lib/entryPermissions";
 import { officialRolesEyebrow } from "../lib/officialRoleLabels.js";
+import { loadWorkflowExtras } from "../lib/meetingWorkflowData";
+import { populateOpenStartLists, type BulkRaceOutcome } from "../lib/startListBulk";
 import { canManageStartList } from "../lib/startListPermissions";
+import {
+  bulkPopulatePreview,
+  buildWorkflowSteps,
+  openStartListRaces,
+  type RaceListSummary,
+} from "../lib/workflowGuidance";
 import {
   clearIdempotentWriteBinding,
   resolveIdempotencyKey,
   type IdempotentWriteBinding,
 } from "../lib/idempotentWrite";
+import { OfflineNotice } from "../components/OfflineNotice.js";
+import { useLiveStatus } from "../live/liveContext.js";
 
 export type ProgrammePageProps = {
   meetingId: string;
@@ -59,9 +72,17 @@ type PageState =
       meeting: MeetingResponse;
       categories: CategoryResponse[];
       races: RaceResponse[];
+      entryCount: number | null;
+      summaries: Record<string, RaceListSummary>;
     }
   | { kind: "denied"; message: string }
   | { kind: "error"; message: string };
+
+type BulkState =
+  | { kind: "idle" }
+  | { kind: "confirm" }
+  | { kind: "running" }
+  | { kind: "done"; outcomes: BulkRaceOutcome[] };
 
 type EditorState = { kind: "closed" } | { kind: "create" } | { kind: "edit"; race: RaceResponse };
 
@@ -73,6 +94,8 @@ type RaceFormState = {
   eventNo: string;
   discipline: "points" | "scratch" | "1500m";
   raceGroup: string;
+  /** True once the official typed their own group name (or edits a saved race). */
+  raceGroupEdited: boolean;
   categoryIds: string[];
   distanceValue: string;
   distanceUnit: "m" | "km" | "laps";
@@ -91,6 +114,7 @@ function emptyForm(): RaceFormState {
     eventNo: "",
     discipline: "points",
     raceGroup: "",
+    raceGroupEdited: false,
     categoryIds: [],
     distanceValue: "",
     distanceUnit: "km",
@@ -103,11 +127,18 @@ function formFromRace(race: RaceResponse): RaceFormState {
     eventNo: String(race.eventNo),
     discipline: race.discipline,
     raceGroup: race.raceGroup,
+    raceGroupEdited: true,
     categoryIds: [...race.categories],
     distanceValue: String(race.distanceValue),
     distanceUnit: race.distanceUnit,
     sprintIntervalLaps: race.sprintIntervalLaps != null ? String(race.sprintIntervalLaps) : "",
   };
+}
+
+function suggestedGroupName(categories: CategoryResponse[], ids: string[]): string {
+  return generateRaceGroupName(
+    categories.filter((category) => ids.includes(category.id)).map((category) => category.name),
+  );
 }
 
 function categoryLabel(categories: CategoryResponse[], id: string): string {
@@ -147,6 +178,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
   const [cancelReasonInvalid, setCancelReasonInvalid] = useState(false);
   const [focusRequest, setFocusRequest] = useState<{ tick: number; scope: string } | null>(null);
   const [pending, setPending] = useState(false);
+  const { writesBlocked } = useLiveStatus();
   const [distanceDetailRaceId, setDistanceDetailRaceId] = useState<string | null>(null);
   const [cancelReason, setCancelReason] = useState("");
   const [statusRaceId, setStatusRaceId] = useState<string | null>(null);
@@ -155,6 +187,8 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
   const [shortenDistanceUnit, setShortenDistanceUnit] = useState<"m" | "km" | "laps">("km");
   const [shortenReason, setShortenReason] = useState("");
   const [shortenError, setShortenError] = useState<string | null>(null);
+  const [justPublished, setJustPublished] = useState(false);
+  const [bulk, setBulk] = useState<BulkState>({ kind: "idle" });
   const idempotencyBindingRef = useRef<IdempotentWriteBinding | null>(null);
   const [dragRaceId, setDragRaceId] = useState<string | null>(null);
   const tbodyRef = useRef<HTMLTableSectionElement | null>(null);
@@ -186,12 +220,14 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
         fetchMeetingCategories(scopedId),
         fetchRaces(scopedId),
       ]);
+      const extras = await loadWorkflowExtras(racesList.races, scopedId);
       setPage({
         kind: "ok",
         auth,
         meeting,
         categories: categories.categories,
         races: racesList.races,
+        ...extras,
       });
     } catch (error) {
       setPage({
@@ -321,7 +357,14 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
       } else {
         set.add(categoryId);
       }
-      return { ...current, categoryIds: [...set] };
+      const categoryIds = [...set];
+      return {
+        ...current,
+        categoryIds,
+        raceGroup: current.raceGroupEdited
+          ? current.raceGroup
+          : suggestedGroupName(page.kind === "ok" ? page.categories : [], categoryIds),
+      };
     });
   };
 
@@ -457,7 +500,8 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
 
   /** Move the race at `from` to `to` through one atomic server call (#297). */
   const reorderProgramme = async (from: number, to: number) => {
-    if (page.kind !== "ok" || from === to) {
+    // A drag can end after the connection dropped, so the disabled handle is not enough.
+    if (page.kind !== "ok" || from === to || writesBlocked) {
       return;
     }
     const next = moveItem(page.races, from, to);
@@ -531,6 +575,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
     clearAllErrors();
     try {
       await publishMeeting(page.meeting.id, binding.key, page.meeting.version);
+      setJustPublished(true);
       await load();
     } catch (error) {
       setPublishError(isApiError(error) ? error.message : "Publish failed");
@@ -603,6 +648,23 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
     }
   };
 
+  const runBulkPopulate = async () => {
+    if (page.kind !== "ok") {
+      return;
+    }
+    setBulk({ kind: "running" });
+    const targets = openStartListRaces(page.races, page.summaries).filter(
+      (race) => (page.summaries[race.id]?.missing ?? 0) > 0,
+    );
+    const outcomes = await populateOpenStartLists(
+      targets,
+      effectiveOfficialRoles(page.auth),
+      page.meeting.startListUseRailSides,
+    );
+    await load();
+    setBulk({ kind: "done", outcomes });
+  };
+
   const confirmCancel = async () => {
     if (page.kind !== "ok" || !statusRaceId) {
       return;
@@ -664,7 +726,20 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
     ["racing", "provisional", "official", "corrected"].includes(race.status),
   );
   const canStatus = canChangeRaceStatus(roles);
+  const published = Boolean(page.meeting.publishedAt);
+  const selectable = (race: RaceResponse, status: (typeof RACE_STATUSES)[number]): boolean =>
+    canSelectRaceStatusTarget(roles, race.status, status, published);
   const canShorten = canShortenPublishedRace(roles) && Boolean(page.meeting.publishedAt);
+  const workflowData = {
+    meeting: page.meeting,
+    races: page.races,
+    entryCount: page.entryCount,
+    summaries: page.summaries,
+  };
+  const preview = bulkPopulatePreview(page.races, page.summaries);
+  const canBulkPopulate = canToggleStartListSides && preview.riderCount > 0;
+  const startListsStep = buildWorkflowSteps(workflowData).find((step) => step.id === "prepare");
+  const showStartListNextStep = Boolean(page.meeting.publishedAt) && !startListsStep?.done;
 
   const isRaceSetupLocked = (race: RaceResponse): boolean =>
     race.status === "cancelled" || race.status === "official" || race.status === "corrected";
@@ -699,6 +774,31 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
         )}
       </header>
 
+      {justPublished && page.meeting.publishedAt ? (
+        <p
+          className="status__body workflow-notice"
+          role="status"
+          data-testid="publish-confirmation"
+        >
+          Programme published. Distances and programme setup are now locked.
+        </p>
+      ) : null}
+
+      <OfflineNotice />
+
+      <WorkflowChecklist data={workflowData} currentScreen="programme" />
+
+      {showStartListNextStep ? (
+        <section className="workflow-notice" data-testid="start-list-next-step">
+          <h2 className="status__heading">Next: add riders to each start list</h2>
+          <p className="status__body status__body--compact">
+            Publishing did not create any start lists. Open each race&apos;s{" "}
+            <strong>Start list</strong> below and tap <strong>Add riders</strong>, or add the
+            eligible riders to every open start list in one go.
+          </p>
+        </section>
+      ) : null}
+
       <section className="status" data-error-scope="toolbar">
         {canToggleStartListSides ? (
           <div className="programme-start-list-sides-wrap">
@@ -706,7 +806,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
               <input
                 type="checkbox"
                 checked={page.meeting.startListUseRailSides}
-                disabled={pending || startListSidesLocked}
+                disabled={pending || writesBlocked || startListSidesLocked}
                 aria-invalid={railError ? true : undefined}
                 aria-describedby={describedBy(railError && "rail-sides-error")}
                 onChange={(event) => void toggleStartListSides(event.target.checked)}
@@ -750,7 +850,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
               type="button"
               className="button button--secondary"
               onClick={() => void handlePublish()}
-              disabled={pending}
+              disabled={pending || writesBlocked}
             >
               Publish programme
             </button>
@@ -759,8 +859,117 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
         <InlineError id="publish-error" message={publishError} testId="publish-error" />
         <InlineError id="reorder-error" message={reorderError} testId="reorder-error" />
 
+        {canPublish ? (
+          <div className="workflow-notice" data-testid="publish-explainer">
+            <p className="status__body status__body--compact">
+              <strong>What publishing does</strong>
+            </p>
+            <p className="status__body status__body--compact">Locks for everyone:</p>
+            <ul className="workflow-notice__list">
+              <li>Adding or editing races, distances and sprint intervals</li>
+              <li>Meeting details</li>
+            </ul>
+            <p className="status__body status__body--compact">Does not lock:</p>
+            <ul className="workflow-notice__list">
+              <li>Entries (until a race&apos;s start list is closed)</li>
+              <li>Start lists, which you can prepare before or after publishing</li>
+            </ul>
+            <p className="status__body status__body--compact">
+              Publishing does not create start lists. Afterwards, open each race&apos;s Start list
+              and add the eligible riders.
+            </p>
+          </div>
+        ) : null}
+
+        {canBulkPopulate && bulk.kind === "idle" ? (
+          <div className="entries-toolbar">
+            <button
+              type="button"
+              className="button button--secondary"
+              data-testid="bulk-populate-open"
+              disabled={pending || writesBlocked}
+              onClick={() => setBulk({ kind: "confirm" })}
+            >
+              Add eligible riders to all open start lists
+            </button>
+          </div>
+        ) : null}
+
+        {bulk.kind === "confirm" ? (
+          <div
+            className="workflow-notice"
+            role="alertdialog"
+            aria-label="Confirm add riders"
+            data-testid="bulk-populate-confirm"
+          >
+            <p className="status__body">
+              Add {preview.riderCount} eligible rider{preview.riderCount === 1 ? "" : "s"} across{" "}
+              {preview.raceCount} open start list{preview.raceCount === 1 ? "" : "s"}? Riders
+              already listed keep their order and status. Closed lists are not changed.
+            </p>
+            <div className="entries-toolbar">
+              <button
+                type="button"
+                className="button"
+                data-testid="bulk-populate-confirm-button"
+                disabled={writesBlocked}
+                onClick={() => void runBulkPopulate()}
+              >
+                Add riders
+              </button>
+              <button
+                type="button"
+                className="button button--ghost"
+                autoFocus
+                onClick={() => setBulk({ kind: "idle" })}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        ) : null}
+
+        {bulk.kind === "running" ? (
+          <p className="status__body" role="status">
+            Adding riders to start lists…
+          </p>
+        ) : null}
+
+        {bulk.kind === "done" ? (
+          <div className="workflow-notice" role="status" data-testid="bulk-populate-result">
+            <p className="status__body">
+              Added {bulk.outcomes.reduce((sum, outcome) => sum + outcome.added, 0)} rider
+              {bulk.outcomes.reduce((sum, outcome) => sum + outcome.added, 0) === 1
+                ? ""
+                : "s"} to {bulk.outcomes.filter((outcome) => outcome.kind === "added").length} start
+              list
+              {bulk.outcomes.filter((outcome) => outcome.kind === "added").length === 1 ? "" : "s"}.
+            </p>
+            {bulk.outcomes.some(
+              (outcome) => outcome.kind === "failed" || outcome.kind === "skipped",
+            ) ? (
+              <ul className="workflow-notice__list">
+                {bulk.outcomes
+                  .filter((outcome) => outcome.kind === "failed" || outcome.kind === "skipped")
+                  .map((outcome) => (
+                    <li key={outcome.raceId}>
+                      Event {outcome.eventNo}: not changed. {outcome.message}
+                    </li>
+                  ))}
+              </ul>
+            ) : null}
+            <button
+              type="button"
+              className="button button--ghost"
+              onClick={() => setBulk({ kind: "idle" })}
+            >
+              Dismiss
+            </button>
+          </div>
+        ) : null}
+
         {page.races.length === 0 ? (
-          <p className="status__body">No races yet.</p>
+          <p className="status__body">No races yet. Tap Add race to start the programme.</p>
         ) : (
           <div className="entries-table-wrap programme-races">
             <table className="entries-table">
@@ -790,7 +999,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                           className="programme-drag-handle"
                           data-testid={`drag-handle-${race.eventNo}`}
                           aria-label={`Reorder event ${race.eventNo}: drag, or use arrow up and down keys`}
-                          disabled={pending}
+                          disabled={pending || writesBlocked}
                           onPointerDown={(event) => {
                             if (event.button !== 0) {
                               return;
@@ -809,7 +1018,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                           className="button button--ghost button--small programme-move-button"
                           data-testid={`move-up-${race.eventNo}`}
                           aria-label={`Move event ${race.eventNo} up`}
-                          disabled={pending || index === 0}
+                          disabled={pending || writesBlocked || index === 0}
                           onClick={() => void reorderProgramme(index, index - 1)}
                         >
                           ↑
@@ -819,7 +1028,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                           className="button button--ghost button--small programme-move-button"
                           data-testid={`move-down-${race.eventNo}`}
                           aria-label={`Move event ${race.eventNo} down`}
-                          disabled={pending || index === page.races.length - 1}
+                          disabled={pending || writesBlocked || index === page.races.length - 1}
                           onClick={() => void reorderProgramme(index, index + 1)}
                         >
                           ↓
@@ -833,7 +1042,16 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                           href={`/meetings/${page.meeting.id}/races/${race.id}/start-list`}
                           className="button button--ghost button--small"
                         >
-                          Open
+                          Start list
+                          {page.summaries[race.id] ? (
+                            <span className="start-list-link-count">
+                              {page.summaries[race.id]!.listed} rider
+                              {page.summaries[race.id]!.listed === 1 ? "" : "s"}
+                              {page.summaries[race.id]!.missing > 0
+                                ? `, ${page.summaries[race.id]!.missing} to add`
+                                : ""}
+                            </span>
+                          ) : null}
                         </a>
                       ) : null}
                       {canPerform(roles, "view_races") ? (
@@ -842,6 +1060,16 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                           className="button button--ghost button--small"
                         >
                           Results
+                        </a>
+                      ) : null}
+                      {(race.discipline === "scratch" || race.discipline === "1500m") &&
+                      (canPerform(roles, "enter_finishing_order") ||
+                        canPerform(roles, "enter_manual_1500m_times")) ? (
+                        <a
+                          href={`/meetings/${page.meeting.id}/races/${race.id}/finish-order`}
+                          className="button button--ghost button--small"
+                        >
+                          Enter
                         </a>
                       ) : null}
                       {race.discipline === "points" &&
@@ -902,7 +1130,12 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                       <select
                         className="input programme-status-select"
                         value={race.status}
-                        disabled={!canStatus || pending || race.status === "cancelled"}
+                        disabled={
+                          !canStatus ||
+                          pending ||
+                          writesBlocked ||
+                          !RACE_STATUSES.some((status) => selectable(race, status))
+                        }
                         onChange={(event) => {
                           const next = event.target.value;
                           if (
@@ -921,15 +1154,10 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                           rowError?.raceId === race.id && `race-row-error-${race.id}`,
                         )}
                       >
-                        {RACE_STATUSES.map((status) => (
-                          <option
-                            key={status}
-                            value={status}
-                            disabled={
-                              !canSelectRaceStatusTarget(roles, race.status, status) ||
-                              status === race.status
-                            }
-                          >
+                        {RACE_STATUSES.filter(
+                          (status) => status === race.status || selectable(race, status),
+                        ).map((status) => (
+                          <option key={status} value={status}>
                             {raceStatusLabel(status)}
                           </option>
                         ))}
@@ -1007,10 +1235,17 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
               inputMode="numeric"
               value={form.eventNo}
               aria-invalid={fieldErrors.eventNo ? true : undefined}
-              aria-describedby={describedBy(fieldErrors.eventNo && "race-event-no-error")}
+              aria-describedby={describedBy(
+                fieldErrors.eventNo && "race-event-no-error",
+                "help-event-no",
+              )}
               onChange={(event) => setForm({ ...form, eventNo: event.target.value })}
             />
           </label>
+          <FieldHelp id="help-event-no" label="Event number">
+            The race's number in the programme. It must be unique in this meeting and sets the
+            running order shown to officials and riders.
+          </FieldHelp>
           <InlineError
             id="race-event-no-error"
             message={fieldErrors.eventNo}
@@ -1039,10 +1274,44 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
               className="input"
               value={form.raceGroup}
               aria-invalid={fieldErrors.raceGroup ? true : undefined}
-              aria-describedby={describedBy(fieldErrors.raceGroup && "race-group-error")}
-              onChange={(event) => setForm({ ...form, raceGroup: event.target.value })}
+              aria-describedby={describedBy(
+                fieldErrors.raceGroup && "race-group-error",
+                "race-group-usage",
+                "help-race-group",
+              )}
+              onChange={(event) =>
+                setForm({ ...form, raceGroup: event.target.value, raceGroupEdited: true })
+              }
             />
           </label>
+          <FieldHelp id="help-race-group" label="Group name">
+            The display name for this race, for example "Elite &amp; U23 Men". It is built from the
+            categories you select and you can edit it.
+          </FieldHelp>
+          <p id="race-group-usage" className="status__body status__body--compact">
+            The group name is shown in the Programme table, the start-list heading and the live
+            screen. It does not decide who can ride: the Categories you select (and the discipline)
+            do.
+            {form.raceGroupEdited && form.categoryIds.length > 0 ? (
+              <>
+                {" "}
+                <button
+                  type="button"
+                  className="button button--ghost"
+                  data-testid="race-group-restore"
+                  onClick={() =>
+                    setForm((current) => ({
+                      ...current,
+                      raceGroup: suggestedGroupName(page.categories, current.categoryIds),
+                      raceGroupEdited: false,
+                    }))
+                  }
+                >
+                  Restore generated name
+                </button>
+              </>
+            ) : null}
+          </p>
           <InlineError
             id="race-group-error"
             message={fieldErrors.raceGroup}
@@ -1055,6 +1324,10 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
             tabIndex={fieldErrors.categories ? -1 : undefined}
           >
             <legend>Categories</legend>
+            <FieldHelp id="help-categories" label="Categories">
+              Riders in the selected categories are eligible for this race. Select more than one to
+              combine categories into a single race.
+            </FieldHelp>
             {page.categories.map((category) => (
               <label key={category.id} className="checkbox-row">
                 <input
@@ -1087,7 +1360,10 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                 inputMode="decimal"
                 value={form.distanceValue}
                 aria-invalid={fieldErrors.distance ? true : undefined}
-                aria-describedby={describedBy(fieldErrors.distance && "race-distance-error")}
+                aria-describedby={describedBy(
+                  fieldErrors.distance && "race-distance-error",
+                  "help-distance",
+                )}
                 onChange={(event) => setForm({ ...form, distanceValue: event.target.value })}
               />
             </label>
@@ -1109,6 +1385,10 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
               </select>
             </label>
           </div>
+          <FieldHelp id="help-distance" label="Distance and unit">
+            Race length in metres, kilometres or laps. Laps and ridden distance are worked out from
+            the track length. For combined categories the shortest distance is usually used.
+          </FieldHelp>
           <InlineError
             id="race-distance-error"
             message={fieldErrors.distance}
@@ -1123,27 +1403,34 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
             </p>
           ) : null}
           {form.discipline === "points" ? (
-            <label className="field">
-              <span>Sprint interval (laps, optional)</span>
-              <input
-                className="input"
-                inputMode="numeric"
-                placeholder={
-                  computedPreview?.defaultSprint != null
-                    ? String(computedPreview.defaultSprint)
-                    : ""
-                }
-                value={form.sprintIntervalLaps}
-                onChange={(event) => setForm({ ...form, sprintIntervalLaps: event.target.value })}
-              />
-            </label>
+            <>
+              <label className="field">
+                <span>Sprint interval (laps, optional)</span>
+                <input
+                  className="input"
+                  inputMode="numeric"
+                  placeholder={
+                    computedPreview?.defaultSprint != null
+                      ? String(computedPreview.defaultSprint)
+                      : ""
+                  }
+                  value={form.sprintIntervalLaps}
+                  aria-describedby="help-sprint"
+                  onChange={(event) => setForm({ ...form, sprintIntervalLaps: event.target.value })}
+                />
+              </label>
+              <FieldHelp id="help-sprint" label="Sprint interval">
+                A points sprint is scored every this many laps. Leave empty to use the default for
+                the track length.
+              </FieldHelp>
+            </>
           ) : null}
           <InlineError id="race-editor-error" message={editorError} testId="race-editor-error" />
           <div className="entries-toolbar">
             <button
               type="button"
               className="button"
-              disabled={pending}
+              disabled={pending || writesBlocked}
               onClick={() => void saveRace()}
             >
               Save race
@@ -1201,7 +1488,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
             <button
               type="button"
               className="button"
-              disabled={pending}
+              disabled={pending || writesBlocked}
               onClick={() => {
                 const race = page.races.find((item) => item.id === shortenRaceId);
                 if (race) {
@@ -1245,7 +1532,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
             <button
               type="button"
               className="button"
-              disabled={pending}
+              disabled={pending || writesBlocked}
               onClick={() => void confirmCancel()}
             >
               Confirm cancel

@@ -475,7 +475,11 @@ export function EntriesPage({ meetingId }: EntriesPageProps) {
             <p className="status__body" data-testid="entries-order-hint">
               Recommended order: build the programme first, then take entries.{" "}
               {hasProgramme(page.races) ? null : (
-                <a href={`/meetings/${meetingId}/programme`} data-testid="entries-programme-link">
+                <a
+                  href={`/meetings/${meetingId}/programme`}
+                  className="link-target"
+                  data-testid="entries-programme-link"
+                >
                   No races yet — open Programme
                 </a>
               )}

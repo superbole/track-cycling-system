@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { isOpenForResults, recomputePointsRaceResults } from "../points-race/store.js";
+import { recomputeFinishOrderRaceResults } from "../results/recompute.js";
 import {
   type PutStartListInput,
   type RaceStatus,
@@ -25,16 +27,19 @@ type StartListRow = {
   status: RiderStatusCode | null;
   statusNote: string | null;
   relToPlace: number | null;
+  relSequence: number | null;
+  wbcSequence: number | null;
   version: number;
 };
 
 const START_LIST_SELECT = `SELECT id, race_id AS raceId, entry_id AS entryId,
          start_position AS startPosition, start_side AS startSide,
-         status, status_note AS statusNote, rel_to_place AS relToPlace, version
+         status, status_note AS statusNote, rel_to_place AS relToPlace,
+         rel_sequence AS relSequence, wbc_sequence AS wbcSequence, version
   FROM StartListEntry`;
 
 function assertNotRaceLocked(status: RaceStatus): void {
-  if (status === "official" || status === "corrected" || status === "cancelled") {
+  if (status === "official" || status === "cancelled") {
     throw new RaceWriteError("race_locked", 409, "Race is locked");
   }
 }
@@ -279,8 +284,8 @@ export function applyStartListPut(
     const insert = db.prepare(
       `INSERT INTO StartListEntry (
          id, race_id, entry_id, start_position, start_side,
-         status, status_note, rel_to_place, version, created_at, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         status, status_note, rel_to_place, rel_sequence, wbc_sequence, version, created_at, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     for (const row of merged) {
       const prior = existingByEntry.get(row.entryId);
@@ -293,6 +298,8 @@ export function applyStartListPut(
         prior?.status ?? null,
         prior?.statusNote ?? null,
         prior?.relToPlace ?? null,
+        prior?.relSequence ?? null,
+        prior?.wbcSequence ?? null,
         (prior?.version ?? 0) + 1,
         now,
         now,
@@ -506,21 +513,66 @@ export function applyStartListRiderStatus(
     );
   }
 
+  // Record the order of relegation: a rider newly set to REL goes after every
+  // rider already relegated in this race; an existing REL keeps its slot.
+  let nextRelSequence: number | null = null;
+  if (nextStatus === "REL") {
+    nextRelSequence =
+      row.status === "REL" && row.relSequence !== null
+        ? row.relSequence
+        : ((
+            db
+              .prepare(`SELECT MAX(rel_sequence) AS m FROM StartListEntry WHERE race_id = ?`)
+              .get(raceId) as { m: number | null }
+          ).m ?? 0) + 1;
+  }
+
+  // Same for WBC: the first rider withdrawn is placed lowest (#18).
+  let nextWbcSequence: number | null = null;
+  if (nextStatus === "WBC") {
+    nextWbcSequence =
+      row.status === "WBC" && row.wbcSequence !== null
+        ? row.wbcSequence
+        : ((
+            db
+              .prepare(`SELECT MAX(wbc_sequence) AS m FROM StartListEntry WHERE race_id = ?`)
+              .get(raceId) as { m: number | null }
+          ).m ?? 0) + 1;
+  }
+
   const now = utcNowIso();
   const result = db
     .prepare(
       `UPDATE StartListEntry SET
-         status = ?, status_note = ?, rel_to_place = ?,
+         status = ?, status_note = ?, rel_to_place = ?, rel_sequence = ?, wbc_sequence = ?,
          version = version + 1, updated_at = ?
        WHERE race_id = ? AND entry_id = ? AND version = ?`,
     )
-    .run(nextStatus, nextNote, nextRel, now, raceId, entryId, expectedRowVersion);
+    .run(
+      nextStatus,
+      nextNote,
+      nextRel,
+      nextRelSequence,
+      nextWbcSequence,
+      now,
+      raceId,
+      entryId,
+      expectedRowVersion,
+    );
   if (result.changes === 0) {
     return null;
   }
   db.prepare(
     `UPDATE Race SET results_version = results_version + 1, updated_at = ? WHERE id = ?`,
   ).run(now, raceId);
+  // Results depend on rider statuses in every discipline (SPEC.md 4.5).
+  if (race.discipline === "points") {
+    if (isOpenForResults(race.status)) {
+      recomputePointsRaceResults(db, raceId, { bumpVersion: false });
+    }
+  } else {
+    recomputeFinishOrderRaceResults(db, raceId, { bumpVersion: false });
+  }
 
   return toStartListResponse(db, raceId, includeCsaId);
 }

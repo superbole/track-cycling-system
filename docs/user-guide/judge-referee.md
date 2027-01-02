@@ -54,8 +54,22 @@ The same legend is shown under the start list on officials' screens. Use the **R
 - [ ] Sign off provisional → official; confirm record flags on 1500m when shown.
 - [ ] Assist with sprint / finish / final-lap entry when covering for a judge (proposed). The Points Race screen is described in the Judge guide.
 
-_TODO: fill when Judge Referee actions and sign-off screens land._
+### Signing off
+
+You can sign off a provisional race, and confirm record flags with it. If you were looking at older results the sign-off is refused and you see the new ones. If riders are missing from the final-lap order or have no place, you are shown the list and must confirm it before signing off; the confirmation is audited. Once official, the race is locked for everyone: only the PC can reopen it. You cannot reopen.
+
+On the results page (**Programme** → **Results**), the **Race state** box shows the state. While the race is **Provisional**, tap **Sign off as official**. If a 1500m record flag is waiting, tick **Confirm the record flags** first. If the page lists gaps, tick the confirmation and tap the button again. If you are told the results changed, check the new results, then sign off again.
+
+The same page lists the entries and statuses, sprints, lap gains and losses, final-lap order, finishing order and winner's time, so you can check them before you sign off. Only the PC can correct them there, with a reason. You correct on the entry screens and the start list.
 
 ## Screenshots
 
 _TODO_
+
+### Drafts, conflicts and retries
+
+Sprint places and the final-lap order you have not saved are kept on the phone as **Not saved** drafts, with the same **Keep my draft / Use server copy** choice and **Not confirmed** retry described in the [Judge guide](judge.md#if-your-work-is-not-saved-yet). Lap gains and losses are added one at a time and never clash with a Judge saving a sprint; if a tap gets no answer, **Retry save** records it once.
+
+## Connection and offline
+
+The connection pill, the **Offline — not saved** message and the behaviour of unsaved drafts and unconfirmed lap events on the Points Race screen are the same as for the Judge: see [Connection in the Judge guide](judge.md#connection).

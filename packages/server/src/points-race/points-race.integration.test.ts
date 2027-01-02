@@ -412,6 +412,19 @@ describe("Points Race entry (issue #33, server slice)", () => {
       );
       expect(stale.statusCode).toBe(409);
       expect(stale.json().current.version).toBe(1);
+      // The 409 names the role that saved the sprint first (SPEC.md 6.4).
+      expect(stale.json().error.message).toBe(
+        "This was changed by President of Commissaires; reload and check",
+      );
+      // A phone that reloads reads the role with the server copy (#462).
+      const read = async () =>
+        PointsRaceEntryResponseSchema.parse(
+          (
+            await app.inject({ method: "GET", url: `${base}/points-race`, headers: { cookie: pc } })
+          ).json(),
+        );
+      expect((await read()).sprints[0]?.changedByRole).toBe("pc");
+      expect((await read()).finalLapOrder.changedByRole).toBeNull();
 
       const missingVersion = await put(app, `${base}/sprints/1`, pc, places);
       expect(missingVersion.statusCode).toBe(400);
@@ -577,7 +590,7 @@ describe("Points Race entry (issue #33, server slice)", () => {
       db.prepare(`UPDATE Race SET status = 'official' WHERE id = ?`).run(race.id);
       const locked = await put(app, `${base}/sprints/3`, judge, places, 0);
       expect(locked.statusCode).toBe(409);
-      expect(locked.json().error.code).toBe("race_not_open_for_results");
+      expect(locked.json().error.code).toBe("race_locked");
       db.prepare(`UPDATE Race SET status = 'scheduled' WHERE id = ?`).run(race.id);
       expect((await lapPost(referee)).statusCode).toBe(409);
     } finally {
@@ -612,6 +625,115 @@ describe("Points Race entry (issue #33, server slice)", () => {
       );
       expect(out.statusCode).toBe(422);
       expect(out.json().error.code).toBe("not_points_race");
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("rejects sprint places and laps for riders out of the race, but keeps saved places (#488)", async () => {
+    const { app, db, race, riders: r, pc } = await setup();
+    try {
+      const sprint = (no: number, ids: (string | undefined)[], version: number) =>
+        put(
+          app,
+          `/api/v1/races/${race.id}/sprints/${no}`,
+          pc,
+          {
+            firstEntryId: ids[0] ?? null,
+            secondEntryId: ids[1] ?? null,
+            thirdEntryId: ids[2] ?? null,
+            fourthEntryId: ids[3] ?? null,
+          },
+          version,
+        );
+      const lap = (entryId: string) =>
+        app.inject({
+          method: "POST",
+          url: `/api/v1/races/${race.id}/lap-events`,
+          headers: { cookie: pc, [IDEMPOTENCY_KEY_HEADER]: key() },
+          payload: { entryId, delta: 1 },
+        });
+      const setStatus = (n: string, status: string | null) =>
+        db
+          .prepare(`UPDATE StartListEntry SET status = ? WHERE race_id = ? AND entry_id = ?`)
+          .run(status, race.id, r[n]);
+
+      expect((await sprint(1, [r["11"], r["12"]], 0)).statusCode).toBe(200);
+      for (const status of ["DNS", "WD", "DNQ", "DNF", "DSQ", "WBC"]) {
+        setStatus("11", status);
+        for (const response of [await sprint(2, [r["11"]], 0), await lap(r["11"]!)]) {
+          expect(response.statusCode).toBe(422);
+          const body = ApiErrorResponseSchema.parse(response.json());
+          expect(body.error.code).toBe("rider_out_of_race");
+          expect(body.error.message).toContain(`Rider 11 has status ${status}`);
+        }
+      }
+      const writes = db.prepare(`SELECT COUNT(*) AS n FROM LapEvent`).get() as { n: number };
+      expect(writes.n).toBe(0);
+
+      // 11 scored in sprint 1 before leaving, so its other places can still be corrected.
+      expect((await sprint(1, [r["11"], r["13"]], 1)).statusCode).toBe(200);
+
+      // A relegated rider is still in the race.
+      setStatus("14", "REL");
+      expect((await sprint(2, [r["14"]], 0)).statusCode).toBe(200);
+      expect((await lap(r["14"]!)).statusCode).toBe(201);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("places WBC riders last in the stored results, the rider withdrawn first lowest (#467)", async () => {
+    const { app, db, race, riders: r, pc } = await setup();
+    try {
+      // Riders 11 and 12 are withdrawn, so they are not in the final-lap order.
+      const order = ["13", "14", "15", "16", "17", "18"].map((n) => r[n]!);
+      const saved = await put(
+        app,
+        `/api/v1/races/${race.id}/final-lap-order`,
+        pc,
+        { entryIds: order },
+        0,
+      );
+      expect(saved.statusCode).toBe(200);
+
+      const setRiderStatus = async (n: string, status: "WBC" | null) => {
+        const { version } = db
+          .prepare(`SELECT version FROM StartListEntry WHERE race_id = ? AND entry_id = ?`)
+          .get(race.id, r[n]) as { version: number };
+        const response = await app.inject({
+          method: "PATCH",
+          url: `/api/v1/races/${race.id}/riders/${r[n]}/status`,
+          headers: {
+            cookie: pc,
+            [IDEMPOTENCY_KEY_HEADER]: key(),
+            [IF_MATCH_HEADER]: String(version),
+          },
+          payload: { status },
+        });
+        expect(response.statusCode).toBe(200);
+      };
+      const placed = () =>
+        (
+          db
+            .prepare(
+              `SELECT e.race_number AS n FROM RaceResult rr JOIN Entry e ON e.id = rr.entry_id
+               WHERE rr.race_id = ? AND rr.overall_place IS NOT NULL ORDER BY rr.overall_place`,
+            )
+            .all(race.id) as Array<{ n: string }>
+        ).map((row) => row.n);
+
+      // 12 is withdrawn before 11, the reverse of their start positions.
+      await setRiderStatus("12", "WBC");
+      await setRiderStatus("11", "WBC");
+      expect(placed()).toEqual(["13", "14", "15", "16", "17", "18", "11", "12"]);
+
+      // Cleared and withdrawn again: 12 goes to the back of the withdrawal order.
+      await setRiderStatus("12", null);
+      await setRiderStatus("12", "WBC");
+      expect(placed()).toEqual(["13", "14", "15", "16", "17", "18", "12", "11"]);
     } finally {
       await app.close();
       db.close();

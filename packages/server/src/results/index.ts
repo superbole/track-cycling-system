@@ -6,3 +6,4 @@ export {
 } from "./finish-order-routes.js";
 export { applyRecordMapping, loadScoringRecords } from "./scoring-records.js";
 export { buildRecordCheck, signOffRecordFlags } from "./store.js";
+export { recomputeFinishOrderRaceResults } from "./recompute.js";

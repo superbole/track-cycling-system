@@ -1,4 +1,5 @@
 export { APP_VERSION } from "./version.js";
+export { ROLE_LABELS, changedByText } from "./roleLabels.js";
 export {
   ALLOWED_TRACK_LENGTHS_M,
   AdminLoginRequestSchema,
@@ -460,6 +461,7 @@ export {
   SprintNoParamsSchema,
   SprintResultSchema,
   SprintWriteResponseSchema,
+  VoidLapEventInputSchema,
   type CreateLapEventInput,
   type FinalLapOrder,
   type FinalLapOrderWriteResponse,
@@ -470,4 +472,16 @@ export {
   type PutSprintInput,
   type SprintResult,
   type SprintWriteResponse,
+} from "./contracts/index.js";
+export {
+  ReopenInputSchema,
+  SignOffGapSchema,
+  SignOffGapsResponseSchema,
+  SignOffInputSchema,
+  SignOffResponseSchema,
+  SignOffVersionConflictResponseSchema,
+  type ReopenInput,
+  type SignOffGap,
+  type SignOffInput,
+  type SignOffResponse,
 } from "./contracts/index.js";

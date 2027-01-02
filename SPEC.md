@@ -276,6 +276,7 @@ U23-within-Elite is a South African national-level-only sub-classification (not 
 | status | TEXT enum nullable | `DNS`, `DNF`, `DSQ`, `WBC`, `REL`, `WD`, `DNQ` or null |
 | status_note | TEXT nullable | e.g. lap of withdrawal |
 | rel_to_place | INTEGER nullable | For REL, the place relegated to |
+| rel_sequence | INTEGER nullable | For REL, the order of relegation in the race (1 = relegated first); set by the server |
 | version | INTEGER | |
 
 **SprintResult** — Points Race intermediate sprints. The final sprint is not stored here; it is worked out from `FinalLapOrder` (section 4.2)
@@ -511,7 +512,7 @@ The scoring engine is a pure TypeScript module with no I/O, fully unit-tested wi
 | DNF | Did not finish | Listed as DNF after placed riders, no place | Judge Referee, PC |
 | DSQ | Disqualified | Listed as DSQ, no place; riders below move up | Judge Referee, PC |
 | WBC | **Withdrawn by Commissaire** | Takes the **last position still available on the track**; **counts as an official finish** (decided) | Judge Referee, PC |
-| REL | Relegated | Moved down to the place set by the commissaires (`rel_to_place`) | Judge Referee, PC (**proposed**) |
+| REL | Relegated | Moved down to the place set by the commissaires (`rel_to_place`): a chosen place (back of a bunch) or the last place (back of the race). When several riders are relegated to the same place, the rider relegated **first** finishes **lowest** (decided 1 Jan 2027, #411); the order is recorded in `rel_sequence`. A rider who does not end on the requested place gets a `rel_place_conflict` warning naming the place given | Judge Referee, PC (**proposed**) |
 | WD | Withdrawn | Listed as WD, no place | Race Secretary before start; PC (**proposed**) |
 | DNQ | Did not qualify | Listed as DNQ, no place (mainly relevant once heats exist) | Race Secretary, PC (**proposed**) |
 
@@ -734,6 +735,9 @@ Pending TD notes:
 | POST | `/api/v1/meetings/{id}/records/import` | `import_entries_or_records` | Import national (or provincial) records |
 | GET/PUT | `/api/v1/meetings/{id}/records/mapping` | `import_entries_or_records` | Map event categories to record categories |
 | POST | `/api/v1/meetings/{id}/records/lock` | `review_and_lock_records` | PC locks records |
+| GET | `/api/v1/meetings/{id}/branding`, `.../branding/images/{imageId}` | `view_races` | Meeting branding and its images (#272) |
+| PUT | `/api/v1/meetings/{id}/branding`, `.../branding/logo` (`DELETE` removes the logo) | `manage_meeting_branding` | Event name, colours and logo. PNG, JPEG or WebP, max 256 KiB; no SVG. One version covers all branding |
+| POST/PATCH/DELETE | `/api/v1/meetings/{id}/branding/sponsors`, `.../sponsors/{sponsorId}` | `manage_meeting_branding` | Up to 8 sponsor logos, in order |
 | GET/POST/PATCH | `/api/v1/meetings/{id}/officials` | `manage_officials_and_qr` | Officials list and role assignments (anonymous live-screen row created with the meeting) |
 | GET | `/api/v1/meetings/{id}/officials/printable-qr-sheet` | `manage_officials_and_qr` | Printable QR sheet for officials with active tokens; each read that exposes live login links is audited |
 | POST | `/api/v1/meetings/{id}/tokens/generate` | `manage_officials_and_qr` | Generate QR tokens |
@@ -881,7 +885,7 @@ race_number,first_name,last_name,gender,category,province_or_club,csa_id,events
 ### 7.3 Programme import (V1, proposed default)
 
 - Races can be bulk-added from an `.xlsx` (first sheet) or `.csv` file on the draft Programme page (**Import programme**). Same people and rule as building the programme by hand: `build_programme_before_publication`, refused with **409** `programme_locked` once the programme is published.
-- Columns (header row, case-insensitive): `event_no`, `discipline` (`points`, `scratch`, `1500m`), `group_name` (optional), `categories` (one or more category ids or names, separated by `;`), `distance`, `unit` (`m`, `km`, `laps`), `sprint_interval` (optional, Points Race only). An empty `group_name` is built from the category names joined with " / " (the shared naming rule of issue #293 may replace this).
+- Columns (header row, case-insensitive): `event_no`, `discipline` (`points`, `scratch`, `1500m`), `group_name` (optional), `categories` (one or more category ids or names, separated by `;`), `distance`, `unit` (`m`, `km`, `laps`), `sprint_interval` (optional, Points Race only). An empty `group_name` is built with the shared naming rule of issue #293: one category keeps its name ("Elite Men"); categories ending in the same word merge ("Elite & U23 Men"); anything else is joined with " / ". The Programme form uses the same rule as an editable suggestion.
 - Dry run first: previews every race with computed laps and ridden distance, and lists every row/column error (invalid values, unknown categories for the meeting level, duplicate event numbers in the file or against the existing programme). Nothing is saved until the official confirms.
 - Commit re-validates against the current programme and creates all races in one transaction (all-or-nothing). It needs an `Idempotency-Key` (**400** `idempotency_key_required` when missing) and writes one `programme.import` audit row. Import only adds races; it never edits or replaces existing ones.
 - Limits: 4 MiB upload (base64 JSON body), 16 MiB uncompressed `.xlsx`, `PROGRAMME_IMPORT_MAX_ROWS` = 500 races per file.

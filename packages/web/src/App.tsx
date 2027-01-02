@@ -6,6 +6,7 @@ import { AdminHomePage } from "./pages/AdminHomePage";
 import { AdminLoginPage } from "./pages/AdminLoginPage";
 import { AdminSetupPage } from "./pages/AdminSetupPage";
 import { AuditLogPage } from "./pages/AuditLogPage";
+import { BrandingPage } from "./pages/BrandingPage";
 import { EntriesImportPage } from "./pages/EntriesImportPage";
 import { EntriesPage } from "./pages/EntriesPage";
 import { LiveScreenPage } from "./pages/LiveScreenPage";
@@ -14,8 +15,14 @@ import { OfficialsPage } from "./pages/OfficialsPage";
 import { PointsRaceEntryPage } from "./pages/PointsRaceEntryPage";
 import { ProgrammeImportPage } from "./pages/ProgrammeImportPage";
 import { ProgrammePage } from "./pages/ProgrammePage";
+import { RaceFinishOrderPage } from "./pages/RaceFinishOrderPage";
 import { RaceResultsReviewPage } from "./pages/RaceResultsReviewPage";
 import { StartListPage } from "./pages/StartListPage";
+import { WorkflowChecklist } from "./components/WorkflowChecklist";
+import { loadMeetingWorkflow } from "./lib/meetingWorkflowData";
+import { canBuildProgramme } from "./lib/racePermissions";
+import { canManageStartList } from "./lib/startListPermissions";
+import type { WorkflowData } from "./lib/workflowGuidance";
 import { LiveConnectionProvider } from "./live/LiveConnectionProvider";
 import { tryRecordsRoute } from "./recordsAppRoutes";
 
@@ -25,6 +32,36 @@ type ConnectionState =
 function HomePage() {
   const [connection, setConnection] = useState<ConnectionState>({ kind: "loading" });
   const [session, setSession] = useState<AuthMeResponse | null>(null);
+  const [workflow, setWorkflow] = useState<WorkflowData | null>(null);
+
+  const workflowMeetingId =
+    session?.kind === "official" &&
+    (canBuildProgramme(session.roles) || canManageStartList(session.roles))
+      ? session.meetingId
+      : null;
+
+  useEffect(() => {
+    if (!workflowMeetingId) {
+      return;
+    }
+    let cancelled = false;
+    loadMeetingWorkflow(workflowMeetingId).then(
+      (data) => {
+        if (!cancelled) {
+          setWorkflow(data);
+        }
+      },
+      () => {
+        if (!cancelled) {
+          setWorkflow(null);
+        }
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [workflowMeetingId]);
+
   const [sessionUnconfirmed, setSessionUnconfirmed] = useState(false);
 
   useEffect(() => {
@@ -81,6 +118,8 @@ function HomePage() {
 
   const showImportLink =
     session?.kind === "official" && canPerform(session.roles, "import_entries_or_records");
+  const showBrandingLink =
+    session?.kind === "official" && canPerform(session.roles, "manage_meeting_branding");
   const showOfficialsLink =
     session?.kind === "official" && canPerform(session.roles, "manage_officials_and_qr");
 
@@ -153,6 +192,12 @@ function HomePage() {
                 <a href={`/meetings/${session.meetingId}/officials`}>Officials &amp; QR</a>
               </>
             ) : null}
+            {showBrandingLink ? (
+              <>
+                {" · "}
+                <a href={`/meetings/${session.meetingId}/branding`}>Branding</a>
+              </>
+            ) : null}
             {showImportLink ? (
               <>
                 {" · "}
@@ -164,6 +209,8 @@ function HomePage() {
           </p>
         </section>
       ) : null}
+
+      {workflowMeetingId && workflow ? <WorkflowChecklist data={workflow} /> : null}
     </div>
   );
 }
@@ -200,6 +247,11 @@ function matchOfficialsMeetingId(pathname: string): string | null {
   return match?.[1] ?? null;
 }
 
+function matchBrandingMeetingId(pathname: string): string | null {
+  const match = pathname.match(/^\/meetings\/([^/]+)\/branding\/?$/);
+  return match?.[1] ?? null;
+}
+
 function matchStartListRoute(pathname: string): { meetingId: string; raceId: string } | null {
   const match = pathname.match(/^\/meetings\/([^/]+)\/races\/([^/]+)\/start-list\/?$/);
   if (!match?.[1] || !match[2]) {
@@ -221,6 +273,14 @@ function liveEventNo(): number | undefined {
 
 function matchResultsRoute(pathname: string): { meetingId: string; raceId: string } | null {
   const match = pathname.match(/^\/meetings\/([^/]+)\/races\/([^/]+)\/results\/?$/);
+  if (!match?.[1] || !match[2]) {
+    return null;
+  }
+  return { meetingId: match[1], raceId: match[2] };
+}
+
+function matchFinishOrderRoute(pathname: string): { meetingId: string; raceId: string } | null {
+  const match = pathname.match(/^\/meetings\/([^/]+)\/races\/([^/]+)\/finish-order\/?$/);
   if (!match?.[1] || !match[2]) {
     return null;
   }
@@ -265,9 +325,22 @@ function AppRoutes() {
   if (officialsMeetingId) {
     return <OfficialsPage meetingId={officialsMeetingId} />;
   }
+  const brandingMeetingId = matchBrandingMeetingId(pathname);
+  if (brandingMeetingId) {
+    return <BrandingPage meetingId={brandingMeetingId} />;
+  }
   const startListRoute = matchStartListRoute(pathname);
   if (startListRoute) {
     return <StartListPage meetingId={startListRoute.meetingId} raceId={startListRoute.raceId} />;
+  }
+  const finishOrderRoute = matchFinishOrderRoute(pathname);
+  if (finishOrderRoute) {
+    return (
+      <RaceFinishOrderPage
+        meetingId={finishOrderRoute.meetingId}
+        raceId={finishOrderRoute.raceId}
+      />
+    );
   }
   const pointsEntryRoute = matchPointsEntryRoute(pathname);
   if (pointsEntryRoute) {

@@ -7,6 +7,7 @@ import {
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { nextFreeEventNo } from "../lib/formErrors";
+import { LiveContext } from "../live/liveContext";
 import { ProgrammePage } from "./ProgrammePage";
 
 const meetingId = "00000000-0000-4000-8000-0000000000aa";
@@ -16,6 +17,8 @@ vi.mock("../api", () => ({
   fetchMeeting: vi.fn(),
   fetchMeetingCategories: vi.fn(),
   fetchRaces: vi.fn(),
+  fetchEntries: vi.fn(),
+  fetchStartList: vi.fn(),
   createRace: vi.fn(),
   updateRace: vi.fn(),
   updateRaceStatus: vi.fn(),
@@ -86,6 +89,9 @@ beforeEach(() => {
     tokenRoles: ["race_secretary", "pc"],
   } as Awaited<ReturnType<typeof api.fetchAuthMe>>);
   vi.mocked(api.fetchMeeting).mockResolvedValue(meeting);
+  // Workflow guidance counts are optional; a failed request leaves them unknown.
+  vi.mocked(api.fetchEntries).mockRejectedValue(new Error("not mocked"));
+  vi.mocked(api.fetchStartList).mockRejectedValue(new Error("not mocked"));
   vi.mocked(api.fetchMeetingCategories).mockResolvedValue({
     categories: [...CANONICAL_CATEGORIES],
   } as Awaited<ReturnType<typeof api.fetchMeetingCategories>>);
@@ -183,7 +189,7 @@ describe("ProgrammePage inline errors", () => {
     expect(error).toHaveTextContent(/already used/i);
     expect(error).toHaveAttribute("role", "alert");
     expect(input).toHaveAttribute("aria-invalid", "true");
-    expect(input).toHaveAttribute("aria-describedby", error.id);
+    expect(input.getAttribute("aria-describedby")?.split(" ")).toContain(error.id);
     expect(input).toHaveFocus();
     expect(api.createRace).not.toHaveBeenCalled();
     expect(screen.queryByTestId("race-editor-error")).not.toBeInTheDocument();
@@ -361,6 +367,52 @@ describe("ProgrammePage inline errors", () => {
   });
 });
 
+describe("ProgrammePage group name and field help", () => {
+  it("builds the group name from the selected categories until it is edited, and can restore it", async () => {
+    const editor = await openEditor("Add race");
+    const group = within(editor).getByLabelText("Group name");
+    expect(group).toHaveValue("");
+    const boxes = within(editor).getAllByRole("checkbox");
+    fireEvent.click(boxes[0]!);
+    const first = (group as HTMLInputElement).value;
+    expect(first).not.toBe("");
+    fireEvent.click(boxes[1]!);
+    expect((group as HTMLInputElement).value).not.toBe(first);
+
+    fireEvent.change(group, { target: { value: "My group" } });
+    fireEvent.click(boxes[2]!);
+    expect(group).toHaveValue("My group");
+
+    fireEvent.click(within(editor).getByTestId("race-group-restore"));
+    expect((group as HTMLInputElement).value).not.toBe("My group");
+    expect(within(editor).queryByTestId("race-group-restore")).not.toBeInTheDocument();
+  });
+
+  it("keeps the saved group name when editing a race", async () => {
+    const editor = await openEditor("Edit");
+    const group = within(editor).getByLabelText("Group name") as HTMLInputElement;
+    const saved = group.value;
+    const boxes = within(editor).getAllByRole("checkbox");
+    fireEvent.click(boxes[boxes.length - 1]!);
+    expect(group.value).toBe(saved);
+  });
+
+  it("explains where the group name appears and links help to the field", async () => {
+    const editor = await openEditor("Add race");
+    expect(within(editor).getByText(/does not decide who can ride/i)).toBeInTheDocument();
+    const group = within(editor).getByLabelText("Group name");
+    expect(group.getAttribute("aria-describedby")).toContain("help-race-group");
+    const help = within(editor).getByRole("button", { name: "Help: Group name" });
+    const text = document.getElementById("help-race-group")!;
+    expect(text).not.toBeVisible();
+    fireEvent.click(help);
+    expect(help).toHaveAttribute("aria-expanded", "true");
+    expect(text).toBeVisible();
+    fireEvent.keyDown(help, { key: "Escape" });
+    expect(text).not.toBeVisible();
+  });
+});
+
 const officialMe = {
   kind: "official" as const,
   sessionId: "sess-1",
@@ -522,5 +574,64 @@ describe("ProgrammePage reorder (#297)", () => {
     expect(document.activeElement?.closest("tr")?.getAttribute("data-race-id")).toBe(
       reorderList[2]!.id,
     );
+  });
+});
+
+describe("ProgrammePage while offline (#472)", () => {
+  const page = (offline: boolean) => (
+    <LiveContext.Provider
+      value={{
+        status: offline ? "offline" : "connected",
+        writesBlocked: offline,
+        subscribe: () => () => undefined,
+      }}
+    >
+      <ProgrammePage meetingId={meetingId} />
+    </LiveContext.Provider>
+  );
+  const enabled = (element: HTMLElement) => !(element as HTMLButtonElement).disabled;
+
+  it("blocks every save, keeps what was typed, and saves again after reconnect", async () => {
+    vi.mocked(api.createRace).mockResolvedValue({} as never);
+    const view = render(page(false));
+    await screen.findByTestId("programme-page");
+    fireEvent.click(screen.getByRole("button", { name: "Add race" }));
+    const editor = screen.getByTestId("race-editor");
+    fillValidRace(editor);
+
+    view.rerender(page(true));
+    expect(screen.getByTestId("offline-not-saved").textContent).toContain("Offline — not saved");
+    for (const blocked of [
+      within(editor).getByRole("button", { name: "Save race" }),
+      screen.getByRole("button", { name: "Publish programme" }),
+      screen.getByLabelText("Status for event 1"),
+      screen.getByLabelText("Use rail and blue band on start lists"),
+      screen.getByTestId("drag-handle-1"),
+      screen.getByTestId("move-down-1"),
+    ]) {
+      expect(enabled(blocked)).toBe(false);
+    }
+    // A key press on the handle (or a drag already under way) sends nothing either.
+    fireEvent.keyDown(screen.getByTestId("drag-handle-1"), { key: "ArrowDown" });
+    fireEvent.click(within(editor).getByRole("button", { name: "Save race" }));
+    expect(api.reorderRaces).not.toHaveBeenCalled();
+    expect(api.createRace).not.toHaveBeenCalled();
+
+    view.rerender(page(false));
+    expect(screen.queryByTestId("offline-not-saved")).toBeNull();
+    expect((within(editor).getByLabelText("Group name") as HTMLInputElement).value).toBe("Open");
+    fireEvent.click(within(editor).getByRole("button", { name: "Save race" }));
+    await waitFor(() => expect(api.createRace).toHaveBeenCalledTimes(1));
+  });
+
+  it("blocks confirming a race cancellation", async () => {
+    const view = render(page(false));
+    await screen.findByTestId("programme-page");
+    fireEvent.change(screen.getByLabelText("Status for event 1"), {
+      target: { value: "cancelled" },
+    });
+    const dialog = screen.getByTestId("cancel-dialog");
+    view.rerender(page(true));
+    expect(enabled(within(dialog).getByRole("button", { name: "Confirm cancel" }))).toBe(false);
   });
 });

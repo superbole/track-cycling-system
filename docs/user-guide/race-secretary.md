@@ -37,6 +37,19 @@ Not allowed:
 - Changing distances after publication
 - Audit log, wipe, or demo mode (System Admin)
 
+## Quick walkthrough: from programme to start lists
+
+The home screen and the **Programme** screen show a **Meeting checklist**. It ticks off each step and links to the next one. The steps, in order:
+
+1. **Check meeting details.** Name, dates, venue and track length. The System Admin sets these when the meeting is created.
+2. **Build the programme.** Open **Programme**, tap **Add race**, and enter event number, group, categories and distance for every race.
+3. **Add entries.** Open **Entries** to add riders one at a time, or **Import CSV**. A rider can go on a race's start list only when their category is one of that race's categories and their events include that race's discipline.
+4. **Publish the programme.** Before you publish, **Programme** lists what publishing locks (adding or editing races, distances, sprint intervals and meeting details) and what it does not lock (entries, and start lists). Publishing does **not** create start lists. Start lists can also be prepared before you publish.
+5. **Prepare start lists.** After publishing, the screen tells you the next step. Each race has its own start list: tap **Start list** in that race's row (it shows how many riders are listed and how many are waiting to be added), then tap **Add N riders**. To do every race at once, tap **Add eligible riders to all open start lists** on **Programme** and confirm. This adds only eligible riders who are not already listed, keeps the existing order and rider statuses, and skips closed start lists. If one race fails, the others are still saved and the screen names the race that was not changed.
+6. **Close start lists** when each order is final.
+
+If a start list is empty, it says how many entries are eligible. If none are, it explains the category and discipline rule and links to **Entries**.
+
 ## V1 workflows
 
 ### Meeting and programme
@@ -45,7 +58,7 @@ Not allowed:
 - Track length must be 250 m, 333.33 m or 457 m. Level is `national` or `provincial`. Provincial meetings need a province.
 - Meeting edits use `PATCH /api/v1/meetings/{id}` with `If-Match` / `version` and an `Idempotency-Key`. After publication, meeting details cannot be edited.
 - [ ] Open **Programme** (`/meetings/{meetingId}/programme`) and add races (Points Race, Scratch Race, 1500 straight finals).
-- [ ] Set event number, group name, categories, distance (value + unit `m`, `km`, or `laps`). Laps and ridden distance are computed from the meeting track length.
+- [ ] Set event number, group name, categories, distance (value + unit `m`, `km`, or `laps`). Laps and ridden distance are computed from the meeting track length. The **group name** is the display name of the race (for example "Elite & U23 Men"); it appears in the Programme table, the start-list heading and the live screen. It is filled in for you from the selected categories and follows them until you type your own; **Restore generated name** brings the suggestion back. Editing a saved race keeps its saved name. The group name does not decide who can ride: the selected categories and discipline do. Press **?** beside a field for help (click, tap, or keyboard; Esc closes it).
 - The Programme table's **Distance** column shows the entered distance and lap count (for example `10 km · 40 laps`, or `40 laps`). Tap, click, or press Enter or Space on the value (it is a button) to show or hide the full laps and ridden distance underneath; the editor preview shows the same. If the ridden distance differs from laps × track length (start line moved), a "Ridden … m" note appears under the value — check it before publication, because it is used for record checks.
 - [ ] For Points Race, sprint interval defaults from track length (10 laps on 250 m, 8 on 333.33 m, 5 on 457 m) and can be overridden per race until publication; after publication it is locked like distance fields.
 - [ ] For combined categories, use **Use shortest** when single-category races already exist in the programme (shortest ridden distance among those categories).
@@ -97,7 +110,8 @@ A small pill at the bottom right of every meeting screen shows the connection:
 - **Offline — results are not saved** (red): several retries failed, or the phone has no network.
 
 - While **Offline**, **Add entry / Save changes** is disabled and the form shows **Offline — not saved**. What you typed stays on screen. Save again once the indicator is **Connected**.
-- Other forms (programme, start list, officials) do not block saving offline yet; a save that cannot reach the server simply fails and nothing is recorded.
+- The start list **Save**, **Add riders**, **Close / Reopen** buttons and the entries CSV **Import** button are disabled the same way and show **Offline — not saved**. So are the Programme buttons that save (**Save race**, **Publish programme**, race status, race order, shorten, cancel and the bulk actions) and, on **Officials and QR**, **Save**, **Generate / Re-issue QR**, **Revoke** and the slot codes.
+- The setup screens used before the meeting (programme import, records import and mapping) do not block saving offline. A save that cannot reach the server fails and nothing is recorded.
 
 #### Import entries CSV
 
@@ -123,7 +137,7 @@ API: `POST /api/v1/meetings/{id}/records/import`, `GET/PUT .../records/mapping`,
 
 ### Start lists
 
-Open **Programme**, then **Open** on a race (`/meetings/{meetingId}/races/{raceId}/start-list`). Eligible riders are entries whose category is on the race and whose `events` include that race's discipline (combined races: all listed categories, positions assigned manually).
+Open **Programme**, then **Start list** on a race (`/meetings/{meetingId}/races/{raceId}/start-list`). Eligible riders are entries whose category is on the race and whose `events` include that race's discipline (combined races: all listed categories, positions assigned manually).
 
 On **Programme**, tick **Use rail and blue band on start lists** when the meeting uses rail/blue band (off by default). Turning it off later does not erase stored sides in the database.
 
@@ -167,7 +181,7 @@ Race Secretary, Race Director, System Admin (and the PC as override) can set the
 
 - Event name, primary and accent colour (`#rrggbb`). Text colour on each brand colour (black or white) is chosen automatically. If the accent is too close to the primary (WCAG AA, 3:1) the save is refused with `brand_contrast_failed`; pick a more distinct accent.
 - Event logo and up to 8 sponsor logos: **PNG, JPEG or WebP only, 256 KiB each**. SVG is not accepted. Images are stored on the laptop/server and shown without internet.
-- API: `GET/PUT /api/v1/meetings/{id}/branding`, `PUT/DELETE .../branding/logo` (raw image body), `POST .../branding/sponsors?name=`, `PATCH/DELETE .../branding/sponsors/{sponsorId}`, `GET .../branding/images/{imageId}`. Every change is written to the audit log. The settings screen is not built yet.
+- Open **Branding** from Home or from **Officials & QR**. Each part (name and colours, logo, sponsors) is saved on its own. Use ↑ and ↓ to set the order of the sponsors. Every change is written to the audit log.
 
 ## Tips
 

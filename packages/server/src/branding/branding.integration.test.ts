@@ -5,6 +5,9 @@ import {
   BRANDING_IMAGE_MAX_BYTES,
   BrandingResponseSchema,
   ApiErrorResponseSchema,
+  IDEMPOTENCY_KEY_HEADER,
+  IF_MATCH_HEADER,
+  VersionConflictResponseSchema,
 } from "@tcs/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildApp } from "../app.js";
@@ -19,6 +22,7 @@ import {
   loadQrSigningKey,
   signSessionCookieValue,
 } from "../auth/index.js";
+import { getBranding } from "./store.js";
 import { initDatabase, resolveDataPaths } from "../db/index.js";
 
 const SECRET = "branding-test-secret";
@@ -76,6 +80,16 @@ async function setup() {
   });
   return { app, db, meeting, cookieFor };
 }
+type Ctx = Awaited<ReturnType<typeof setup>>;
+
+let keyCounter = 0;
+/** Headers every branding write needs: a fresh key and the current version (SPEC.md 6.1). */
+function writeHeaders(db: Ctx["db"], meetingId: string) {
+  return {
+    [IDEMPOTENCY_KEY_HEADER]: `branding-${++keyCounter}`,
+    [IF_MATCH_HEADER]: String(getBranding(db, meetingId).version),
+  };
+}
 
 const url = (id: string, suffix = "") => `/api/v1/meetings/${id}/branding${suffix}`;
 
@@ -87,7 +101,7 @@ describe("meeting branding (#272)", () => {
       const put = await app.inject({
         method: "PUT",
         url: url(meeting.id),
-        headers: { cookie: rs },
+        headers: { ...writeHeaders(db, meeting.id), cookie: rs },
         payload: { eventName: "Synthetic Cup", primaryColour: "#0B3D2E", accentColour: "#ffd400" },
       });
       expect(put.statusCode).toBe(200);
@@ -101,7 +115,7 @@ describe("meeting branding (#272)", () => {
           await app.inject({
             method: "PUT",
             url: url(meeting.id),
-            headers: { cookie: await cookieFor("race_director") },
+            headers: { ...writeHeaders(db, meeting.id), cookie: await cookieFor("race_director") },
             payload: { eventName: "RD", primaryColour: null, accentColour: null },
           })
         ).statusCode,
@@ -112,7 +126,7 @@ describe("meeting branding (#272)", () => {
         const denied = await app.inject({
           method: "PUT",
           url: url(meeting.id),
-          headers: { cookie: c },
+          headers: { ...writeHeaders(db, meeting.id), cookie: c },
           payload: { eventName: "No", primaryColour: null, accentColour: null },
         });
         expect(denied.statusCode, role).toBe(403);
@@ -141,7 +155,7 @@ describe("meeting branding (#272)", () => {
       const close = await app.inject({
         method: "PUT",
         url: url(meeting.id),
-        headers: { cookie: rs },
+        headers: { ...writeHeaders(db, meeting.id), cookie: rs },
         payload: { eventName: "X", primaryColour: "#0b3d2e", accentColour: "#0d4030" },
       });
       expect(close.statusCode).toBe(422);
@@ -149,7 +163,7 @@ describe("meeting branding (#272)", () => {
       const bad = await app.inject({
         method: "PUT",
         url: url(meeting.id),
-        headers: { cookie: rs },
+        headers: { ...writeHeaders(db, meeting.id), cookie: rs },
         payload: { eventName: "X", primaryColour: "red;}", accentColour: null },
       });
       expect(bad.statusCode).toBe(400);
@@ -166,7 +180,7 @@ describe("meeting branding (#272)", () => {
       const up = await app.inject({
         method: "PUT",
         url: url(meeting.id, "/logo"),
-        headers: { cookie: rs, "content-type": "image/png" },
+        headers: { ...writeHeaders(db, meeting.id), cookie: rs, "content-type": "image/png" },
         payload: PNG,
       });
       expect(up.statusCode).toBe(200);
@@ -198,7 +212,7 @@ describe("meeting branding (#272)", () => {
         app.inject({
           method: "PUT",
           url: url(meeting.id, "/logo"),
-          headers: { cookie: rs, "content-type": contentType },
+          headers: { ...writeHeaders(db, meeting.id), cookie: rs, "content-type": contentType },
           payload,
         });
       expect((await send("image/svg+xml", SVG)).statusCode).toBe(415);
@@ -230,7 +244,7 @@ describe("meeting branding (#272)", () => {
         app.inject({
           method: "POST",
           url: url(meeting.id, `/sponsors?name=${encodeURIComponent(name)}`),
-          headers: { cookie: rs, "content-type": "image/png" },
+          headers: { ...writeHeaders(db, meeting.id), cookie: rs, "content-type": "image/png" },
           payload: PNG,
         });
       for (let i = 0; i < 8; i++) {
@@ -255,7 +269,7 @@ describe("meeting branding (#272)", () => {
       const del = await app.inject({
         method: "DELETE",
         url: url(meeting.id, `/sponsors/${first.id}`),
-        headers: { cookie: rs },
+        headers: { ...writeHeaders(db, meeting.id), cookie: rs },
       });
       expect(BrandingResponseSchema.parse(del.json()).sponsors).toHaveLength(7);
       expect(listAuditEntries(db, { meetingId: meeting.id }).entries.map((e) => e.action)).toEqual(
@@ -265,6 +279,69 @@ describe("meeting branding (#272)", () => {
           "branding.sponsor_removed",
         ]),
       );
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("needs a key and the current version, replays a retry, and rolls back a refused write (#272)", async () => {
+    const { app, db, meeting, cookieFor } = await setup();
+    try {
+      const rs = await cookieFor("race_secretary");
+      const payload = { eventName: "Synthetic Cup", primaryColour: null, accentColour: null };
+      const send = (headers: Record<string, string>, body: object = payload) =>
+        app.inject({
+          method: "PUT",
+          url: url(meeting.id),
+          headers: { cookie: rs, ...headers },
+          payload: body,
+        });
+      const code = (r: Awaited<ReturnType<typeof send>>) =>
+        ApiErrorResponseSchema.parse(r.json()).error.code;
+
+      const noKey = await send({ [IF_MATCH_HEADER]: "0" });
+      expect([noKey.statusCode, code(noKey)]).toEqual([400, "idempotency_key_required"]);
+      const noVersion = await send({ [IDEMPOTENCY_KEY_HEADER]: "b-1" });
+      expect([noVersion.statusCode, code(noVersion)]).toEqual([400, "version_required"]);
+
+      const first = { [IDEMPOTENCY_KEY_HEADER]: "b-2", [IF_MATCH_HEADER]: "0" };
+      expect(BrandingResponseSchema.parse((await send(first)).json()).version).toBe(1);
+      const replay = await send(first);
+      expect(replay.statusCode).toBe(200);
+      expect(BrandingResponseSchema.parse(replay.json()).version).toBe(1);
+
+      const stale = await send({ [IDEMPOTENCY_KEY_HEADER]: "b-3", [IF_MATCH_HEADER]: "0" });
+      expect(stale.statusCode).toBe(409);
+      expect(VersionConflictResponseSchema.parse(stale.json()).error.code).toBe("version_conflict");
+
+      // Uploads: the same key with another image is refused, not replayed.
+      const upload = (data: Buffer) =>
+        app.inject({
+          method: "PUT",
+          url: url(meeting.id, "/logo"),
+          headers: {
+            cookie: rs,
+            "content-type": "image/png",
+            [IDEMPOTENCY_KEY_HEADER]: "b-4",
+            [IF_MATCH_HEADER]: "1",
+          },
+          payload: data,
+        });
+      expect((await upload(PNG)).statusCode).toBe(200);
+      expect((await upload(PNG)).statusCode).toBe(200);
+      expect((await upload(Buffer.concat([PNG, Buffer.from([1])]))).statusCode).toBe(422);
+
+      // An unknown sponsor changes nothing, the version included.
+      const missing = await app.inject({
+        method: "DELETE",
+        url: url(meeting.id, "/sponsors/00000000-0000-4000-8000-000000000000"),
+        headers: { cookie: rs, ...writeHeaders(db, meeting.id) },
+      });
+      expect(missing.statusCode).toBe(404);
+      expect(getBranding(db, meeting.id).version).toBe(2);
+      const audit = listAuditEntries(db, { meetingId: meeting.id }).entries;
+      expect(audit.filter((e) => e.action.startsWith("branding."))).toHaveLength(2);
     } finally {
       await app.close();
       db.close();

@@ -11,6 +11,7 @@ import {
   type SprintResult,
 } from "@tcs/shared";
 import { getMeetingById } from "../auth/meetings.js";
+import { lastWriterRole } from "../safe-write/last-writer.js";
 import type { SqliteDatabase } from "../db/open.js";
 import { utcNowIso } from "../db/time.js";
 import { getRaceById } from "../races/store.js";
@@ -19,6 +20,11 @@ import { PointsRaceError } from "./errors.js";
 
 /** Race states in which Points Race results may be entered or corrected. */
 const OPEN_STATUSES = new Set(["racing", "provisional", "corrected"]);
+
+/** True while Points Race results may be entered, corrected or rescored. */
+export function isOpenForResults(status: string): boolean {
+  return OPEN_STATUSES.has(status);
+}
 
 type RaceCtx = NonNullable<ReturnType<typeof getRaceById>>;
 
@@ -33,6 +39,10 @@ export function loadPointsRace(db: SqliteDatabase, raceId: string): RaceCtx {
 }
 
 export function assertOpenForResults(race: RaceCtx): void {
+  // SPEC.md 4.7 rule 4: official and cancelled races reject result writes for every role.
+  if (race.status === "official" || race.status === "cancelled") {
+    throw new PointsRaceError("race_locked", 409, "Race is locked");
+  }
   if (!OPEN_STATUSES.has(race.status)) {
     throw new PointsRaceError(
       "race_not_open_for_results",
@@ -70,6 +80,27 @@ export function assertOnStartList(db: SqliteDatabase, raceId: string, entryIds: 
       "entry_not_on_start_list",
       422,
       `Not on this race's start list: ${unknown.join(", ")}`,
+    );
+  }
+}
+
+/** Statuses that end or prevent a ride: no sprint place or lap event (SPEC.md 4.5, #488). */
+const OUT_OF_RACE = new Set(["DNS", "WD", "DNQ", "DNF", "DSQ", "WBC"]);
+
+function assertStillInRace(db: SqliteDatabase, raceId: string, entryIds: string[]): void {
+  const rows = db
+    .prepare(
+      `SELECT s.entry_id AS entryId, s.status, e.race_number AS raceNumber
+       FROM StartListEntry s JOIN Entry e ON e.id = s.entry_id
+       WHERE s.race_id = ? AND s.status IS NOT NULL`,
+    )
+    .all(raceId) as Array<{ entryId: string; status: string; raceNumber: string }>;
+  const out = rows.find((row) => entryIds.includes(row.entryId) && OUT_OF_RACE.has(row.status));
+  if (out) {
+    throw new PointsRaceError(
+      "rider_out_of_race",
+      422,
+      `Rider ${out.raceNumber} has status ${out.status} and cannot be given a sprint place or a lap`,
     );
   }
 }
@@ -137,10 +168,20 @@ export function applySprintPut(
   places: Pick<SprintResult, "firstEntryId" | "secondEntryId" | "thirdEntryId" | "fourthEntryId">,
 ): SprintResult | null {
   assertOpenForResults(race);
-  assertOnStartList(
+  const placed = Object.values(places).filter((id): id is string => id !== null);
+  assertOnStartList(db, race.id, placed);
+  // A rider who scored here and left the race later keeps the place, so the rest of the
+  // sprint can still be corrected.
+  const alreadyPlaced = [
+    current.firstEntryId,
+    current.secondEntryId,
+    current.thirdEntryId,
+    current.fourthEntryId,
+  ];
+  assertStillInRace(
     db,
     race.id,
-    Object.values(places).filter((id): id is string => id !== null),
+    placed.filter((id) => !alreadyPlaced.includes(id)),
   );
   const now = utcNowIso();
   if (current.version === 0) {
@@ -213,6 +254,7 @@ export function insertLapEvent(
 ): LapEvent {
   assertOpenForResults(race);
   assertOnStartList(db, race.id, [input.entryId]);
+  assertStillInRace(db, race.id, [input.entryId]);
   const id = randomUUID();
   db.prepare(
     `INSERT INTO LapEvent (id, race_id, entry_id, delta, lap_no, recorded_by, voided, created_at)
@@ -303,28 +345,33 @@ export function applyFinalLapOrderPut(
 /**
  * Re-run the scoring engine over everything stored for the race and replace
  * its RaceResult rows. Bumps `Race.results_version` exactly once (SPEC.md 6.1).
- * Call inside the write's transaction.
+ * Pass `bumpVersion: false` when the caller already bumped it. Call inside the write's
+ * transaction.
  */
-export function recomputePointsRaceResults(db: SqliteDatabase, raceId: string): number {
+export function recomputePointsRaceResults(
+  db: SqliteDatabase,
+  raceId: string,
+  options: { bumpVersion?: boolean } = {},
+): number {
   const race = loadPointsRace(db, raceId);
   const meeting = getMeetingById(db, race.meetingId);
   if (!meeting) throw new PointsRaceError("not_found", 404, "Meeting not found");
 
-  const startList = (
-    db
-      .prepare(
-        `SELECT s.entry_id AS entryId, e.category_id AS categoryId, s.status,
-                s.rel_to_place AS relToPlace
+  const startList = db
+    .prepare(
+      `SELECT s.entry_id AS entryId, e.category_id AS categoryId, s.status,
+                s.rel_to_place AS relToPlace, s.rel_sequence AS relSequence, s.wbc_sequence AS wbcSequence
          FROM StartListEntry s JOIN Entry e ON e.id = s.entry_id
          WHERE s.race_id = ? ORDER BY s.start_position`,
-      )
-      .all(raceId) as Array<{
-      entryId: string;
-      categoryId: string;
-      status: ScoreRaceInput["startList"][number]["status"];
-      relToPlace: number | null;
-    }>
-  ).map((r) => ({ ...r, wbcSequence: null }));
+    )
+    .all(raceId) as Array<{
+    entryId: string;
+    categoryId: string;
+    status: ScoreRaceInput["startList"][number]["status"];
+    relToPlace: number | null;
+    relSequence: number | null;
+    wbcSequence: number | null;
+  }>;
 
   const categories = (
     db
@@ -388,7 +435,7 @@ export function recomputePointsRaceResults(db: SqliteDatabase, raceId: string): 
     winnerTimeMs: null,
     records: [],
   };
-  replaceRaceResults(db, raceId, scoreRace(input).results);
+  replaceRaceResults(db, raceId, scoreRace(input).results, options);
   return (
     db.prepare(`SELECT results_version AS v FROM Race WHERE id = ?`).get(raceId) as { v: number }
   ).v;
@@ -406,8 +453,14 @@ export function buildPointsRaceEntryResponse(
     raceId,
     resultsVersion: v,
     sprintLaps: sprintLapsForRace(db, race),
-    sprints: listSprints(db, raceId),
+    sprints: listSprints(db, raceId).map((sprint) => ({
+      ...sprint,
+      changedByRole: lastWriterRole(db, "sprint_result", `${raceId}:${sprint.sprintNo}`),
+    })),
     lapEvents: listLapEvents(db, raceId),
-    finalLapOrder: getFinalLapOrder(db, raceId),
+    finalLapOrder: {
+      ...getFinalLapOrder(db, raceId),
+      changedByRole: lastWriterRole(db, "final_lap_order", raceId),
+    },
   };
 }

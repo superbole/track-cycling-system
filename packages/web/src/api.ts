@@ -1,5 +1,8 @@
 import {
   AdminSetupStatusSchema,
+  BrandingResponseSchema,
+  UpdateBrandingInputSchema,
+  UpdateSponsorInputSchema,
   ApiErrorResponseSchema,
   AuthMeResponseSchema,
   BackupStatusResponseSchema,
@@ -35,6 +38,15 @@ import {
   UpdateRaceStatusInputSchema,
   PutStartListInputSchema,
   RaceResultsResponseSchema,
+  ReopenInputSchema,
+  SignOffGapsResponseSchema,
+  SignOffInputSchema,
+  SignOffResponseSchema,
+  SignOffVersionConflictResponseSchema,
+  FinishOrderResponseSchema,
+  FinishOrderVersionConflictResponseSchema,
+  PutFinishOrderInputSchema,
+  PutWinnerTimeInputSchema,
   PointsRaceEntryResponseSchema,
   SprintWriteResponseSchema,
   LapEventWriteResponseSchema,
@@ -44,6 +56,9 @@ import {
   UpdateStartListRiderStatusInputSchema,
   VersionConflictResponseSchema,
   type AdminSetupStatus,
+  type BrandingResponse,
+  type UpdateBrandingInput,
+  type UpdateSponsorInput,
   type ApiError as SharedApiError,
   type AuthMeResponse,
   type DevicePublicKey,
@@ -81,6 +96,13 @@ import {
   type UpdateRaceStatusInput,
   type PutStartListInput,
   type RaceResultsResponse,
+  type ReopenInput,
+  type SignOffGap,
+  type SignOffInput,
+  type SignOffResponse,
+  type FinishOrderResponse,
+  type PutFinishOrderInput,
+  type PutWinnerTimeInput,
   type PointsRaceEntryResponse,
   type PutSprintInput,
   type SprintWriteResponse,
@@ -942,10 +964,15 @@ export async function voidLapEvent(
   raceId: string,
   lapEventId: string,
   idempotencyKey: string,
+  reason?: string,
 ): Promise<LapEventWriteResponse> {
   return requestJson(
     `/api/v1/races/${raceId}/lap-events/${lapEventId}/void`,
-    { method: "POST", headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey } },
+    {
+      method: "POST",
+      headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey },
+      ...(reason ? { body: JSON.stringify({ reason }) } : {}),
+    },
     (data) => LapEventWriteResponseSchema.parse(data),
   );
 }
@@ -955,12 +982,13 @@ export async function putFinalLapOrder(
   entryIds: string[],
   version: number,
   idempotencyKey: string,
+  reason?: string,
 ): Promise<FinalLapOrderWriteResponse> {
   return requestJson(
     `/api/v1/races/${raceId}/final-lap-order`,
     {
       method: "PUT",
-      body: JSON.stringify({ entryIds, version }),
+      body: JSON.stringify({ entryIds, version, ...(reason ? { reason } : {}) }),
       headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey },
     },
     (data) => FinalLapOrderWriteResponseSchema.parse(data),
@@ -970,5 +998,267 @@ export async function putFinalLapOrder(
 export async function fetchBackupStatus(): Promise<BackupStatusResponse> {
   return requestJson("/api/v1/admin/backup/status", { method: "GET" }, (data) =>
     BackupStatusResponseSchema.parse(data),
+  );
+}
+
+/** 409 from sign-off: the results changed under the official, or gaps need confirming. */
+export type SignOffConflictError =
+  | (ApiError & { code: "results_version_conflict"; results: RaceResultsResponse })
+  | (ApiError & { code: "sign_off_gaps_unconfirmed"; gaps: SignOffGap[] });
+
+export function isSignOffConflict(error: unknown): error is SignOffConflictError {
+  return (
+    isApiError(error) &&
+    error.status === 409 &&
+    ((error.code === "results_version_conflict" && "results" in error) ||
+      (error.code === "sign_off_gaps_unconfirmed" && "gaps" in error))
+  );
+}
+
+/** POST /races/{id}/sign-off (SPEC.md 4.7, 6.1). Throws a SignOffConflictError on 409 conflicts. */
+export async function signOffRace(
+  raceId: string,
+  input: SignOffInput,
+  idempotencyKey: string,
+): Promise<SignOffResponse> {
+  const body = SignOffInputSchema.parse(input);
+  const response = await fetch(`/api/v1/races/${encodeId(raceId)}/sign-off`, {
+    method: "POST",
+    credentials: "same-origin",
+    body: JSON.stringify(body),
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      [IDEMPOTENCY_KEY_HEADER]: idempotencyKey,
+    },
+  });
+  if (response.status === 409) {
+    const raw: unknown = await response.json();
+    const version = SignOffVersionConflictResponseSchema.safeParse(raw);
+    if (version.success) {
+      throw {
+        status: 409,
+        code: "results_version_conflict",
+        message: version.data.error.message,
+        results: version.data.results,
+      } satisfies SignOffConflictError;
+    }
+    const gaps = SignOffGapsResponseSchema.safeParse(raw);
+    if (gaps.success) {
+      throw {
+        status: 409,
+        code: "sign_off_gaps_unconfirmed",
+        message: gaps.data.error.message,
+        gaps: gaps.data.gaps,
+      } satisfies SignOffConflictError;
+    }
+    throw await parseError(
+      new Response(JSON.stringify(raw), {
+        status: 409,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+  }
+  if (!response.ok) {
+    throw await parseError(response);
+  }
+  return SignOffResponseSchema.parse(await response.json());
+}
+
+/** POST /races/{id}/reopen: PC only, official → corrected, reason audited. */
+export async function reopenRace(
+  raceId: string,
+  input: ReopenInput,
+  idempotencyKey: string,
+): Promise<RaceResponse> {
+  const body = ReopenInputSchema.parse(input);
+  return requestJson(
+    `/api/v1/races/${encodeId(raceId)}/reopen`,
+    {
+      method: "POST",
+      body: JSON.stringify(body),
+      headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey },
+    },
+    (data) => RaceResponseSchema.parse(data),
+  );
+}
+
+export type FinishOrderVersionConflictError = ApiError & {
+  code: "version_conflict";
+  current: FinishOrderResponse;
+};
+
+export function isFinishOrderVersionConflict(
+  error: unknown,
+): error is FinishOrderVersionConflictError {
+  return (
+    isApiError(error) &&
+    error.status === 409 &&
+    error.code === "version_conflict" &&
+    "current" in error &&
+    FinishOrderResponseSchema.safeParse((error as FinishOrderVersionConflictError).current).success
+  );
+}
+
+export async function fetchFinishOrder(raceId: string): Promise<FinishOrderResponse> {
+  return requestJson(`/api/v1/races/${encodeId(raceId)}/finish-order`, { method: "GET" }, (data) =>
+    FinishOrderResponseSchema.parse(data),
+  );
+}
+
+async function writeFinishOrderJson(
+  path: string,
+  body: unknown,
+  idempotencyKey: string,
+  version: number,
+): Promise<FinishOrderResponse> {
+  const response = await fetch(path, {
+    credentials: "same-origin",
+    method: "PUT",
+    body: JSON.stringify(body),
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      [IDEMPOTENCY_KEY_HEADER]: idempotencyKey,
+      [IF_MATCH_HEADER]: String(version),
+    },
+  });
+  if (response.status === 409) {
+    const raw: unknown = await response.json();
+    const conflict = FinishOrderVersionConflictResponseSchema.safeParse(raw);
+    if (conflict.success) {
+      throw {
+        status: 409,
+        code: "version_conflict",
+        message: conflict.data.error.message,
+        current: conflict.data.current,
+      } satisfies FinishOrderVersionConflictError;
+    }
+    throw await parseError(
+      new Response(JSON.stringify(raw), {
+        status: 409,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+  }
+  if (!response.ok) {
+    throw await parseError(response);
+  }
+  return FinishOrderResponseSchema.parse(await response.json());
+}
+
+export async function putFinishOrder(
+  raceId: string,
+  input: PutFinishOrderInput,
+  idempotencyKey: string,
+  finishOrderVersion: number,
+): Promise<FinishOrderResponse> {
+  const body = PutFinishOrderInputSchema.parse({ ...input, version: finishOrderVersion });
+  return writeFinishOrderJson(
+    `/api/v1/races/${encodeId(raceId)}/finish-order`,
+    body,
+    idempotencyKey,
+    finishOrderVersion,
+  );
+}
+
+export async function putWinnerTime(
+  raceId: string,
+  input: PutWinnerTimeInput,
+  idempotencyKey: string,
+  winnerTimeVersion: number,
+): Promise<FinishOrderResponse> {
+  const body = PutWinnerTimeInputSchema.parse({ ...input, version: winnerTimeVersion });
+  return writeFinishOrderJson(
+    `/api/v1/races/${encodeId(raceId)}/winner-time`,
+    body,
+    idempotencyKey,
+    winnerTimeVersion,
+  );
+}
+
+export async function fetchBranding(meetingId: string): Promise<BrandingResponse> {
+  return requestJson(`/api/v1/meetings/${encodeId(meetingId)}/branding`, undefined, (data) =>
+    BrandingResponseSchema.parse(data),
+  );
+}
+
+/** Every branding write sends the branding version it was based on (SPEC.md 6.1). */
+function writeBranding(
+  meetingId: string,
+  path: string,
+  init: { method: string; body?: BodyInit; contentType?: string },
+  version: number,
+  idempotencyKey: string,
+): Promise<BrandingResponse> {
+  return requestJson(
+    `/api/v1/meetings/${encodeId(meetingId)}/branding${path}`,
+    {
+      method: init.method,
+      headers: {
+        [IDEMPOTENCY_KEY_HEADER]: idempotencyKey,
+        [IF_MATCH_HEADER]: String(version),
+        ...(init.contentType ? { "Content-Type": init.contentType } : {}),
+      },
+      ...(init.body === undefined ? {} : { body: init.body }),
+    },
+    (data) => BrandingResponseSchema.parse(data),
+  );
+}
+
+export async function putBranding(
+  meetingId: string,
+  input: UpdateBrandingInput,
+  version: number,
+  idempotencyKey: string,
+): Promise<BrandingResponse> {
+  const body = JSON.stringify(UpdateBrandingInputSchema.parse(input));
+  return writeBranding(meetingId, "", { method: "PUT", body }, version, idempotencyKey);
+}
+
+/** Upload the event logo, or remove it with `null`. */
+export async function putBrandingLogo(
+  meetingId: string,
+  file: File | null,
+  version: number,
+  idempotencyKey: string,
+): Promise<BrandingResponse> {
+  const init = file ? { method: "PUT", body: file, contentType: file.type } : { method: "DELETE" };
+  return writeBranding(meetingId, "/logo", init, version, idempotencyKey);
+}
+
+export async function addBrandingSponsor(
+  meetingId: string,
+  name: string,
+  file: File,
+  version: number,
+  idempotencyKey: string,
+): Promise<BrandingResponse> {
+  return writeBranding(
+    meetingId,
+    `/sponsors?name=${encodeURIComponent(name)}`,
+    { method: "POST", body: file, contentType: file.type },
+    version,
+    idempotencyKey,
+  );
+}
+
+/** Rename or move a sponsor, or remove it with `null`. */
+export async function changeBrandingSponsor(
+  meetingId: string,
+  sponsorId: string,
+  patch: UpdateSponsorInput | null,
+  version: number,
+  idempotencyKey: string,
+): Promise<BrandingResponse> {
+  const init = patch
+    ? { method: "PATCH", body: JSON.stringify(UpdateSponsorInputSchema.parse(patch)) }
+    : { method: "DELETE" };
+  return writeBranding(
+    meetingId,
+    `/sponsors/${encodeId(sponsorId)}`,
+    init,
+    version,
+    idempotencyKey,
   );
 }

@@ -7,6 +7,8 @@ CREATE TABLE MeetingBranding (
   accent_colour TEXT,
   logo_mime TEXT,
   logo_data BLOB,
+  -- One version for the whole branding: colours, logo and sponsors (SPEC.md 6.1).
+  version INTEGER NOT NULL DEFAULT 0,
   updated_at TEXT NOT NULL
 );
 

@@ -84,6 +84,7 @@ export const UpdateBrandingInputSchema = z.object({
   eventName: z.string().trim().min(1).max(120).nullable(),
   primaryColour: HexColourSchema.nullable(),
   accentColour: HexColourSchema.nullable(),
+  version: z.number().int().nonnegative().optional(),
 });
 export type UpdateBrandingInput = z.infer<typeof UpdateBrandingInputSchema>;
 
@@ -94,10 +95,12 @@ export const UpdateSponsorInputSchema = z
   .object({
     name: z.string().trim().min(1).max(80).optional(),
     displayOrder: z.number().int().min(0).max(1000).optional(),
+    version: z.number().int().nonnegative().optional(),
   })
   .refine((v) => v.name !== undefined || v.displayOrder !== undefined, {
     message: "name or displayOrder is required",
   });
+export type UpdateSponsorInput = z.infer<typeof UpdateSponsorInputSchema>;
 
 export const SponsorResponseSchema = z.object({
   id: UuidSchema,
@@ -108,6 +111,8 @@ export const SponsorResponseSchema = z.object({
 
 export const BrandingResponseSchema = z.object({
   meetingId: UuidSchema,
+  /** Covers the event name, colours, logo and sponsors together; 0 when nothing is saved. */
+  version: z.number().int().nonnegative(),
   eventName: z.string().nullable(),
   logoUrl: z.string().nullable(),
   primaryColour: z.string().nullable(),

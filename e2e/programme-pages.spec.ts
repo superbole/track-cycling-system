@@ -1,4 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import { SEED_PATH, type SeedData } from "./global-setup";
 import {
   checkPage,
   expectNoSidewaysScroll,
@@ -6,6 +8,8 @@ import {
   trackConsoleErrors,
 } from "./checks";
 import { createDraftMeeting, createRace } from "./helpers";
+
+const { programmeMeetingId } = JSON.parse(readFileSync(SEED_PATH, "utf8")) as SeedData;
 
 /** Answers a mutating programme call with a structured API error (SPEC.md 6.1 envelope). */
 async function failWith(page: Page, urlPattern: RegExp, status: number, message: string) {
@@ -47,7 +51,7 @@ test.describe("programme inline errors (#349)", () => {
     // Under a field: duplicate event number, then focus lands on the first invalid field.
     await page.getByRole("button", { name: "Add race", exact: true }).click();
     const editor = page.getByTestId("race-editor");
-    await editor.getByLabel("Event number").fill("1");
+    await editor.getByLabel("Event number", { exact: true }).fill("1");
     await editor.getByRole("button", { name: /^save/i }).click();
     const fieldError = page.getByTestId("race-event-no-error");
     await expect(fieldError).toContainText("already used");
@@ -157,13 +161,13 @@ test.describe("programme batch and duplicate (#361)", () => {
     // Duplicate prefills the Add race form with the next free event number.
     await page.getByTestId("duplicate-race-1").click();
     const editor = page.getByTestId("race-editor");
-    await expect(editor.getByLabel("Group name")).toHaveValue("Seed group");
-    await expect(editor.getByLabel("Event number")).toHaveValue("2");
+    await expect(editor.getByLabel("Group name", { exact: true })).toHaveValue("Seed group");
+    await expect(editor.getByLabel("Event number", { exact: true })).toHaveValue("2");
     await checkPage(page, testInfo, {
       name: "programme-duplicate-form",
       keyControls: [
-        editor.getByLabel("Event number"),
-        editor.getByLabel("Group name"),
+        editor.getByLabel("Event number", { exact: true }),
+        editor.getByLabel("Group name", { exact: true }),
         editor.getByRole("button", { name: /^save/i }),
       ],
       errors,
@@ -220,6 +224,105 @@ test.describe("programme import workflow (#325)", () => {
     await checkPage(page, testInfo, {
       name: "programme-import-errors",
       keyControls: [page.getByTestId("dry-run-import")],
+      errors,
+    });
+  });
+});
+
+test.describe("programme distance column at phone and big-screen widths", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.goto(`/meetings/${programmeMeetingId}/programme`);
+    await expect(page.getByRole("heading", { name: /^Programme/ })).toBeVisible();
+    await expect(page.getByRole("cell", { name: "Elite Men Points" })).toBeVisible();
+  });
+
+  test("simplified Distance column and ridden-distance note (#377)", async ({ page }, testInfo) => {
+    const errors = trackConsoleErrors(page);
+    const table = page.locator(".programme-races");
+
+    await expect(table.getByText("10 km · 40 laps", { exact: true })).toBeVisible();
+    // Entered in laps: only the lap count is shown.
+    await expect(table.getByText("6 laps", { exact: true })).toBeVisible();
+    await expect(table.getByText("1500 m · 6 laps", { exact: true })).toBeVisible();
+    const note = table.locator(".programme-ridden-note");
+    await expect(note).toHaveCount(1);
+    await expect(note).toHaveText("Ridden 1480 m (differs from 6 laps)");
+
+    for (const value of [
+      table.getByText("10 km · 40 laps", { exact: true }),
+      table.getByText("6 laps", { exact: true }),
+      table.getByText("1500 m · 6 laps", { exact: true }),
+      note,
+    ]) {
+      await expectWithinViewportWidth(page, value);
+    }
+
+    await checkPage(page, testInfo, {
+      name: "programme-distance-column",
+      keyControls: [page.getByRole("button", { name: "Add race" })],
+      errors,
+    });
+  });
+});
+
+test.describe("entries page programme hints at phone and big-screen widths", () => {
+  test("no programme: order hint, note and Open Programme link (#375)", async ({
+    page,
+  }, testInfo) => {
+    const errors = trackConsoleErrors(page);
+    // A fresh meeting: the seeded demo meeting now has a racing Points Race (#449).
+    const { meetingId } = await createDraftMeeting(page.request, "E2E Entries No Programme");
+    await page.goto(`/meetings/${meetingId}/entries`);
+    const hint = page.getByTestId("entries-order-hint");
+    await expect(hint).toContainText("Recommended order");
+    await expect(page.getByTestId("entries-programme-link")).toBeVisible();
+    await expectWithinViewportWidth(page, hint);
+
+    await page.getByTestId("entries-add").click();
+    const note = page.getByTestId("entry-events-no-programme");
+    await expect(note).toBeVisible();
+    await expect(note.getByRole("link", { name: "Open Programme" })).toBeVisible();
+    await expectWithinViewportWidth(page, note);
+
+    await checkPage(page, testInfo, {
+      name: "entries-no-programme-hints",
+      keyControls: [
+        page.getByTestId("entries-programme-link"),
+        page.getByTestId("entry-rider-form").locator(".form__check"),
+      ],
+      errors,
+    });
+  });
+
+  test("programme without a race for the category (#375)", async ({ page }, testInfo) => {
+    const errors = trackConsoleErrors(page);
+    await page.goto(`/meetings/${programmeMeetingId}/entries`);
+    await page.getByTestId("entries-add").click();
+    await page.locator("#entry-gender").selectOption("W");
+    await page.locator("#entry-category").selectOption("elite-women");
+    const hint = page.getByTestId("entry-events-none-for-category");
+    await expect(hint).toBeVisible();
+    await expectWithinViewportWidth(page, hint);
+
+    await checkPage(page, testInfo, {
+      name: "entries-no-race-for-category",
+      keyControls: [page.locator("#entry-category"), page.locator("#entry-gender")],
+      errors,
+    });
+  });
+
+  test("stored event with no matching race is marked (#375)", async ({ page }, testInfo) => {
+    const errors = trackConsoleErrors(page);
+    await page.goto(`/meetings/${programmeMeetingId}/entries`);
+    await page.getByRole("button", { name: "Edit" }).first().click();
+    const marker = page.getByTestId("entry-event-unmatched-scratch");
+    await expect(marker).toContainText("(no matching race in the programme)");
+    await expectWithinViewportWidth(page, marker);
+    await expect(page.getByTestId("entry-event-unmatched-points")).toHaveCount(0);
+
+    await checkPage(page, testInfo, {
+      name: "entries-unmatched-event-marker",
+      keyControls: [page.getByTestId("entry-rider-form").locator(".form__check")],
       errors,
     });
   });

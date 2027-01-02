@@ -25,6 +25,8 @@ import { SlotCodesPanel } from "../components/SlotCodesPanel";
 import { newIdempotencyKey } from "../lib/idempotency";
 import { resolveIdempotencyKey, type IdempotentWriteBinding } from "../lib/idempotentWrite";
 import { OFFICIAL_ROLE_LABELS } from "../lib/officialRoleLabels.js";
+import { OfflineNotice } from "../components/OfflineNotice.js";
+import { useLiveStatus } from "../live/liveContext.js";
 
 export type OfficialsPageProps = {
   meetingId: string;
@@ -81,6 +83,7 @@ export function OfficialsPage({ meetingId }: OfficialsPageProps) {
   const [print, setPrint] = useState<PrintState>({ kind: "closed" });
   const [confirm, setConfirm] = useState<ConfirmState>({ kind: "closed" });
   const [pending, setPending] = useState(false);
+  const { writesBlocked } = useLiveStatus();
   const [formError, setFormError] = useState<string | null>(null);
   // Errors from buttons outside a panel: a card's QR button, or the print-sheet button.
   const [rowError, setRowError] = useState<{ target: string; message: string } | null>(null);
@@ -174,7 +177,7 @@ export function OfficialsPage({ meetingId }: OfficialsPageProps) {
 
   const onSave = async (event: FormEvent) => {
     event.preventDefault();
-    if (page.kind !== "ok") {
+    if (page.kind !== "ok" || writesBlocked) {
       return;
     }
     if (roles.length === 0) {
@@ -311,8 +314,12 @@ export function OfficialsPage({ meetingId }: OfficialsPageProps) {
           <a href={`/meetings/${meetingId}/entries`}>Entries</a>
           {" · "}
           <a href={`/meetings/${meetingId}/programme`}>Programme</a>
+          {" · "}
+          <a href={`/meetings/${meetingId}/branding`}>Branding</a>
         </p>
       </header>
+
+      <OfflineNotice />
 
       <section className="status">
         <div className="officials-toolbar">
@@ -392,7 +399,7 @@ export function OfficialsPage({ meetingId }: OfficialsPageProps) {
                   <button
                     className="button"
                     type="button"
-                    disabled={pending}
+                    disabled={pending || writesBlocked}
                     data-testid={`official-reissue-${official.id}`}
                     onClick={() => {
                       if (official.token && !official.token.revokedAt) {
@@ -411,7 +418,7 @@ export function OfficialsPage({ meetingId }: OfficialsPageProps) {
                     <button
                       className="button button--danger"
                       type="button"
-                      disabled={pending}
+                      disabled={pending || writesBlocked}
                       data-testid={`official-revoke-${official.id}`}
                       onClick={() =>
                         setConfirm({
@@ -454,7 +461,7 @@ export function OfficialsPage({ meetingId }: OfficialsPageProps) {
             <button
               className="button"
               type="button"
-              disabled={pending}
+              disabled={pending || writesBlocked}
               data-testid="officials-confirm-accept"
               onClick={() => void onConfirmAction()}
             >
@@ -505,7 +512,11 @@ export function OfficialsPage({ meetingId }: OfficialsPageProps) {
               ))}
             </fieldset>
             <div className="form__row">
-              <button className="button" type="submit" disabled={pending || roles.length === 0}>
+              <button
+                className="button"
+                type="submit"
+                disabled={pending || writesBlocked || roles.length === 0}
+              >
                 {pending ? "Saving…" : "Save"}
               </button>
               <button

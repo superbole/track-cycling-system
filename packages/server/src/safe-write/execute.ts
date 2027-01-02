@@ -135,7 +135,8 @@ export function executeVersionedWrite<TResource extends VersionedResource, TResp
    */
   toConflictCurrent?: (current: TResource) => unknown;
   successStatus?: number;
-  conflictMessage?: string;
+  /** 409 message, or a function so it can name who last changed the resource. */
+  conflictMessage?: string | (() => string);
 }): SafeWriteOutcome<TResponse> {
   const gate = resolveIdempotencyGate<TResponse>(options);
   if (gate.kind === "outcome") {
@@ -163,14 +164,17 @@ export function executeVersionedWrite<TResource extends VersionedResource, TResp
   }
 
   const toCurrent = options.toConflictCurrent ?? ((resource: TResource) => resource);
-  const conflictMessage =
-    options.conflictMessage ?? "This was changed by another official; reload and check";
+  const resolveConflictMessage = (): string => {
+    const custom = options.conflictMessage;
+    if (typeof custom === "function") return custom();
+    return custom ?? "This was changed by another official; reload and check";
+  };
 
   if (current.version !== options.expectedVersion) {
     return {
       kind: "conflict",
       status: 409,
-      body: versionConflictResponse(conflictMessage, toCurrent(current)),
+      body: versionConflictResponse(resolveConflictMessage(), toCurrent(current)),
     };
   }
 
@@ -184,7 +188,7 @@ export function executeVersionedWrite<TResource extends VersionedResource, TResp
         if (!latest) {
           throw Object.assign(new Error("Resource not found"), { safeWriteCode: "not_found" });
         }
-        throw Object.assign(new Error(conflictMessage), {
+        throw Object.assign(new Error(resolveConflictMessage()), {
           safeWriteCode: "version_conflict",
           current: toCurrent(latest),
         });
@@ -212,7 +216,7 @@ export function executeVersionedWrite<TResource extends VersionedResource, TResp
         return {
           kind: "conflict",
           status: 409,
-          body: versionConflictResponse(conflictMessage, coded.current),
+          body: versionConflictResponse(resolveConflictMessage(), coded.current),
         };
       }
       if (coded.safeWriteCode === "not_found") {

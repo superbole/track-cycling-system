@@ -37,7 +37,7 @@ Not allowed:
 | DNF | Did not finish | Listed after placed riders, no place |
 | DSQ | Disqualified | Listed after placed riders, no place; riders below move up; sprints already scored stand |
 | WBC | Withdrawn by commissaires | Takes the last place still available on the track and counts as an official finish; the rider withdrawn first is placed lowest |
-| REL | Relegated | Moves down to the given place, in the final result only |
+| REL | Relegated | Moves down to the given place (or the last place), in the final result only. If several riders are relegated to the same place, the one relegated first finishes lowest |
 | WD | Withdrawn | Listed with the code, no place |
 | DNQ | Did not qualify | Listed with the code, no place |
 
@@ -49,7 +49,7 @@ The same legend is shown under the start list on officials' screens. Use the **R
 
 Open **Programme**, then **Enter points** on the Points Race. The race must be `racing`, `provisional` or `corrected`; before that the screen is read-only.
 
-1. **Sprints.** Each intermediate sprint has four slots (1st to 4th). Tap rider numbers in order; each tap fills the next empty slot. Tap a slot first to change just that place. A rider can only hold one place per sprint. Places may be left empty. Press **Save sprint**.
+1. **Sprints.** Each intermediate sprint has four slots (1st to 4th). Tap rider numbers in order; each tap fills the next empty slot. Tap a slot first to change just that place. A rider can only hold one place per sprint. Places may be left empty. Press **Save sprint**. Riders who have left the race (DNS, WD, DNQ, DNF, DSQ or WBC) cannot be given a new sprint place or a lap; places saved before they left stand.
 2. **Final sprint.** There is no form for it. Its points come from the first four riders in the final-lap order.
 3. **Running points.** The table at the top updates after every save.
 4. **Final-lap order.** On the final lap, tap **every** rider still on track in the order they cross the line. To fix a mistake, use the ↑ ↓ buttons, type a place number in the box beside a rider, or press ✕ to remove them. Riders not yet in the list are shown under "Not in the order yet". Press **Save final-lap order**; the points include the final sprint straight away.
@@ -64,17 +64,24 @@ Lap gains and losses are not on the Judge screen (Judge Referee / PC).
 - [ ] Enter the winner's time for 1500 (required); optional for Scratch in V1.
 - [ ] In a combined 1500, add a time for each category winner if you have one (optional; combined races cannot set records).
 
-What the server already does (the phone screen is still to come, so this is for now only visible through the API):
+How to enter results on your phone:
 
-- Results can be entered once the race is `racing` or `provisional`, and not after it is `official`, `corrected` or `cancelled`.
-- A draw shares a place and the next rider skips it: 21 = 1, 22 = 2, 23 = 2, 24 = 4.
+1. Open the **Programme**, find the Scratch or 1500 race and tap **Enter** (the race must be `racing`).
+2. Under **Riders not placed**, tap each rider as they cross the line. They join the **Finishing order** list from the top.
+3. Fix a mistake with **Up**, **Down** or **Remove** on that rider. Moving a rider clears the draws around it, so mark them again.
+4. For a draw, tap **Draw** on the second rider. They share the place above and the next rider skips one: 21 = 1, 22 = 2, 23 = 2, 24 = 4 (shown as `2=`).
+5. Tap **Save finishing order**. The screen says **Not saved** until you do.
+6. Type the winner's time from the stopwatch as `m:ss.fff`, for example `1:58.420`, and tap **Save winner's time**. In a draw for first in the 1500, both riders get this time. In a combined 1500 you can add a time for each category winner; these are for information only.
+7. Tap **Move to provisional**. A warning lists any rider missing a place; tap **Move to provisional anyway** only if that is correct.
+
+What the system checks:
+
+- Results can be entered while the race is `racing` or `provisional`, and again when the PC has reopened it (`corrected`). Nothing can be changed while it is `official` or `cancelled`.
 - Riders with DNS, WD, DNQ, DNF, DSQ or WBC cannot be given a place.
-- The winner's time is saved in milliseconds. In a draw for first in the 1500, both riders get the winner's time.
 - Moving a 1500 to `provisional` is blocked until the winner's time is in.
-- Moving a Scratch or 1500 to `provisional` with places missing (top 3, or any finisher in a combined race) shows a warning that lists the missing riders. You can go ahead once you confirm the warning.
-- Two phones saving at once: the second save gets "This was changed by another official; reload and check".
-
-_TODO: fill in the screen steps when the Scratch / 1500 entry screens land._
+- Moving a Scratch or 1500 to `provisional` with places missing (top 3, or any finisher in a combined race) shows the warning described above.
+- Two phones saving at once: the second save gets "This was changed by <role>; reload and check" and shows the latest saved order.
+- The Race Secretary can enter 1500 times from the timesheets but not the finishing order. Scratch winner's times are for the Judge, Judge Referee and PC.
 
 ## Connection
 
@@ -84,8 +91,18 @@ A small pill at the bottom right of every meeting screen shows the connection:
 - **Reconnecting…** (amber): the phone lost the connection or heard nothing for about 40 seconds. It retries by itself with growing pauses and picks up what it missed. It also re-checks when you unlock the phone.
 - **Offline — results are not saved** (red): several retries failed, or the phone has no network.
 
-While **Offline**, saving is disabled and the form shows **Offline — not saved**. Nothing is queued silently, so never assume an offline result was recorded. Wait for **Connected**, then save again. On reconnect the screen reloads the latest state but never overwrites what you have typed and not yet saved (SPEC.md 6.4). Result entry screens will follow the same rule as they land.
+While **Offline**, saving is disabled and the form shows **Offline — not saved**. Nothing is queued silently, so never assume an offline result was recorded. Wait for **Connected**, then save again. On reconnect the screen reloads the latest state but never overwrites what you have typed and not yet saved (SPEC.md 6.4). The Points Race and Scratch / 1500m result screens follow the same rule: the save, lap and void buttons are disabled while **Offline**, and the drafts stay on the screen. When another official saves, your screen reloads the server copy; if it differs from your unsaved draft, both are shown side by side and you choose **Keep my draft** or **Use server copy**.
+
+If a lap gain or loss gets no answer from the server, it stays on the phone as **Not confirmed**, even after a reload. **Retry save** sends it again with the same key, so the lap cannot be counted twice.
 
 ## Screenshots
 
 _TODO_
+
+### If your work is not saved yet
+
+The same rules apply to the finishing order, the winner's time and (for Points Race) each sprint and the final-lap order:
+
+- Anything you have entered but not saved is kept on the phone as a draft marked **Not saved**. It survives a dropped connection and a page reload. It is deleted when you save, choose **Use server copy**, or log out, and is never sent automatically.
+- If another official saved the same thing first, the screen says "This was changed by <role>; reload and check" (also after a page reload) and shows **Your draft** beside the **Server copy**. Choose **Keep my draft** (save again on top of the new version) or **Use server copy**.
+- If a save gets no answer, or the server does not reply within 15 seconds, the screen shows **Not confirmed** and your draft stays. Tap **Retry save**; it uses the same key, so it cannot save twice.

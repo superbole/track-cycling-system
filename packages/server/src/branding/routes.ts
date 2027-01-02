@@ -10,17 +10,25 @@ import {
   UpdateBrandingInputSchema,
   UpdateSponsorInputSchema,
   checkBrandContrast,
+  type BrandingResponse,
 } from "@tcs/shared";
+import { createHash } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { auditActorFromOfficialRequest } from "../audit/request-actor.js";
-import { writeAuditEntry } from "../audit/write.js";
 import { getMeetingById, type ResolveAuth } from "../auth/index.js";
 import type { SqliteDatabase } from "../db/open.js";
 import { sendApiError, validateRequest } from "../http/index.js";
 import { createRbacGuards } from "../rbac/index.js";
+import {
+  executeVersionedWrite,
+  readIdempotencyKey,
+  resolveExpectedVersion,
+  sendSafeWriteOutcome,
+} from "../safe-write/index.js";
 import { validateImageUpload } from "./image.js";
 import {
   addSponsor,
+  bumpBranding,
   countSponsors,
   deleteSponsor,
   getBranding,
@@ -37,6 +45,22 @@ export type RegisterBrandingRoutesOptions = {
 };
 
 const WRITE = "manage_meeting_branding" as const;
+
+/** Thrown inside the write so the whole transaction, version included, rolls back. */
+class BrandingError extends Error {
+  constructor(
+    readonly code: string,
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = "BrandingError";
+  }
+}
+
+function requireSponsor(found: boolean): void {
+  if (!found) throw new BrandingError("not_found", 404, "Sponsor not found");
+}
 
 /**
  * Per-meeting branding (#272, SPEC.md 5.6). Reads are open to every role including the
@@ -91,23 +115,75 @@ export async function registerBrandingRoutes(
       return params;
     }
 
-    const audit = (
+    /**
+     * Every branding write: idempotency key, one version for the whole branding, the change, its
+     * audit row and the stored reply in one transaction (SPEC.md 6.1).
+     */
+    const write = (
       request: FastifyRequest,
+      reply: FastifyReply,
       meetingId: string,
-      action: string,
-      entityId: string,
-      before: unknown,
-      after: unknown,
-    ) =>
-      writeAuditEntry(options.getDb(), {
-        meetingId,
-        actor: auditActorFromOfficialRequest(request, WRITE),
-        action,
-        entity: "meeting_branding",
-        entityId,
-        before,
-        after,
-      });
+      spec: {
+        action: string;
+        /** Body version when the body is JSON; uploads send If-Match only. */
+        bodyVersion?: number | undefined;
+        status?: number;
+        apply: (db: SqliteDatabase, before: BrandingResponse) => unknown;
+        audit: (
+          before: BrandingResponse,
+          after: BrandingResponse,
+        ) => {
+          entityId: string;
+          before: unknown;
+          after: unknown;
+        };
+      },
+    ) => {
+      const db = options.getDb();
+      const body = Buffer.isBuffer(request.body)
+        ? { query: request.query, sha256: createHash("sha256").update(request.body).digest("hex") }
+        : (request.body ?? {});
+      try {
+        const outcome = executeVersionedWrite<BrandingResponse, BrandingResponse>({
+          db,
+          sessionId: request.auth!.sessionId,
+          idempotencyKey: readIdempotencyKey(request),
+          method: request.method,
+          path: request.url,
+          body,
+          expectedVersion: resolveExpectedVersion(request, spec.bodyVersion),
+          loadCurrent: () => getBranding(db, meetingId),
+          apply: (before) => {
+            if (!bumpBranding(db, meetingId, before.version)) return null;
+            spec.apply(db, before);
+            return BrandingResponseSchema.parse(getBranding(db, meetingId));
+          },
+          buildAudit: (before, after) => ({
+            meetingId,
+            actor: auditActorFromOfficialRequest(request, WRITE),
+            action: spec.action,
+            entity: "meeting_branding",
+            ...spec.audit(before, after),
+          }),
+          successStatus: spec.status ?? 200,
+        });
+        return sendSafeWriteOutcome(reply, outcome);
+      } catch (error) {
+        if (error instanceof BrandingError) {
+          return sendApiError(reply, error.status, error.code, error.message);
+        }
+        throw error;
+      }
+    };
+    const details = (b: BrandingResponse) => ({
+      eventName: b.eventName,
+      primaryColour: b.primaryColour,
+      accentColour: b.accentColour,
+    });
+    const sponsorOf = (b: BrandingResponse, id: string) => {
+      const found = b.sponsors.find((s) => s.id === id);
+      return found ? { name: found.name, displayOrder: found.displayOrder } : null;
+    };
 
     scope.get(base, { preHandler: readGuards }, async (request, reply) => {
       const params = meetingParams(request, reply);
@@ -134,25 +210,17 @@ export async function registerBrandingRoutes(
           return sendApiError(reply, 422, contrast.code, contrast.message);
         }
       }
-      const db = options.getDb();
-      const id = params.data.meetingId;
-      db.transaction(() => {
-        const before = getBranding(db, id);
-        saveBranding(db, id, body.data);
-        audit(
-          request,
-          id,
-          "branding.update",
-          id,
-          {
-            eventName: before.eventName,
-            primaryColour: before.primaryColour,
-            accentColour: before.accentColour,
-          },
-          body.data,
-        );
-      })();
-      return reply.send(getBranding(db, id));
+      const { version, ...input } = body.data;
+      return write(request, reply, params.data.meetingId, {
+        action: "branding.update",
+        bodyVersion: version,
+        apply: (db) => saveBranding(db, params.data.meetingId, input),
+        audit: (before, after) => ({
+          entityId: params.data.meetingId,
+          before: details(before),
+          after: details(after),
+        }),
+      });
     });
 
     scope.put(`${base}/logo`, { preHandler: writeGuards }, async (request, reply) => {
@@ -164,22 +232,17 @@ export async function registerBrandingRoutes(
       if (!check.ok) {
         return sendApiError(reply, check.status, check.code, check.message);
       }
-      const db = options.getDb();
       const id = params.data.meetingId;
       const data = request.body as Buffer;
-      db.transaction(() => {
-        const had = getBranding(db, id).logoUrl !== null;
-        setLogo(db, id, { mime: check.mime, data });
-        audit(
-          request,
-          id,
-          "branding.logo_set",
-          id,
-          { hadLogo: had },
-          { mime: check.mime, bytes: data.length },
-        );
-      })();
-      return reply.send(getBranding(db, id));
+      return write(request, reply, id, {
+        action: "branding.logo_set",
+        apply: (db) => setLogo(db, id, { mime: check.mime, data }),
+        audit: (before) => ({
+          entityId: id,
+          before: { hadLogo: before.logoUrl !== null },
+          after: { mime: check.mime, bytes: data.length },
+        }),
+      });
     });
 
     scope.delete(`${base}/logo`, { preHandler: writeGuards }, async (request, reply) => {
@@ -187,14 +250,16 @@ export async function registerBrandingRoutes(
       if (!params.ok) {
         return params.response;
       }
-      const db = options.getDb();
       const id = params.data.meetingId;
-      db.transaction(() => {
-        const had = getBranding(db, id).logoUrl !== null;
-        setLogo(db, id, null);
-        audit(request, id, "branding.logo_removed", id, { hadLogo: had }, { hadLogo: false });
-      })();
-      return reply.send(getBranding(db, id));
+      return write(request, reply, id, {
+        action: "branding.logo_removed",
+        apply: (db) => setLogo(db, id, null),
+        audit: (before) => ({
+          entityId: id,
+          before: { hadLogo: before.logoUrl !== null },
+          after: { hadLogo: false },
+        }),
+      });
     });
 
     scope.post(`${base}/sponsors`, { preHandler: writeGuards }, async (request, reply) => {
@@ -210,30 +275,28 @@ export async function registerBrandingRoutes(
       if (!check.ok) {
         return sendApiError(reply, check.status, check.code, check.message);
       }
-      const db = options.getDb();
       const id = params.data.meetingId;
       const data = request.body as Buffer;
-      const result = db.transaction(() => {
-        if (countSponsors(db, id) >= BRANDING_MAX_SPONSORS) {
-          return null;
-        }
-        const sponsorId = addSponsor(db, id, query.data.name, { mime: check.mime, data });
-        audit(request, id, "branding.sponsor_added", sponsorId, null, {
-          name: query.data.name,
-          mime: check.mime,
-          bytes: data.length,
-        });
-        return sponsorId;
-      })();
-      if (result === null) {
-        return sendApiError(
-          reply,
-          422,
-          "too_many_sponsors",
-          `At most ${BRANDING_MAX_SPONSORS} sponsor logos are allowed`,
-        );
-      }
-      return reply.status(201).send(getBranding(db, id));
+      let sponsorId = "";
+      return write(request, reply, id, {
+        action: "branding.sponsor_added",
+        status: 201,
+        apply: (db) => {
+          if (countSponsors(db, id) >= BRANDING_MAX_SPONSORS) {
+            throw new BrandingError(
+              "too_many_sponsors",
+              422,
+              `At most ${BRANDING_MAX_SPONSORS} sponsor logos are allowed`,
+            );
+          }
+          sponsorId = addSponsor(db, id, query.data.name, { mime: check.mime, data });
+        },
+        audit: () => ({
+          entityId: sponsorId,
+          before: null,
+          after: { name: query.data.name, mime: check.mime, bytes: data.length },
+        }),
+      });
     });
 
     scope.patch(
@@ -253,19 +316,18 @@ export async function registerBrandingRoutes(
         if (!body.ok) {
           return body.response;
         }
-        const db = options.getDb();
         const { meetingId, sponsorId } = params.data;
-        const found = db.transaction(() => {
-          const ok = updateSponsor(db, meetingId, sponsorId, body.data);
-          if (ok) {
-            audit(request, meetingId, "branding.sponsor_updated", sponsorId, null, body.data);
-          }
-          return ok;
-        })();
-        if (!found) {
-          return sendApiError(reply, 404, "not_found", "Sponsor not found");
-        }
-        return reply.send(getBranding(db, meetingId));
+        const { version, ...patch } = body.data;
+        return write(request, reply, meetingId, {
+          action: "branding.sponsor_updated",
+          bodyVersion: version,
+          apply: (db) => requireSponsor(updateSponsor(db, meetingId, sponsorId, patch)),
+          audit: (before, after) => ({
+            entityId: sponsorId,
+            before: sponsorOf(before, sponsorId),
+            after: sponsorOf(after, sponsorId),
+          }),
+        });
       },
     );
 
@@ -282,19 +344,16 @@ export async function registerBrandingRoutes(
         if (!params.ok) {
           return params.response;
         }
-        const db = options.getDb();
         const { meetingId, sponsorId } = params.data;
-        const found = db.transaction(() => {
-          const ok = deleteSponsor(db, meetingId, sponsorId);
-          if (ok) {
-            audit(request, meetingId, "branding.sponsor_removed", sponsorId, null, null);
-          }
-          return ok;
-        })();
-        if (!found) {
-          return sendApiError(reply, 404, "not_found", "Sponsor not found");
-        }
-        return reply.send(getBranding(db, meetingId));
+        return write(request, reply, meetingId, {
+          action: "branding.sponsor_removed",
+          apply: (db) => requireSponsor(deleteSponsor(db, meetingId, sponsorId)),
+          audit: (before) => ({
+            entityId: sponsorId,
+            before: sponsorOf(before, sponsorId),
+            after: null,
+          }),
+        });
       },
     );
 

@@ -13,6 +13,7 @@ export default tseslint.config(
       "**/node_modules/**",
       "**/dev-dist/**",
       "e2e-results/**",
+      "test-results/**",
       "playwright-report/**",
     ],
   },

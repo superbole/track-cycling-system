@@ -9,6 +9,7 @@ import {
   RaceIdParamsSchema,
   SprintNoParamsSchema,
   SprintWriteResponseSchema,
+  VoidLapEventInputSchema,
 } from "@tcs/shared";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { ResolveAuth } from "../auth/index.js";
@@ -22,6 +23,7 @@ import {
   readIdempotencyKey,
   resolveExpectedVersion,
   sendSafeWriteOutcome,
+  changedByMessage,
 } from "../safe-write/index.js";
 import { PointsRaceError } from "./errors.js";
 import {
@@ -117,7 +119,7 @@ export async function registerPointsRaceRoutes(
 
       const db = options.getDb();
       const { raceId, sprintNo } = params.data;
-      const { version: bodyVersion, ...places } = parsed.data;
+      const { version: bodyVersion, reason, ...places } = parsed.data;
       try {
         const race = loadPointsRace(db, raceId);
         const outcome = executeVersionedWrite({
@@ -128,6 +130,7 @@ export async function registerPointsRaceRoutes(
           path: `/api/v1/races/${raceId}/sprints/${sprintNo}`,
           body: request.body ?? {},
           expectedVersion: resolveExpectedVersion(request, bodyVersion),
+          conflictMessage: changedByMessage(db, "sprint_result", `${raceId}:${sprintNo}`),
           loadCurrent: () => getSprint(db, race, sprintNo),
           apply: (current) => {
             const saved = applySprintPut(db, race, current, places);
@@ -146,6 +149,7 @@ export async function registerPointsRaceRoutes(
             entityId: `${raceId}:${sprintNo}`,
             before,
             after,
+            reason: reason ?? null,
           }),
         });
         return sendSafeWriteOutcome(reply, outcome);
@@ -210,6 +214,7 @@ export async function registerPointsRaceRoutes(
             entity: "lap_event",
             entityId: after.id,
             after,
+            reason: parsed.data.reason ?? null,
           }),
         });
         return sendSafeWriteOutcome(reply, outcome);
@@ -232,6 +237,8 @@ export async function registerPointsRaceRoutes(
       const auth = request.auth!;
       const params = validateRequest(LapEventParamsSchema, request.params, reply, "params");
       if (!params.ok) return params.response;
+      const parsed = validateRequest(VoidLapEventInputSchema, request.body ?? {}, reply);
+      if (!parsed.ok) return parsed.response;
       const key = requireKey(request, reply);
       if (key === undefined) return reply;
 
@@ -265,6 +272,7 @@ export async function registerPointsRaceRoutes(
             entityId: lapEventId,
             before,
             after,
+            reason: parsed.data.reason ?? null,
           }),
         });
         return sendSafeWriteOutcome(reply, outcome);
@@ -304,6 +312,7 @@ export async function registerPointsRaceRoutes(
           path: `/api/v1/races/${raceId}/final-lap-order`,
           body: request.body ?? {},
           expectedVersion: resolveExpectedVersion(request, parsed.data.version),
+          conflictMessage: changedByMessage(db, "final_lap_order", raceId),
           loadCurrent: () => getFinalLapOrder(db, raceId),
           apply: (current) => {
             const saved = applyFinalLapOrderPut(db, race, current.version, parsed.data.entryIds);
@@ -322,6 +331,7 @@ export async function registerPointsRaceRoutes(
             entityId: raceId,
             before,
             after,
+            reason: parsed.data.reason ?? null,
           }),
         });
         return sendSafeWriteOutcome(reply, outcome);
