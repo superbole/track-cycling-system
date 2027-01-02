@@ -5,7 +5,12 @@ import { PROGRAMME_IMPORT_SAMPLE_CSV, generateRaceGroupName, parseProgrammeRows 
 
 const categories = CANONICAL_CATEGORIES.map((c) => ({ ...c })) as unknown as CategoryResponse[];
 
-const base = { categories, trackLengthM: 250, existingEventNos: new Set<number>() };
+const base = {
+  dayCount: 1,
+  categories,
+  trackLengthM: 250,
+  existingEventNos: new Set<number>(),
+};
 const HEADER = "event_no,discipline,group_name,categories,distance,unit,sprint_interval";
 
 function parse(lines: string[], opts: Partial<typeof base> & { maxRows?: number } = {}) {
@@ -13,6 +18,21 @@ function parse(lines: string[], opts: Partial<typeof base> & { maxRows?: number 
 }
 
 describe("parseProgrammeRows", () => {
+  it("reads an optional day within the meeting (#516)", () => {
+    const withDay = (day: string, dayCount = 2) =>
+      parseProgrammeRows(parseCsvRows(`${HEADER},day\n1,scratch,,Elite Men,10,km,,${day}`), {
+        ...base,
+        dayCount,
+      });
+    expect(withDay("2").inputs[0]?.day).toBe(2);
+    expect(withDay("").inputs[0]?.day).toBeNull();
+    for (const bad of ["3", "0", "x", "1.5"]) {
+      const result = withDay(bad);
+      expect(result.valid, bad).toBe(false);
+      expect(result.errors.map((e) => e.column)).toEqual(["day"]);
+    }
+  });
+
   it("accepts the sample template and computes laps", () => {
     const result = parseProgrammeRows(parseCsvRows(PROGRAMME_IMPORT_SAMPLE_CSV), base);
     expect(result.errors).toEqual([]);

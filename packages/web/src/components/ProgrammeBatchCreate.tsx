@@ -1,4 +1,4 @@
-import type { CategoryResponse, RaceResponse } from "@tcs/shared";
+import type { CategoryResponse, MeetingResponse, RaceResponse } from "@tcs/shared";
 import { useRef, useState } from "react";
 import { createRacesBatch, isApiError } from "../api";
 import { disciplineLabel } from "../lib/disciplineLabel";
@@ -16,12 +16,13 @@ import {
   type BatchDraft,
 } from "../lib/programmeBatch";
 import { InlineError } from "./InlineError";
+import { RaceDayField } from "./RaceDayField";
 import { useLiveStatus } from "../live/liveContext";
 
 const DISCIPLINES: BatchDiscipline[] = ["points", "scratch", "1500m"];
 
 export type ProgrammeBatchCreateProps = {
-  meetingId: string;
+  meeting: MeetingResponse;
   categories: CategoryResponse[];
   races: RaceResponse[];
   onClose: () => void;
@@ -30,7 +31,7 @@ export type ProgrammeBatchCreateProps = {
 
 /** Generate one race per discipline × category, review them, save them together (issue #295). */
 export function ProgrammeBatchCreate({
-  meetingId,
+  meeting,
   categories,
   races,
   onClose,
@@ -44,6 +45,7 @@ export function ProgrammeBatchCreate({
     "1500m": { value: "1.5", unit: "km" },
   });
   const [sprintIntervalLaps, setSprintIntervalLaps] = useState("");
+  const [day, setDay] = useState<number | null>(null);
   const [drafts, setDrafts] = useState<BatchDraft[] | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
@@ -75,6 +77,7 @@ export function ProgrammeBatchCreate({
         existingRaces: races,
         distances,
         sprintIntervalLaps,
+        day,
       }),
     );
   };
@@ -99,7 +102,7 @@ export function ProgrammeBatchCreate({
     binding.current = resolveIdempotencyKey(binding.current, JSON.stringify(input));
     setPending(true);
     try {
-      await createRacesBatch(meetingId, input, binding.current.key);
+      await createRacesBatch(meeting.id, input, binding.current.key);
       await onSaved();
     } catch (error) {
       binding.current = clearIdempotentWriteBinding();
@@ -192,6 +195,15 @@ export function ProgrammeBatchCreate({
           />
         </label>
       ) : null}
+      <RaceDayField
+        meeting={meeting}
+        value={day}
+        onChange={(next) => {
+          setDay(next);
+          // Also for races already in the preview, so none is saved on another day than shown.
+          setDrafts((current) => current?.map((d) => ({ ...d, day: next })) ?? null);
+        }}
+      />
       <div className="entries-toolbar">
         <button type="button" className="button" onClick={generate} disabled={pending}>
           {drafts ? "Regenerate preview" : "Preview races"}

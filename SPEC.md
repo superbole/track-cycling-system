@@ -246,7 +246,7 @@ U23-within-Elite is a South African national-level-only sub-classification (not 
 | id | TEXT UUID | |
 | meeting_id | TEXT FK | |
 | event_no | INTEGER | Programme event number, global per meeting |
-| day | INTEGER nullable | |
+| day | INTEGER nullable | Day of the meeting, 1 for the first; at most the number of days in the meeting (400 `day_outside_meeting`, #516) |
 | discipline | TEXT enum | `points` \| `scratch` \| `1500m` |
 | round | TEXT nullable | e.g. "Final" |
 | race_group | TEXT | Display name of the group, e.g. "Elite & U23 Men" |
@@ -897,7 +897,7 @@ race_number,first_name,last_name,gender,category,province_or_club,csa_id,events
 ### 7.3 Programme import (V1, proposed default)
 
 - Races can be bulk-added from an `.xlsx` (first sheet) or `.csv` file on the draft Programme page (**Import programme**). Same people and rule as building the programme by hand: `build_programme_before_publication`, refused with **409** `programme_locked` once the programme is published.
-- Columns (header row, case-insensitive): `event_no`, `discipline` (`points`, `scratch`, `1500m`), `group_name` (optional), `categories` (one or more category ids or names, separated by `;`), `distance`, `unit` (`m`, `km`, `laps`), `sprint_interval` (optional, Points Race only). An empty `group_name` is built with the shared naming rule of issue #293: one category keeps its name ("Elite Men"); categories ending in the same word merge ("Elite & U23 Men"); anything else is joined with " / ". The Programme form uses the same rule as an editable suggestion.
+- Columns (header row, case-insensitive): `event_no`, `discipline` (`points`, `scratch`, `1500m`), `group_name` (optional), `categories` (one or more category ids or names, separated by `;`), `distance`, `unit` (`m`, `km`, `laps`), `sprint_interval` (optional, Points Race only), `day` (optional; 1 is the first day, and it may not be past the last day of the meeting). An empty `group_name` is built with the shared naming rule of issue #293: one category keeps its name ("Elite Men"); categories ending in the same word merge ("Elite & U23 Men"); anything else is joined with " / ". The Programme form uses the same rule as an editable suggestion.
 - Dry run first: previews every race with computed laps and ridden distance, and lists every row/column error (invalid values, unknown categories for the meeting level, duplicate event numbers in the file or against the existing programme). Nothing is saved until the official confirms.
 - Commit re-validates against the current programme and creates all races in one transaction (all-or-nothing). It needs an `Idempotency-Key` (**400** `idempotency_key_required` when missing) and writes one `programme.import` audit row. Import only adds races; it never edits or replaces existing ones.
 - Limits: 4 MiB upload (base64 JSON body), 16 MiB uncompressed `.xlsx` (counted while unpacking, not taken from the sizes the file declares), `PROGRAMME_IMPORT_MAX_ROWS` = 500 races per file.

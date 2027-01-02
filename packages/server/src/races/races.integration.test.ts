@@ -229,6 +229,51 @@ describe("V0.2 programme and races", () => {
     }
   });
 
+  it("keeps the day of a race within the meeting's dates (#516)", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    const meeting = sampleMeeting(db);
+    db.prepare(`UPDATE Meeting SET end_date = date(start_date, '+1 day') WHERE id = ?`).run(
+      meeting.id,
+    );
+    const cookie = await officialCookie(
+      db,
+      paths,
+      sessionSecret,
+      meeting.id,
+      ["race_secretary"],
+      "Synthetic Secretary",
+    );
+    const headers = (key: string) => ({ cookie, [IDEMPOTENCY_KEY_HEADER]: key });
+    const create = (key: string, day: number) =>
+      app.inject({
+        method: "POST",
+        url: `/api/v1/meetings/${meeting.id}/races`,
+        headers: headers(key),
+        payload: sampleRaceBody({ day }),
+      });
+    const refused = await create("day-3", 3);
+    expect(refused.statusCode).toBe(400);
+    expect(ApiErrorResponseSchema.parse(refused.json()).error.code).toBe("day_outside_meeting");
+
+    const created = await create("day-2", 2);
+    expect(created.statusCode, created.body).toBe(201);
+    const race = RaceResponseSchema.parse(created.json());
+    expect(race.day).toBe(2);
+    const patch = (key: string, body: object) =>
+      app.inject({
+        method: "PATCH",
+        url: `/api/v1/races/${race.id}`,
+        headers: headers(key),
+        payload: { version: race.version, ...body },
+      });
+    expect((await patch("to-5", { day: 5 })).statusCode).toBe(400);
+    const cleared = await patch("clear", { day: null });
+    expect(RaceResponseSchema.parse(cleared.json()).day).toBeNull();
+    await app.close();
+    db.close();
+  });
+
   it("rejects ridden distance outside the one-lap band on create", async () => {
     const { db, paths, sessionSecret } = await openTestDb();
     const app = await buildTestApp(db, paths, sessionSecret);

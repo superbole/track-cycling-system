@@ -360,6 +360,7 @@ export {
   type DistanceFields,
   type RaceDistanceSource,
 } from "./programme/distance.js";
+export { meetingDayCount, meetingDayLabel, type MeetingDates } from "./programme/days.js";
 export {
   BLOCK_TITLE_MEN_1500M,
   BLOCK_TITLE_WOMEN_1500M,

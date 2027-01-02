@@ -22,6 +22,8 @@ export type BatchDraft = {
   distanceValue: string;
   distanceUnit: BatchUnit;
   sprintIntervalLaps: string;
+  /** Day of the meeting, or null when not set (#516). */
+  day: number | null;
 };
 
 /**
@@ -35,6 +37,7 @@ export function generateBatchDrafts(options: {
   existingRaces: readonly RaceResponse[];
   distances: Readonly<Record<BatchDiscipline, BatchDistance>>;
   sprintIntervalLaps: string;
+  day: number | null;
 }): BatchDraft[] {
   const chosen = options.categories.filter((c) => options.categoryIds.includes(c.id));
   let eventNo = nextFreeEventNo(options.existingRaces);
@@ -51,6 +54,7 @@ export function generateBatchDrafts(options: {
         distanceValue: distance.value,
         distanceUnit: distance.unit,
         sprintIntervalLaps: discipline === "points" ? options.sprintIntervalLaps : "",
+        day: options.day,
       });
       eventNo += 1;
     }
@@ -108,5 +112,6 @@ export function draftToInput(draft: BatchDraft): CreateRaceInput {
     distanceValue: Number(draft.distanceValue),
     distanceUnit: draft.distanceUnit,
     sprintIntervalLaps: sprint,
+    day: draft.day,
   };
 }

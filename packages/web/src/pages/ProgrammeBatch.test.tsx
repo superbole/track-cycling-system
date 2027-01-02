@@ -100,6 +100,38 @@ function tick(panel: HTMLElement, label: string) {
   fireEvent.click(within(panel).getByRole("checkbox", { name: label }));
 }
 
+describe("Day of a race (#516)", () => {
+  it("shows the day, offers the meeting's dates and saves the choice", async () => {
+    vi.mocked(api.createRace).mockResolvedValue(existing);
+    render(<ProgrammePage meetingId={meetingId} />);
+    await screen.findByTestId("programme-page");
+    expect(screen.getByTestId("race-day-4")).toHaveTextContent("Day 1 (Tue 1 Jan)");
+
+    // A duplicate keeps the day until the official picks another.
+    fireEvent.click(screen.getByTestId("duplicate-race-4"));
+    const day = within(screen.getByTestId("race-editor")).getByLabelText("Day");
+    expect(day).toHaveValue("1");
+    expect(
+      within(day)
+        .getAllByRole("option")
+        .map((o) => o.textContent),
+    ).toEqual(["Not set", "Day 1 (Tue 1 Jan)", "Day 2 (Wed 2 Jan)"]);
+    fireEvent.change(day, { target: { value: "2" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save race" }));
+    await waitFor(() => expect(api.createRace).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(api.createRace).mock.calls[0]![1]).toMatchObject({ day: 2 });
+  });
+
+  it("hides the day in a one-day meeting", async () => {
+    vi.mocked(api.fetchMeeting).mockResolvedValue({ ...meeting, endDate: meeting.startDate });
+    render(<ProgrammePage meetingId={meetingId} />);
+    await screen.findByTestId("programme-page");
+    expect(screen.queryByTestId("race-day-4")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Add race" }));
+    expect(within(screen.getByTestId("race-editor")).queryByLabelText("Day")).toBeNull();
+  });
+});
+
 describe("Duplicate race", () => {
   it("opens a prefilled new race with the next free event number", async () => {
     render(<ProgrammePage meetingId={meetingId} />);
@@ -145,6 +177,7 @@ describe("Add several races", () => {
       target: { value: "10" },
     });
     fireEvent.click(within(panel).getByRole("button", { name: "Preview races" }));
+    fireEvent.change(within(panel).getByLabelText("Day"), { target: { value: "2" } });
     const preview = screen.getByTestId("batch-preview");
     fireEvent.click(within(preview).getAllByRole("button", { name: /^Remove/ })[0]!);
     fireEvent.change(within(preview).getByLabelText("Group name"), {
@@ -161,6 +194,7 @@ describe("Add several races", () => {
       eventNo: 6,
       discipline: "scratch",
       raceGroup: "Renamed",
+      day: 2,
       categories: [CANONICAL_CATEGORIES[1]!.id],
     });
   });
