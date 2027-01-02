@@ -1,6 +1,14 @@
-import { RaceResponseSchema, RaceResultsResponseSchema, type AuthMeResponse } from "@tcs/shared";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  FinishOrderResponseSchema,
+  PointsRaceEntryResponseSchema,
+  RaceResponseSchema,
+  RaceResultsResponseSchema,
+  StartListResponseSchema,
+  type AuthMeResponse,
+} from "@tcs/shared";
+import { cleanup, act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { LiveContext, type LiveContextValue, type LiveUpdate } from "../live/liveContext";
 import { formatWinnerTime, recordCell } from "../lib/recordLabels";
 import { RaceResultsReviewPage } from "./RaceResultsReviewPage";
 
@@ -11,7 +19,18 @@ vi.mock("../api", () => ({
   fetchAuthMe: vi.fn(),
   fetchRace: vi.fn(),
   fetchRaceResults: vi.fn(),
-  isApiError: () => false,
+  fetchStartList: vi.fn(),
+  fetchPointsRace: vi.fn(),
+  fetchFinishOrder: vi.fn(),
+  fetchMeetingCategories: vi.fn(),
+  putSprint: vi.fn(),
+  putFinalLapOrder: vi.fn(),
+  putFinishOrder: vi.fn(),
+  putWinnerTime: vi.fn(),
+  createLapEvent: vi.fn(),
+  voidLapEvent: vi.fn(),
+  updateStartListRiderStatus: vi.fn(),
+  isApiError: (e: unknown) => typeof e === "object" && e !== null && "code" in e,
   isSignOffConflict: (e: unknown) =>
     typeof e === "object" && e !== null && "results" in e
       ? true
@@ -103,6 +122,96 @@ const results = RaceResultsResponseSchema.parse({
       subClassifications: [{ categoryId: "u23-men", name: "U23 Men", results: [u1, u2] }],
     },
   ],
+});
+
+const startList = StartListResponseSchema.parse({
+  raceId,
+  startListClosedAt: null,
+  eligibleEntryCount: 3,
+  entries: [e1, u1, u2].map((rider, index) => ({
+    id: `00000000-0000-4000-8000-00000000030${index}`,
+    entryId: rider.entryId,
+    startPosition: index + 1,
+    startSide: null,
+    status: index === 2 ? "DNF" : null,
+    statusNote: index === 2 ? "lap 30" : null,
+    relToPlace: null,
+    version: 4,
+    entry: {
+      id: rider.entryId,
+      meetingId,
+      riderId: `00000000-0000-4000-8000-00000000040${index}`,
+      raceNumber: rider.raceNumber,
+      firstName: rider.firstName,
+      lastName: rider.lastName,
+      gender: "M",
+      categoryId: rider.categoryId,
+      provinceOrClub: "Club A",
+      events: ["points"],
+      version: 0,
+      riderVersion: 0,
+    },
+  })),
+});
+
+const lapId = "00000000-0000-4000-8000-000000000501";
+const points = PointsRaceEntryResponseSchema.parse({
+  raceId,
+  resultsVersion: 1,
+  sprintLaps: [10, 20, 30, 40],
+  sprints: [
+    {
+      raceId,
+      sprintNo: 1,
+      lapNo: 10,
+      firstEntryId: e1.entryId,
+      secondEntryId: u1.entryId,
+      thirdEntryId: null,
+      fourthEntryId: null,
+      version: 2,
+    },
+  ],
+  lapEvents: [
+    {
+      id: lapId,
+      raceId,
+      entryId: u1.entryId,
+      delta: 1,
+      lapNo: null,
+      recordedBy: "judge_referee",
+      voided: false,
+      createdAt: "x",
+    },
+  ],
+  finalLapOrder: {
+    raceId,
+    entryIds: [e1.entryId],
+    missingEntryIds: [u1.entryId],
+    finalSprintEntryIds: [e1.entryId],
+    version: 5,
+  },
+});
+
+const finish = FinishOrderResponseSchema.parse({
+  raceId,
+  finishOrderVersion: 3,
+  winnerTimeVersion: 1,
+  resultsVersion: 1,
+  entries: [
+    { entryId: e1.entryId, position: 1, isDraw: false },
+    { entryId: u1.entryId, position: 2, isDraw: false },
+  ],
+  winnerTime: { overall: { timeMs: 118_420, entryIds: [e1.entryId] }, categories: [] },
+  errors: [],
+  warnings: [],
+});
+
+beforeEach(() => {
+  localStorage.clear();
+  vi.mocked(api.fetchStartList).mockResolvedValue(startList);
+  vi.mocked(api.fetchPointsRace).mockResolvedValue(points);
+  vi.mocked(api.fetchFinishOrder).mockResolvedValue(finish);
+  vi.mocked(api.fetchMeetingCategories).mockResolvedValue({ categories: [] });
 });
 
 const pcAuth = { kind: "official", meetingId, roles: ["pc"] } as unknown as AuthMeResponse;
@@ -342,6 +451,236 @@ describe("RaceResultsReviewPage", () => {
       vi.mocked(api.updateRaceStatus).mockResolvedValue({} as never);
       fireEvent.click(await screen.findByTestId("back-to-provisional-button"));
       await waitFor(() => expect(api.updateRaceStatus).toHaveBeenCalled());
+    });
+  });
+
+  describe("review sections and corrections (#38)", () => {
+    const refereeAuth = {
+      kind: "official",
+      meetingId,
+      roles: ["judge_referee"],
+    } as unknown as AuthMeResponse;
+
+    async function open(
+      overrides: Partial<typeof race> = {},
+      auth: AuthMeResponse = pcAuth,
+      live: Partial<LiveContextValue> = {},
+    ) {
+      vi.mocked(api.fetchAuthMe).mockResolvedValue(auth);
+      vi.mocked(api.fetchRace).mockResolvedValue({ ...race, ...overrides });
+      vi.mocked(api.fetchRaceResults).mockResolvedValue(results);
+      render(
+        <LiveContext.Provider
+          value={{
+            status: "connected",
+            writesBlocked: false,
+            subscribe: () => () => undefined,
+            ...live,
+          }}
+        >
+          <RaceResultsReviewPage meetingId={meetingId} raceId={raceId} />
+        </LiveContext.Provider>,
+      );
+      await screen.findByTestId("review-entries");
+    }
+    const change = (testId: string, value: string) =>
+      fireEvent.change(screen.getByTestId(testId), { target: { value } });
+    const button = (testId: string) => screen.getByTestId(testId) as HTMLButtonElement;
+
+    it("shows entries, statuses, sprints, lap events and the final-lap order", async () => {
+      await open();
+      expect(screen.getByTestId("review-entries").textContent).toContain("DNF (lap 30)");
+      const sprints = screen.getByTestId("review-sprints").textContent;
+      expect(sprints).toContain("#101 Rider 101");
+      expect(sprints).toContain("Final");
+      expect(screen.getByTestId("review-laps").textContent).toContain("#102 Rider 102 +1 lap");
+      expect(screen.getByTestId("review-final-lap-missing").textContent).toContain("#102");
+      expect(screen.queryByTestId("review-finish")).toBeNull();
+    });
+
+    it("shows the finishing order and winner's time for a Scratch Race", async () => {
+      await open({ discipline: "scratch" });
+      expect(screen.getByTestId("review-finish").textContent).toContain("2. #102");
+      expect(screen.getByTestId("review-time").textContent).toContain("1:58.42");
+      expect(screen.queryByTestId("review-sprints")).toBeNull();
+    });
+
+    it("saves a sprint correction only with a change and a reason", async () => {
+      await open();
+      fireEvent.click(button("correct-sprint"));
+      expect(button("correction-sprint-save").disabled).toBe(true);
+      change("correction-sprint-place-3", u2.entryId);
+      expect(button("correction-sprint-save").disabled).toBe(true);
+      change("correction-sprint-reason", " Judge's sheet ");
+      vi.mocked(api.putSprint).mockResolvedValue({} as never);
+      fireEvent.click(button("correction-sprint-save"));
+      await waitFor(() => expect(api.putSprint).toHaveBeenCalled());
+      const [, sprintNo, input] = vi.mocked(api.putSprint).mock.calls[0]!;
+      expect(sprintNo).toBe(1);
+      expect(input).toMatchObject({
+        thirdEntryId: u2.entryId,
+        version: 2,
+        reason: "Judge's sheet",
+      });
+      await screen.findByTestId("correct-sprint");
+      expect(localStorage.length).toBe(0);
+    });
+
+    it("sends the chosen rider's own version with a status correction", async () => {
+      await open();
+      fireEvent.click(button("correct-status"));
+      change("correction-status-rider", e1.entryId);
+      change("correction-status-code", "DSQ");
+      change("correction-status-reason", "Jury decision");
+      vi.mocked(api.updateStartListRiderStatus).mockResolvedValue({} as never);
+      fireEvent.click(button("correction-status-save"));
+      await waitFor(() => expect(api.updateStartListRiderStatus).toHaveBeenCalled());
+      const call = vi.mocked(api.updateStartListRiderStatus).mock.calls[0]!;
+      expect(call[1]).toBe(e1.entryId);
+      expect(call[2]).toEqual({ status: "DSQ", statusNote: null, reason: "Jury decision" });
+      expect(call[4]).toBe(4);
+    });
+
+    it("voids a lap event with a reason", async () => {
+      await open();
+      fireEvent.click(button("correct-lap"));
+      change("correction-lap-action", "void");
+      change("correction-lap-event", lapId);
+      change("correction-lap-reason", "Wrong rider");
+      vi.mocked(api.voidLapEvent).mockResolvedValue({} as never);
+      fireEvent.click(button("correction-lap-save"));
+      await waitFor(() => expect(api.voidLapEvent).toHaveBeenCalled());
+      const call = vi.mocked(api.voidLapEvent).mock.calls[0]!;
+      expect([call[1], call[3]]).toEqual([lapId, "Wrong rider"]);
+    });
+
+    it("keeps the draft on a 409 and lets the PC keep it over the new server copy", async () => {
+      await open();
+      fireEvent.click(button("correct-final-lap"));
+      change("order-editor-add", u1.entryId);
+      change("correction-final-lap-reason", "Photo finish");
+      vi.mocked(api.putFinalLapOrder).mockRejectedValueOnce({
+        status: 409,
+        code: "version_conflict",
+        message: "This was changed by Judge; reload and check",
+      });
+      vi.mocked(api.fetchPointsRace).mockResolvedValue({
+        ...points,
+        finalLapOrder: { ...points.finalLapOrder, entryIds: [u1.entryId], version: 6 },
+      });
+      fireEvent.click(button("correction-final-lap-save"));
+      const conflict = await screen.findByTestId("correction-final-lap-conflict");
+      expect(conflict.textContent).toContain("changed by Judge");
+      expect(button("correction-final-lap-save").disabled).toBe(true);
+      fireEvent.click(button("correction-final-lap-conflict-keep-draft"));
+      vi.mocked(api.putFinalLapOrder).mockResolvedValueOnce({} as never);
+      fireEvent.click(button("correction-final-lap-save"));
+      await waitFor(() => expect(api.putFinalLapOrder).toHaveBeenCalledTimes(2));
+      const call = vi.mocked(api.putFinalLapOrder).mock.calls[1]!;
+      expect(call.slice(1, 3)).toEqual([[e1.entryId, u1.entryId], 6]);
+      expect(call[4]).toBe("Photo finish");
+    });
+
+    it("retries an unanswered lap correction with the same key, even after a reload", async () => {
+      await open();
+      fireEvent.click(button("correct-lap"));
+      change("correction-lap-rider", e1.entryId);
+      change("correction-lap-reason", "Missed lap");
+      vi.mocked(api.createLapEvent).mockRejectedValueOnce(new TypeError("network"));
+      fireEvent.click(button("correction-lap-save"));
+      await screen.findByTestId("correction-lap-not-confirmed");
+      document.body.replaceChildren();
+      await open();
+      vi.mocked(api.createLapEvent).mockResolvedValueOnce({} as never);
+      fireEvent.click(button("correction-lap-save"));
+      await waitFor(() => expect(api.createLapEvent).toHaveBeenCalledTimes(2));
+      const [first, second] = vi.mocked(api.createLapEvent).mock.calls;
+      expect(second![2]).toBe(first![2]);
+    });
+
+    it("offers corrections to the PC only, and never on an official race", async () => {
+      await open({}, refereeAuth);
+      expect(screen.queryByTestId("correct-status")).toBeNull();
+      document.body.replaceChildren();
+      await open({ status: "official" });
+      expect(screen.queryByTestId("correct-status")).toBeNull();
+    });
+
+    it.each([
+      ["provisional", "sign-off-button"],
+      ["official", "reopen-button"],
+      ["corrected", "back-to-provisional-button"],
+    ] as const)("blocks the %s race state button while offline (#472)", async (status, testId) => {
+      await open({ status }, pcAuth, { writesBlocked: true });
+      if (status === "official") change("reopen-reason", "Protest upheld");
+      expect(screen.getByTestId("offline-not-saved")).toBeTruthy();
+      expect(button(testId).disabled).toBe(true);
+      cleanup();
+
+      await open({ status });
+      if (status === "official") change("reopen-reason", "Protest upheld");
+      expect(button(testId).disabled).toBe(false);
+    });
+
+    it("blocks saving a correction while offline and keeps the draft", async () => {
+      await open({}, pcAuth, { writesBlocked: true });
+      fireEvent.click(button("correct-sprint"));
+      change("correction-sprint-place-1", u2.entryId);
+      change("correction-sprint-reason", "Sheet");
+      expect(screen.getByTestId("offline-not-saved")).toBeTruthy();
+      expect(button("correction-sprint-save").disabled).toBe(true);
+    });
+
+    it("warns when another official changes the results, and clears a ticked confirmation", async () => {
+      let push: (update: LiveUpdate) => void = () => undefined;
+      await open({}, pcAuth, {
+        subscribe: (listener) => {
+          push = listener;
+          return () => undefined;
+        },
+      });
+      vi.mocked(api.signOffRace).mockRejectedValueOnce({
+        status: 409,
+        code: "sign_off_gaps_unconfirmed",
+        message: "gaps",
+        gaps: [
+          {
+            entryId: u1.entryId,
+            raceNumber: "102",
+            firstName: "Rider",
+            lastName: "102",
+            gap: "place",
+          },
+        ],
+      });
+      fireEvent.click(button("sign-off-button"));
+      fireEvent.click(await screen.findByTestId("confirm-gaps"));
+      vi.mocked(api.fetchRaceResults).mockResolvedValue({ ...results, resultsVersion: 2 });
+      act(() => push({ kind: "event", type: "results.updated", data: {} as never }));
+      expect((await screen.findByTestId("results-notice")).textContent).toContain(
+        "Another official changed this race",
+      );
+      expect(screen.queryByTestId("confirm-gaps")).toBeNull();
+    });
+
+    it("lets the PC return a race with gaps to provisional after the warning", async () => {
+      await open({ status: "corrected", discipline: "scratch" });
+      vi.mocked(api.updateRaceStatus).mockRejectedValueOnce({
+        status: 409,
+        code: "results_incomplete",
+        message: "Missing top 3 places: 2 of 3 entered.",
+      });
+      fireEvent.click(button("back-to-provisional-button"));
+      expect((await screen.findByTestId("provisional-incomplete")).textContent).toContain(
+        "Missing top 3",
+      );
+      vi.mocked(api.updateRaceStatus).mockResolvedValueOnce({} as never);
+      fireEvent.click(button("back-to-provisional-button"));
+      await waitFor(() => expect(api.updateRaceStatus).toHaveBeenCalledTimes(2));
+      expect(vi.mocked(api.updateRaceStatus).mock.calls[1]![1]).toEqual({
+        status: "provisional",
+        acknowledgeWarnings: true,
+      });
     });
   });
 });

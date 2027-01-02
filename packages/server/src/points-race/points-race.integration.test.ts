@@ -416,6 +416,15 @@ describe("Points Race entry (issue #33, server slice)", () => {
       expect(stale.json().error.message).toBe(
         "This was changed by President of Commissaires; reload and check",
       );
+      // A phone that reloads reads the role with the server copy (#462).
+      const read = async () =>
+        PointsRaceEntryResponseSchema.parse(
+          (
+            await app.inject({ method: "GET", url: `${base}/points-race`, headers: { cookie: pc } })
+          ).json(),
+        );
+      expect((await read()).sprints[0]?.changedByRole).toBe("pc");
+      expect((await read()).finalLapOrder.changedByRole).toBeNull();
 
       const missingVersion = await put(app, `${base}/sprints/1`, pc, places);
       expect(missingVersion.statusCode).toBe(400);
@@ -616,6 +625,61 @@ describe("Points Race entry (issue #33, server slice)", () => {
       );
       expect(out.statusCode).toBe(422);
       expect(out.json().error.code).toBe("not_points_race");
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("places WBC riders last in the stored results, the rider withdrawn first lowest (#467)", async () => {
+    const { app, db, race, riders: r, pc } = await setup();
+    try {
+      // Riders 11 and 12 are withdrawn, so they are not in the final-lap order.
+      const order = ["13", "14", "15", "16", "17", "18"].map((n) => r[n]!);
+      const saved = await put(
+        app,
+        `/api/v1/races/${race.id}/final-lap-order`,
+        pc,
+        { entryIds: order },
+        0,
+      );
+      expect(saved.statusCode).toBe(200);
+
+      const setRiderStatus = async (n: string, status: "WBC" | null) => {
+        const { version } = db
+          .prepare(`SELECT version FROM StartListEntry WHERE race_id = ? AND entry_id = ?`)
+          .get(race.id, r[n]) as { version: number };
+        const response = await app.inject({
+          method: "PATCH",
+          url: `/api/v1/races/${race.id}/riders/${r[n]}/status`,
+          headers: {
+            cookie: pc,
+            [IDEMPOTENCY_KEY_HEADER]: key(),
+            [IF_MATCH_HEADER]: String(version),
+          },
+          payload: { status },
+        });
+        expect(response.statusCode).toBe(200);
+      };
+      const placed = () =>
+        (
+          db
+            .prepare(
+              `SELECT e.race_number AS n FROM RaceResult rr JOIN Entry e ON e.id = rr.entry_id
+               WHERE rr.race_id = ? AND rr.overall_place IS NOT NULL ORDER BY rr.overall_place`,
+            )
+            .all(race.id) as Array<{ n: string }>
+        ).map((row) => row.n);
+
+      // 12 is withdrawn before 11, the reverse of their start positions.
+      await setRiderStatus("12", "WBC");
+      await setRiderStatus("11", "WBC");
+      expect(placed()).toEqual(["13", "14", "15", "16", "17", "18", "11", "12"]);
+
+      // Cleared and withdrawn again: 12 goes to the back of the withdrawal order.
+      await setRiderStatus("12", null);
+      await setRiderStatus("12", "WBC");
+      expect(placed()).toEqual(["13", "14", "15", "16", "17", "18", "12", "11"]);
     } finally {
       await app.close();
       db.close();

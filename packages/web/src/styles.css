@@ -1111,6 +1111,13 @@ body {
   padding: 0;
 }
 
+/* One box per link, so the rider count is not cut off in the narrow desktop column. */
+.programme-col-start-list .button {
+  display: inline-block;
+  margin: 0.15rem 0.25rem 0.15rem 0;
+  white-space: nowrap;
+}
+
 .start-list-link-count {
   display: block;
   font-size: 0.8125rem;
@@ -1326,6 +1333,10 @@ body {
 }
 
 .offline-banner {
+  /* Long screens: the reason stays in view while the buttons further down are blocked. */
+  position: sticky;
+  top: 0.5rem;
+  z-index: 5;
   margin: 0 0 0.75rem;
   padding: 0.6rem 0.8rem;
   border: 2px solid var(--text-danger);
@@ -1404,6 +1415,7 @@ body {
 }
 
 .signoff__check input {
+  flex-shrink: 0;
   width: 1.5rem;
   height: 1.5rem;
 }
@@ -1424,6 +1436,47 @@ body {
   .signoff__actions .button {
     justify-self: start;
   }
+}
+
+/* PC review screen: what the officials entered, and corrections with a reason (#38). */
+.review-section {
+  margin-top: 1.5rem;
+}
+
+.review-list,
+.review-order {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0.5rem 0;
+  padding: 0;
+  list-style: none;
+}
+
+.correction {
+  display: grid;
+  gap: 0.75rem;
+  max-width: 40rem;
+  margin-top: 0.75rem;
+  padding: 1rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 0.75rem;
+  background: var(--surface-solid);
+}
+
+.correction__field {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.correction__open,
+.correction__actions .button {
+  min-height: var(--tap-target);
+}
+
+.correction__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
 }
 
 /* Scratch / 1500m result entry: phone first, wider layouts get more room. */

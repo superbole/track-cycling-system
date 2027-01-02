@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { OfficialListItem } from "@tcs/shared";
+import { LiveContext } from "../live/liveContext";
 import { OfficialsPage } from "./OfficialsPage";
 
 const meetingId = "00000000-0000-4000-8000-000000000001";
@@ -76,6 +77,38 @@ describe("OfficialsPage confirmations", () => {
       revokedAt: revokedAtFixture,
       reissued: null,
     });
+  });
+
+  it("blocks saves, QR codes and slot codes while offline, and allows them after reconnect (#472)", async () => {
+    const page = (offline: boolean) => (
+      <LiveContext.Provider
+        value={{
+          status: offline ? "offline" : "connected",
+          writesBlocked: offline,
+          subscribe: () => () => undefined,
+        }}
+      >
+        <OfficialsPage meetingId={meetingId} />
+      </LiveContext.Provider>
+    );
+    const view = render(page(false));
+    fireEvent.click(await screen.findByTestId(`official-reissue-${judge.id}`));
+    const blocked = () =>
+      [`official-reissue-${judge.id}`, "officials-confirm-accept", "slot-mint"].map(
+        (id) => screen.getByTestId<HTMLButtonElement>(id).disabled,
+      );
+    expect(blocked()).toEqual([false, false, false]);
+
+    view.rerender(page(true));
+    expect(screen.getByTestId("offline-not-saved").textContent).toContain("Offline — not saved");
+    expect(blocked()).toEqual([true, true, true]);
+    fireEvent.click(screen.getByTestId("officials-confirm-accept"));
+    expect(api.revokeOfficialToken).not.toHaveBeenCalled();
+
+    view.rerender(page(false));
+    expect(screen.queryByTestId("offline-not-saved")).toBeNull();
+    fireEvent.click(screen.getByTestId("officials-confirm-accept"));
+    await waitFor(() => expect(api.revokeOfficialToken).toHaveBeenCalledTimes(1));
   });
 
   it("asks for confirmation before revoke and cancels without calling the API", async () => {
