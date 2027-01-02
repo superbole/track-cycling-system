@@ -533,7 +533,7 @@ Every code has a legend shown on officials' screens in V1 (printed legend on she
 1. `official` is set only by the sign-off endpoint, which also writes the `SignOff` row.
 2. `corrected` is set only by the reopen endpoint (PC only).
 3. An `official` race leaves that state only through reopen.
-4. While a race is `official` or `cancelled`, every write that affects its result is rejected with 409 (`race_locked`), for every role. The PC reopens an official race first.
+4. While a race is `official` or `cancelled`, every write that affects its result is rejected with 409 (`race_locked`), for every role. The PC reopens an official race first. This includes an entry change that would alter the result: the category of a rider on the start list, or the province or club of a rider in a 1500m (record check, section 4.4).
 
 The dropdown offers only the other states.
 
@@ -662,7 +662,7 @@ Legend: **Yes** = allowed; **No** = not allowed; **Override** = allowed as PC ov
 
 **Structural** writes (create entry, change `events`, change `categoryId`) apply `add_scratch_before_close` vs `add_scratch_after_close` when any relevant race in that union has a non-null `start_list_closed_at` **or** has status `racing`, `provisional`, `official`, or `corrected` (racing counts as closed for add/scratch even if the list was never formally closed). Re-sending an unchanged `categoryId` or `events` on PATCH is not a structural write. Category changes also use `change_category_before_racing` vs `change_category_after_racing` when any relevant race in the union is programme-locked or has racing started. Gender cannot be changed while category change is locked.
 
-**Corrections** (race number, names, province/club, CSA ID) stay open to the Race Secretary after a relevant start list closes; only structural writes need the after-close add/scratch permission. Race Director CSV import uses `import_entries_or_records` before close and PC override after close, with the same per-row structural rules and full rollback on denial.
+**Corrections** (race number, names, province/club, CSA ID) stay open to the Race Secretary after a relevant start list closes; only structural writes need the after-close add/scratch permission. Province/club on a rider in an `official` 1500m is the exception: it is locked until the PC reopens the race (section 4.7 rule 4). Race Director CSV import uses `import_entries_or_records` before close and PC override after close, with the same per-row structural rules and full rollback on denial.
 
 Guards run inside the write transaction where practical so race state cannot change between check and persist. Cancelled races are ignored for these checks.
 

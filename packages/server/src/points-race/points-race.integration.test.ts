@@ -1101,7 +1101,7 @@ describe("Combined Points Race stores split results (issue #36)", () => {
 
       // A category change moves the rider in the split.
       version = (await results()).resultsVersion;
-      const entryPatch = (categoryId: string) => {
+      const entryPatch = (payload: Record<string, string>) => {
         const { v } = db.prepare(`SELECT version AS v FROM Entry WHERE id = ?`).get(ids["33"]) as {
           v: number;
         };
@@ -1109,17 +1109,34 @@ describe("Combined Points Race stores split results (issue #36)", () => {
           method: "PATCH",
           url: `/api/v1/meetings/${meeting.id}/entries/${ids["33"]}`,
           headers: { cookie: pc, [IDEMPOTENCY_KEY_HEADER]: key(), [IF_MATCH_HEADER]: String(v) },
-          payload: { categoryId },
+          payload,
         });
       };
-      expect((await entryPatch("u23-men")).statusCode).toBe(200);
+      expect((await entryPatch({ categoryId: "u23-men" })).statusCode).toBe(200);
       let body = await results();
       expect(body.resultsVersion).toBe(version + 1);
       expect(body.overall.find((r) => r.raceNumber === "33")?.subClassificationPlace).toBe(1);
 
-      // An official result never changes.
+      // An official result never changes: the category waits until the PC reopens (SPEC.md 4.7).
       setStatus("official");
-      expect((await entryPatch("elite-men")).statusCode).toBe(200);
+      const signedOff = await results();
+      const locked = await entryPatch({ categoryId: "elite-men" });
+      expect(locked.statusCode).toBe(409);
+      const { error } = ApiErrorResponseSchema.parse(locked.json());
+      expect(error.code).toBe("race_locked");
+      expect(error.message).toBe(
+        "Race 1 is official and this rider is in it. The PC must reopen it before the category can change.",
+      );
+      expect(await results()).toEqual(signedOff);
+      // Together with another field, nothing at all is saved.
+      expect((await entryPatch({ raceNumber: "77", categoryId: "elite-men" })).statusCode).toBe(
+        409,
+      );
+      expect(await results()).toEqual(signedOff);
+      // Details that cannot change this result stay open (SPEC.md 5.6).
+      expect((await entryPatch({ provinceOrClub: "GP", categoryId: "u23-men" })).statusCode).toBe(
+        200,
+      );
       body = await results();
       expect(body.resultsVersion).toBe(version + 1);
 

@@ -82,7 +82,7 @@ On the results page, the **Race state** box shows the state and offers the actio
 - If any rider still has no final-lap position or place, sign-off lists them and you must confirm the gaps. The confirmation is written to the audit log.
 - **Reopen** (official → corrected) is yours only, and needs a reason. Then move the race corrected → provisional (also yours only) and sign off again. Every sign-off is kept.
 - The status dropdown on **Programme** lists only the states your role can choose now. `official` and `corrected` are never in it; only sign-off and reopen set them.
-- While a race is **official** or **cancelled**, nothing that affects its result can be changed by anyone. Reopen first.
+- While a race is **official** or **cancelled**, nothing that affects its result can be changed by anyone. Reopen first. This also covers **Entries**: the category of a rider in an official race, and the province or club of a rider in an official 1500, cannot be changed until you reopen it. The message names the race.
 - A signed-off race triggers an automatic backup.
 
 ### 1500m record flags
