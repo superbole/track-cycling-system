@@ -26,7 +26,7 @@ import {
   toPutEntries,
   type FinishRow,
 } from "../../lib/finishOrderDraft";
-import { canTakeSprintOrLap } from "../../lib/pointsRaceRiders";
+import { isStillInRace } from "../../lib/pointsRaceRiders";
 import { formatWinnerTime } from "../../lib/recordLabels";
 import { TableScroll } from "../TableScroll";
 import { CorrectionForm, type CorrectionContext } from "./CorrectionForm";
@@ -46,15 +46,12 @@ type Rider = StartListResponse["entries"][number];
 type Labels = { riders: Rider[]; label: (entryId: string | null) => string };
 
 const PLACES = ["1st", "2nd", "3rd", "4th"];
-/** These riders take no place from an entered order (SPEC.md 4.5); REL riders still do. */
-const placeable = (rider: Rider): boolean => rider.status === null || rider.status === "REL";
-
 /**
  * Riders a sprint or lap correction offers: the same as the Points Race entry screen, plus any
  * already chosen here, so a saved place stays visible after the rider left the race.
  */
 const offered = (riders: readonly Rider[], chosen: readonly (string | null)[]): Rider[] =>
-  riders.filter((rider) => canTakeSprintOrLap(rider) || chosen.includes(rider.entryId));
+  riders.filter((rider) => isStillInRace(rider) || chosen.includes(rider.entryId));
 
 function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return (
@@ -605,7 +602,7 @@ function OrderSection({
           <OrderEditor
             rows={rows}
             onChange={set}
-            candidates={riders.filter(placeable)}
+            candidates={riders.filter(isStillInRace)}
             label={label}
             allowDraws={allowDraws}
             disabled={disabled}
@@ -802,7 +799,7 @@ export function ReviewSections({
             changedByRole={finish.finishOrderChangedByRole}
             allowDraws
             missing={riders
-              .filter((rider) => placeable(rider) && !placed.has(rider.entryId))
+              .filter((rider) => isStillInRace(rider) && !placed.has(rider.entryId))
               .map((rider) => rider.entryId)}
             save={(rows, version, reason, key) =>
               putFinishOrder(context.raceId, { entries: toPutEntries(rows), reason }, key, version)
