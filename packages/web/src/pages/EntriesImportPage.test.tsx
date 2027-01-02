@@ -103,6 +103,9 @@ describe("EntriesImportPage", () => {
       expect(screen.getByTestId("commit-import")).not.toBeDisabled();
     });
 
+    for (const id of ["dry-run-import", "commit-import"]) {
+      expect(screen.getByTestId(id)).not.toHaveAttribute("aria-describedby");
+    }
     fireEvent.click(screen.getByTestId("commit-import"));
 
     await waitFor(() => {
@@ -111,5 +114,10 @@ describe("EntriesImportPage", () => {
     });
     expect(screen.getByText(/Race number already in meeting/i)).toBeInTheDocument();
     expect(screen.queryByText(/Imported/i)).not.toBeInTheDocument();
+    // The error belongs to both buttons until the next try (#435).
+    const shown = screen.getByTestId("import-message").textContent!;
+    for (const id of ["dry-run-import", "commit-import"]) {
+      expect(screen.getByTestId(id)).toHaveAccessibleDescription(shown);
+    }
   });
 });

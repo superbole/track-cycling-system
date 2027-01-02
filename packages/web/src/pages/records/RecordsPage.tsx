@@ -155,6 +155,7 @@ export function RecordsPage({ meetingId }: RecordsPageProps) {
                 type="button"
                 className="button button--primary"
                 disabled={pending}
+                aria-describedby={errorMessage ? "records-lock-error" : undefined}
                 onClick={() => void onLock()}
               >
                 {pending ? "Locking…" : "Lock all records (PC)"}
@@ -166,7 +167,7 @@ export function RecordsPage({ meetingId }: RecordsPageProps) {
               {message}
             </p>
           ) : null}
-          <FormError message={errorMessage} testId="records-lock-error" />
+          <FormError id="records-lock-error" message={errorMessage} testId="records-lock-error" />
           {records.records.length === 0 ? (
             <p className="status__body">
               No records imported yet.{canImport ? " Use Import file." : ""}

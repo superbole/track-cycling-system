@@ -140,6 +140,16 @@ describe("RecordsMappingPage gender visibility", () => {
     });
   });
 
+  it("describes Save mapping by a failed save (#435)", async () => {
+    vi.mocked(recordsApi.saveRecordsMapping).mockRejectedValue(new Error("down"));
+    render(<RecordsMappingPage meetingId={meetingId} />);
+    const save = await screen.findByRole("button", { name: "Save mapping" });
+    expect(save).not.toHaveAttribute("aria-describedby");
+    await userEvent.setup().click(save);
+    await waitFor(() => expect(save).toHaveAccessibleDescription("Save failed"));
+    expect(screen.getByTestId("records-mapping-error")).toHaveAttribute("role", "alert");
+  });
+
   it("disables mixed-gender rows and shows a dash when records cannot be loaded", async () => {
     vi.mocked(recordsApi.fetchRecords).mockRejectedValue(new Error("down"));
     const base = await recordsApi.fetchRecordsMapping("x");
