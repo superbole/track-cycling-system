@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { recordTimesFor } from "../../lib/recordsMappingDisplay";
+import { expectInlineError } from "../../test/expectInlineError";
 import { RecordsMappingPage } from "./RecordsMappingPage";
 
 const meetingId = "11111111-1111-4111-8111-111111111111";
@@ -147,7 +148,9 @@ describe("RecordsMappingPage gender visibility", () => {
     expect(save).not.toHaveAttribute("aria-describedby");
     await userEvent.setup().click(save);
     await waitFor(() => expect(save).toHaveAccessibleDescription("Save failed"));
-    expect(screen.getByTestId("records-mapping-error")).toHaveAttribute("role", "alert");
+    const error = screen.getByTestId("records-mapping-error");
+    expectInlineError(error, save, screen.getByRole("table"));
+    expect(error.nextElementSibling).toContainElement(save);
   });
 
   it("disables mixed-gender rows and shows a dash when records cannot be loaded", async () => {

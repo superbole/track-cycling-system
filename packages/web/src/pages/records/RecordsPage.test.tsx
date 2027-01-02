@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { expectInlineError } from "../../test/expectInlineError";
 import { RecordsPage } from "./RecordsPage";
 
 const meetingId = "00000000-0000-4000-8000-000000000001";
@@ -102,5 +103,6 @@ describe("RecordsPage", () => {
     expect(lock).not.toHaveAttribute("aria-describedby");
     fireEvent.click(lock);
     await waitFor(() => expect(lock).toHaveAccessibleDescription("Lock failed"));
+    expectInlineError(screen.getByTestId("records-lock-error"), lock);
   });
 });
