@@ -1,5 +1,6 @@
 import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { expectInlineError } from "../test/expectInlineError";
 import { EntriesImportPage } from "./EntriesImportPage";
 
 const meetingId = "00000000-0000-4000-8000-000000000001";
@@ -115,7 +116,9 @@ describe("EntriesImportPage", () => {
     expect(screen.getByText(/Race number already in meeting/i)).toBeInTheDocument();
     expect(screen.queryByText(/Imported/i)).not.toBeInTheDocument();
     // The error belongs to both buttons until the next try (#435).
-    const shown = screen.getByTestId("import-message").textContent!;
+    const message = screen.getByTestId("import-message");
+    expectInlineError(message, screen.getByTestId("commit-import"));
+    const shown = message.textContent!;
     for (const id of ["dry-run-import", "commit-import"]) {
       expect(screen.getByTestId(id)).toHaveAccessibleDescription(shown);
     }

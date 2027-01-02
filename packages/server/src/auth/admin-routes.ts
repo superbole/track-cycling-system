@@ -17,6 +17,7 @@ import { writeAuditEntry } from "../audit/write.js";
 import type { SqliteDatabase } from "../db/open.js";
 import type { DataPaths } from "../db/paths.js";
 import { createBackup, type BackupStatusTracker } from "../db/index.js";
+import { isRestoreInterrupted } from "../db/interrupted-restore.js";
 import { wipeLaptop } from "../db/wipe.js";
 import {
   mapHttpClientError,
@@ -331,6 +332,9 @@ export async function registerAdminRoutes(
       meetingCount,
       demoMode: options.demoMode,
       publicUrlConfigured: Boolean(options.publicUrl),
+      restoreInterrupted: options.dataPaths
+        ? isRestoreInterrupted(options.dataPaths, options.getDb())
+        : false,
     });
   });
 

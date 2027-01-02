@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   CreateMeetingInputSchema,
   CreateOfficialInputSchema,
+  meetingDayCount,
   type CreateMeetingInput,
   type CreateOfficialInput,
   type OfficialRole,
@@ -44,7 +45,11 @@ export type OfficialRow = {
 };
 
 export type MeetingUpdateErrorCode =
-  "invalid_dates" | "province_required" | "meeting_published" | "start_list_sides_locked";
+  | "invalid_dates"
+  | "province_required"
+  | "meeting_published"
+  | "start_list_sides_locked"
+  | "races_outside_meeting";
 
 export type PublishMeetingErrorCode = "not_found" | "already_published";
 
@@ -115,6 +120,36 @@ export function getMeetingById(db: SqliteDatabase, meetingId: string): MeetingRo
 }
 
 /**
+ * Fewer days must not leave a race on a day the meeting no longer has (#578). Cancelled races do
+ * not count: they are not ridden, and their day can no longer be changed.
+ */
+function assertRacesFitDays(
+  db: SqliteDatabase,
+  current: MeetingRow,
+  next: { startDate: string; endDate: string },
+): void {
+  const days = meetingDayCount(next);
+  if (days >= meetingDayCount(current)) {
+    return;
+  }
+  const races = db
+    .prepare(
+      `SELECT event_no AS eventNo, day FROM Race
+       WHERE meeting_id = ? AND day > ? AND status <> 'cancelled' ORDER BY event_no`,
+    )
+    .all(current.id, days) as { eventNo: number; day: number }[];
+  if (races.length === 0) {
+    return;
+  }
+  const list = races.map((race) => `event ${race.eventNo} (day ${race.day})`).join(", ");
+  throw new MeetingUpdateError(
+    "races_outside_meeting",
+    409,
+    `The meeting would have ${days} day${days === 1 ? "" : "s"}, but these races are on a later day: ${list}. Move them to another day or clear their day first.`,
+  );
+}
+
+/**
  * Apply a partial meeting update when `expectedVersion` still matches.
  * Returns the updated row, or null when the version was stale (concurrent write).
  * Does not write audit or idempotency rows; callers wrap this in executeVersionedWrite.
@@ -180,6 +215,8 @@ export function applyMeetingUpdate(
       "Rail and blue band setting cannot change after a race has started",
     );
   }
+
+  assertRacesFitDays(db, current, next);
 
   const now = utcNowIso();
   const result = db

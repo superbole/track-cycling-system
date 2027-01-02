@@ -41,6 +41,8 @@ export function TableScroll({ children, className }: TableScrollProps) {
       data-testid="table-scroll"
       // Keyboard users can only scroll an overflowing region if it can take focus.
       tabIndex={overflows ? 0 : undefined}
+      role={overflows ? "group" : undefined}
+      aria-label={overflows ? "Table, scrolls sideways" : undefined}
     >
       {children}
     </div>

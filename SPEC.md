@@ -246,7 +246,7 @@ U23-within-Elite is a South African national-level-only sub-classification (not 
 | id | TEXT UUID | |
 | meeting_id | TEXT FK | |
 | event_no | INTEGER | Programme event number, global per meeting |
-| day | INTEGER nullable | Day of the meeting, 1 for the first; at most the number of days in the meeting (400 `day_outside_meeting`, #516) |
+| day | INTEGER nullable | Day of the meeting, 1 for the first; at most the number of days in the meeting (400 `day_outside_meeting`, #516). Meeting dates cannot be shortened past the day of a race that is not cancelled (409 `races_outside_meeting`, naming the races, #578) |
 | discipline | TEXT enum | `points` \| `scratch` \| `1500m` |
 | round | TEXT nullable | e.g. "Final" |
 | race_group | TEXT | Display name of the group, e.g. "Elite & U23 Men" |
@@ -505,7 +505,7 @@ The scoring engine is a pure TypeScript module with no I/O, fully unit-tested wi
   - **The commissaire must still sign off** before an equalled or broken record is officially marked. Until then the flag is shown as pending (e.g. "Record? — awaiting sign-off").
   - **Personal bests are not tracked in V1.**
   - **Only a full 1500 m counts (design review).** The check runs only when `Race.ridden_distance_m` is within 1 m of 1500. On a 457 m track, 1500 m rounds to 3 laps, which is 1371 m, and a time over that distance must never be flagged. The screen shows "Not checked against records: distance ridden 1371 m".
-- Which record applies: the record for the rider's mapped record category and gender. At a national meeting the national record is checked; the rider's provincial record is checked too when provincial records are loaded. At a provincial meeting both apply. Missing records never block a race. `province_or_club` may hold a club, so at a national meeting it counts as the rider's province only when it names a province whose records are loaded (case and spacing ignored); otherwise only the national record is checked (#423), and the results review (not the live screen) says "Provincial record not checked: “Club A” is not a province with loaded records" when a provincial record is loaded for the winner's category (#524).
+- Which record applies: the record for the rider's mapped record category and gender. At a national meeting the national record is checked; the rider's provincial record is checked too when provincial records are loaded. At a provincial meeting both apply. Missing records never block a race. `province_or_club` may hold a club, so at a national meeting it counts as the rider's province only when it names a province whose records are loaded (case and spacing ignored); otherwise only the national record is checked (#423), and the results review (not the live screen) says: Provincial record not checked: no province on this rider's entry (it says "Club A"). The note shows only when a provincial record is loaded for the winner's category and no national record is flagged (decided 2 Jan 2027, #524).
 - **If a time matches or beats both a national and a provincial record, the national flag is stored and shown (decided 25 Dec 2026).**
 - **No records in a combined 1500m (decided 24 Dec 2026).** When a race has more than one category, no rider in it can set or equal a record, whatever their category. The screen shows "Not checked against records: combined race".
 - In a combined 1500m the judge may also enter a time for the winner of each category. These times are optional, for information only, and never raise a record flag.
@@ -714,7 +714,7 @@ Pending TD notes:
 | POST | `/api/v1/auth/logout` | any session | End session |
 | GET | `/api/v1/auth/me` | any session | Role(s), name, meeting |
 | POST | `/api/v1/admin/login` | System Admin | Password login |
-| GET | `/api/v1/admin/setup/status` | System Admin | First-run bootstrap status: whether the system is empty, meeting count, whether demo mode is on, and whether `TCS_PUBLIC_URL` is configured. Response: `{ "empty": boolean, "meetingCount": number, "demoMode": boolean, "publicUrlConfigured": boolean }` |
+| GET | `/api/v1/admin/setup/status` | System Admin | First-run bootstrap status: whether the system is empty, meeting count, whether demo mode is on, whether `TCS_PUBLIC_URL` is configured, and whether an interrupted restore left the database empty (#577; the app then warns on Admin home and First-run setup, and only the server log names files). Response: `{ "empty": boolean, "meetingCount": number, "demoMode": boolean, "publicUrlConfigured": boolean, "restoreInterrupted": boolean }` |
 | POST | `/api/v1/admin/demo/switch-role` | System Admin, demo on | Open a role's screen without scanning |
 | GET | `/api/v1/admin/audit` | System Admin | Read audit log (filters) |
 | POST | `/api/v1/admin/backup`, `/api/v1/admin/restore` | System Admin | Backup / restore |

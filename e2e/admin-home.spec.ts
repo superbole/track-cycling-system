@@ -24,6 +24,37 @@ test.describe("System Admin home at phone and desktop widths", () => {
     });
   });
 
+  test("warns after an interrupted restore, before anything is entered (#577)", async ({
+    page,
+  }, testInfo) => {
+    const errors = trackConsoleErrors(page);
+    // The shared test server has meetings, so the state is answered here instead.
+    await page.route("**/api/v1/admin/setup/status", (route) =>
+      route.fulfill({
+        json: {
+          empty: true,
+          meetingCount: 0,
+          demoMode: true,
+          publicUrlConfigured: true,
+          restoreInterrupted: true,
+        },
+      }),
+    );
+    const warning = page.getByTestId("interrupted-restore-warning");
+    for (const [url, name, control] of [
+      ["/admin", "admin-home-restore-warning", "Back up now"],
+      ["/admin/setup", "admin-setup-restore-warning", "Create meeting"],
+    ] as const) {
+      await page.goto(url);
+      await expect(warning).toContainText("Do not create a meeting or enter anything yet");
+      await checkPage(page, testInfo, {
+        name,
+        keyControls: [warning, page.getByRole("button", { name: control })],
+        errors,
+      });
+    }
+  });
+
   test("wipe asks for the phrase and password, and shows what is left (#444)", async ({
     page,
   }, testInfo) => {

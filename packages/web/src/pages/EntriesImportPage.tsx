@@ -272,7 +272,9 @@ export function EntriesImportPage({ meetingId }: EntriesImportPageProps) {
           </div>
 
           <div className="import-file">
-            <p className="import-file__label">Entries file</p>
+            <label className="import-file__label" htmlFor="entries-csv-file">
+              Entries file
+            </label>
             <input
               key={fileInputKey}
               id="entries-csv-file"

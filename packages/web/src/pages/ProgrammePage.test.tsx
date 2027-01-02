@@ -652,3 +652,33 @@ describe("ProgrammePage while offline (#472)", () => {
     expect(enabled(within(dialog).getByRole("button", { name: "Confirm cancel" }))).toBe(false);
   });
 });
+
+describe("ProgrammePage table labels (#316)", () => {
+  it("shows display names for discipline, status and category, never the stored values", async () => {
+    const rows = [
+      { discipline: "points", status: "scheduled", labels: ["Points Race", "Scheduled"] },
+      { discipline: "scratch", status: "start_list", labels: ["Scratch Race", "Start list"] },
+      { discipline: "1500m", status: "provisional", labels: ["1500", "Provisional"] },
+    ] as const;
+    vi.mocked(api.fetchRaces).mockResolvedValue({
+      races: rows.map(({ discipline, status }, index) => ({
+        ...makeRace(index + 1),
+        discipline,
+        status,
+        categories: ["elite-men", "u23-women"],
+      })),
+    });
+    render(<ProgrammePage meetingId={meetingId} />);
+    await screen.findByTestId("programme-page");
+    rows.forEach(({ labels: [discipline, status] }, index) => {
+      const select = screen.getByLabelText(`Status for event ${index + 1}`);
+      expect(select).toHaveDisplayValue(status);
+      const row = select.closest("tr")!;
+      expect(row.querySelector('[data-label="Discipline"]')).toHaveTextContent(
+        new RegExp(`^${discipline}$`),
+      );
+      expect(row.querySelector('[data-label="Group"]')).toHaveTextContent("Elite Men, U23 Women");
+      expect(row).not.toHaveTextContent(/start_list|elite-men|u23-women|1500m/);
+    });
+  });
+});

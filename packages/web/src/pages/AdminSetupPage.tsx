@@ -10,6 +10,7 @@ import {
 } from "../api";
 import { newIdempotencyKey } from "../lib/idempotency";
 import { DemoRoleBanner } from "../components/DemoRoleBanner";
+import { InterruptedRestoreWarning } from "../components/InterruptedRestoreWarning";
 import { QrLoginActions } from "../components/QrLoginActions";
 
 type Step = "loading" | "meeting" | "official" | "qr" | "denied" | "error";
@@ -37,6 +38,7 @@ export function AdminSetupPage() {
   const [demoMode, setDemoMode] = useState(false);
   const [demoRole, setDemoRole] = useState<OfficialRole | null>(null);
   const [publicUrlConfigured, setPublicUrlConfigured] = useState(true);
+  const [restoreInterrupted, setRestoreInterrupted] = useState(false);
   const [meetingId, setMeetingId] = useState<string | null>(null);
   const [officialId, setOfficialId] = useState<string | null>(null);
   const [token, setToken] = useState<IssuedTokenResponse | null>(null);
@@ -72,6 +74,7 @@ export function AdminSetupPage() {
         setDemoMode(me.demoMode);
         setDemoRole(me.demoRole);
         setPublicUrlConfigured(status.publicUrlConfigured);
+        setRestoreInterrupted(status.restoreInterrupted);
         setStep(status.empty ? "meeting" : "meeting");
         if (!status.empty) {
           setMessage(
@@ -226,6 +229,8 @@ export function AdminSetupPage() {
           <a href="/admin/audit">Audit log</a>
         </p>
       </header>
+
+      {restoreInterrupted ? <InterruptedRestoreWarning /> : null}
 
       {!publicUrlConfigured ? (
         <section className="status">

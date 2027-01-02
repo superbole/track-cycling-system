@@ -16,6 +16,17 @@ function findReplacedDatabase(paths: DataPaths): string | undefined {
     .at(-1);
 }
 
+/** The file left behind by a restore that stopped halfway, while there is still no meeting. */
+function interruptedRestoreFile(paths: DataPaths, db: SqliteDatabase): string | undefined {
+  const replaced = findReplacedDatabase(paths);
+  return replaced && !db.prepare(`SELECT 1 FROM Meeting LIMIT 1`).get() ? replaced : undefined;
+}
+
+/** For the warning in the app (#577), which names no files. */
+export function isRestoreInterrupted(paths: DataPaths, db: SqliteDatabase): boolean {
+  return interruptedRestoreFile(paths, db) !== undefined;
+}
+
 /**
  * A restore that stopped halfway (a power cut) can leave no database, and the app would start on
  * an empty one without a word (#106). Call it after the database is open, so it also warns on
@@ -25,8 +36,8 @@ export function interruptedRestoreWarning(
   paths: DataPaths,
   db: SqliteDatabase,
 ): string | undefined {
-  const replaced = findReplacedDatabase(paths);
-  if (!replaced || db.prepare(`SELECT 1 FROM Meeting LIMIT 1`).get()) {
+  const replaced = interruptedRestoreFile(paths, db);
+  if (!replaced) {
     return undefined;
   }
   // Restore names both after the same moment.

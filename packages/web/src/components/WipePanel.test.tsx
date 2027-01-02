@@ -42,7 +42,13 @@ beforeEach(() => {
       );
     }
     return url.endsWith("/setup/status")
-      ? json({ empty: false, meetingCount: 1, demoMode: false, publicUrlConfigured: true })
+      ? json({
+          empty: false,
+          meetingCount: 1,
+          demoMode: false,
+          publicUrlConfigured: true,
+          restoreInterrupted: false,
+        })
       : json({ warnings: [], lastBackupAt: null, lastSecondaryCopyAt: null });
   });
 });

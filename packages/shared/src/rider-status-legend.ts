@@ -15,7 +15,7 @@ export const RIDER_STATUS_LEGEND: readonly RiderStatusLegendItem[] = [
     code: "DNS",
     label: "Did not start",
     rule: "Listed with the code and no place.",
-    setBy: "Race Secretary before the start; PC",
+    setBy: "Judge Referee before the start; PC",
   },
   {
     code: "DNF",

@@ -442,10 +442,41 @@ describe("1500m record check wired into results (issue #37)", () => {
         flag !== "none"
           ? undefined
           : provinceOrClub === ""
-            ? "Provincial record not checked: no province entered for #31"
-            : `Provincial record not checked: “${provinceOrClub}” is not a province with loaded records`,
+            ? "Provincial record not checked: no province on this rider's entry."
+            : `Provincial record not checked: no province on this rider's entry (it says "${provinceOrClub}").`,
       );
     }
+  });
+
+  it("keeps the skipped-province note from the live screen's results read (#574)", async () => {
+    const ctx = await setup();
+    addRecord(ctx, { scope: "national", recordCategory: "Elite", timeMs: NATIONAL_MS });
+    addRecord(ctx, {
+      scope: "provincial",
+      province: "Province A",
+      recordCategory: "Elite",
+      timeMs: NATIONAL_MS,
+    });
+    const { rs, judge, race, riders } = await racing1500(ctx, {}, "Club A");
+    await enterFinish(ctx, judge, race.id, riders);
+    await putTime(ctx, rs, race.id, { overallMs: NATIONAL_MS + 1000 }, 0);
+
+    const officials = await results(ctx, rs, race.id);
+    expect(officials.recordCheck.provincialMessage).toContain("Provincial record not checked");
+    for (const role of ["judge", "judge_referee", "pc"] as const) {
+      expect(await results(ctx, await ctx.cookie(role), race.id), role).toEqual(officials);
+    }
+
+    const live = await ctx.app.inject({
+      url: `/api/v1/races/${race.id}/results`,
+      headers: { cookie: await ctx.cookie("live_screen") },
+    });
+    expect(live.statusCode).toBe(200);
+    expect(live.body).not.toContain("provincialMessage");
+    expect(live.json()).toEqual({
+      ...officials,
+      recordCheck: { ...officials.recordCheck, provincialMessage: undefined },
+    });
   });
 
   it("says nothing about the province when no provincial check was missed (#524)", async () => {

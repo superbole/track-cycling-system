@@ -741,7 +741,9 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
     );
   }
 
-  const showDay = meetingDayCount(page.meeting) > 1;
+  const dayCount = meetingDayCount(page.meeting);
+  const isOutsideMeeting = (race: RaceResponse) => race.day !== null && race.day > dayCount;
+  const showDay = dayCount > 1 || page.races.some(isOutsideMeeting);
   const roles = effectiveOfficialRoles(page.auth);
   const canEdit = canBuildProgramme(roles) && !page.meeting.publishedAt;
   const canPublish = canBuildProgramme(roles) && !page.meeting.publishedAt;
@@ -779,7 +781,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
     ) : null;
 
   return (
-    <div className="shell shell--wide" data-testid="programme-page">
+    <div className="shell shell--wide shell--table" data-testid="programme-page">
       {demoBanner}
       <header className="shell__header">
         <p className="shell__eyebrow">{officialRolesEyebrow(roles)}</p>
@@ -1069,7 +1071,11 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                     <td data-label="Event">{race.eventNo}</td>
                     {showDay ? (
                       <td data-label="Day" data-testid={`race-day-${race.eventNo}`}>
-                        {race.day === null ? "Not set" : meetingDayLabel(page.meeting, race.day)}
+                        {race.day === null
+                          ? "Not set"
+                          : isOutsideMeeting(race)
+                            ? `Day ${race.day} (outside the meeting dates)`
+                            : meetingDayLabel(page.meeting, race.day)}
                       </td>
                     ) : null}
                     <td className="programme-col-start-list" data-label="Start list">

@@ -15,6 +15,7 @@ import {
 } from "../api";
 import { BackupPanel } from "../components/BackupPanel";
 import { DemoRoleBanner } from "../components/DemoRoleBanner";
+import { InterruptedRestoreWarning } from "../components/InterruptedRestoreWarning";
 import { WipePanel, WipeResult } from "../components/WipePanel";
 
 type State =
@@ -24,6 +25,7 @@ type State =
       demoMode: boolean;
       demoRole: OfficialRole | null;
       empty: boolean;
+      restoreInterrupted: boolean;
       meetings: Pick<MeetingResponse, "id" | "name">[];
       backup: BackupStatusResponse;
     }
@@ -68,6 +70,7 @@ export function AdminHomePage() {
             demoMode: me.demoMode,
             demoRole: me.demoRole,
             empty: status.empty,
+            restoreInterrupted: status.restoreInterrupted,
             backup,
           });
         }
@@ -135,6 +138,8 @@ export function AdminHomePage() {
           {state.message}
         </p>
       ) : null}
+
+      {state.kind === "ok" && state.restoreInterrupted ? <InterruptedRestoreWarning /> : null}
 
       {state.kind === "ok" ? (
         <BackupPanel

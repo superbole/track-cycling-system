@@ -771,7 +771,7 @@ export function RaceFinishOrderPage({ meetingId, raceId }: RaceFinishOrderPagePr
 
           {issues.length > 0 ? (
             <section
-              className="status--warning"
+              className="status--warning finish-order__section"
               aria-labelledby="finish-order-issues-heading"
               data-testid="finish-order-issues"
             >

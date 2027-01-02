@@ -148,7 +148,7 @@ function EntriesSection({
         <p className="status__body">No riders on the start list.</p>
       ) : (
         <TableScroll>
-          <table className="programme-table">
+          <table className="data-table">
             <thead>
               <tr>
                 <th>Start</th>
@@ -325,7 +325,7 @@ function SprintsSection({
   return (
     <Section id="review-sprints" title="Sprints">
       <TableScroll>
-        <table className="programme-table">
+        <table className="data-table">
           <thead>
             <tr>
               <th>Sprint</th>

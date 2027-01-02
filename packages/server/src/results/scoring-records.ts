@@ -86,8 +86,8 @@ export function provincialCheckNote(
     const value = entry?.value?.trim() ?? "";
     if (loaded && riderProvince(value, records) === null) {
       return value === ""
-        ? `Provincial record not checked: no province entered for #${winner.raceNumber}`
-        : `Provincial record not checked: “${value}” is not a province with loaded records`;
+        ? "Provincial record not checked: no province on this rider's entry."
+        : `Provincial record not checked: no province on this rider's entry (it says "${value}").`;
     }
   }
   return null;

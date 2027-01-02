@@ -23,7 +23,11 @@ const syntheticMeeting = {
   version: 0,
 };
 
-function stubFetch(backup: { ok: boolean; body: unknown }, meetings: unknown[] = []) {
+function stubFetch(
+  backup: { ok: boolean; body: unknown },
+  meetings: unknown[] = [],
+  restoreInterrupted = false,
+) {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string) => {
@@ -49,6 +53,7 @@ function stubFetch(backup: { ok: boolean; body: unknown }, meetings: unknown[] =
             meetingCount: 1,
             demoMode: false,
             publicUrlConfigured: true,
+            restoreInterrupted,
           }),
         };
       }
@@ -62,6 +67,18 @@ function stubFetch(backup: { ok: boolean; body: unknown }, meetings: unknown[] =
 
 describe("AdminHomePage actions", () => {
   const healthy = { warnings: [], lastBackupAt: null, lastSecondaryCopyAt: null };
+
+  it.each([true, false])("interrupted restore %s: warns only then (#577)", async (interrupted) => {
+    stubFetch({ ok: true, body: healthy }, [], interrupted);
+    render(<AdminHomePage />);
+    await screen.findByTestId("backup-panel");
+    const warning = screen.queryByTestId("interrupted-restore-warning");
+    if (interrupted) {
+      expect(warning).toHaveTextContent("Do not create a meeting or enter anything yet");
+    } else {
+      expect(warning).not.toBeInTheDocument();
+    }
+  });
 
   it("links to the branding screen of each meeting (#510)", async () => {
     stubFetch({ ok: true, body: healthy }, [syntheticMeeting]);
