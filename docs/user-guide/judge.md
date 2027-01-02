@@ -54,7 +54,7 @@ Open **Programme**, then **Enter points** on the Points Race. The race must be `
 3. **Running points.** The table at the top updates after every save.
 4. **Final-lap order.** On the final lap, tap **every** rider still on track in the order they cross the line. To fix a mistake, drag a row onto another (mouse or big screen), use the ↑ ↓ buttons (phones), type a place number in the box beside a rider, or press ✕ to remove them. Riders not yet in the list are shown under "Not in the order yet". Riders who have left the race cannot be added; one saved before they left is marked with the status and can stay. Press **Save final-lap order**; the points include the final sprint straight away.
 5. **Move to provisional.** Under **Finish the race**, tap **Move to provisional**. If riders are missing from the final-lap order, a warning lists them; tap **Move to provisional anyway** only if that is correct.
-6. **Other Points races.** When the meeting has several Points races, a **Points races** list at the bottom shows each with its state and links to its entry screen.
+6. **Other Points races.** When the day has several Points races, a **Points races** list at the bottom shows each with its state and links to its entry screen. Races of another day are left out. If the open race has no day set, every Points race in the meeting is listed.
 7. If someone else saved first, the screen shows the latest values and asks you to check and save again.
 
 Lap gains and losses are not on the Judge screen (Judge Referee / PC).

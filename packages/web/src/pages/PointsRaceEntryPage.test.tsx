@@ -308,6 +308,27 @@ describe("PointsRaceEntryPage", () => {
     );
   });
 
+  it("lists only the open race's day in a two-day meeting (#508)", async () => {
+    const id = (n: number) => `00000000-0000-4000-8000-0000000000c${n}`;
+    const sameDay = { ...race("scheduled"), id: id(1), eventNo: 5 };
+    const nextDay = { ...race("scheduled"), id: id(2), eventNo: 21, day: 2 };
+    vi.mocked(api.fetchRaces).mockResolvedValue({
+      races: [race("racing"), sameDay, nextDay],
+    } as never);
+    setup("judge");
+    const picker = await screen.findByTestId("points-race-picker");
+    expect(picker.textContent).toContain("Event 5");
+    expect(picker.textContent).not.toContain("Event 21");
+  });
+
+  it("lists every Points race when the open race has no day set", async () => {
+    const undated = { ...race("racing"), day: null };
+    const other = { ...race("scheduled"), id: "00000000-0000-4000-8000-0000000000c3", eventNo: 21 };
+    vi.mocked(api.fetchRaces).mockResolvedValue({ races: [undated, other] } as never);
+    setup("judge");
+    expect((await screen.findByTestId("points-race-picker")).textContent).toContain("Event 21");
+  });
+
   it("offers only riders still in the race on every pad (#488)", async () => {
     const withStatus = (["DNF", "REL", "WBC"] as const).reduce(
       (list, status, i) => ({
