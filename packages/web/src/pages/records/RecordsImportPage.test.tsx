@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
+import { expectInlineError } from "../../test/expectInlineError";
 import { RecordsImportPage } from "./RecordsImportPage";
 
 const meetingId = "00000000-0000-4000-8000-000000000001";
@@ -46,6 +47,7 @@ it("describes the file field and the import button by their error, and clears it
 
   pick();
   await waitFor(() => expect(input).toHaveAccessibleDescription("Dry run failed"));
+  expectInlineError(screen.getByTestId("records-import-error"), input);
   pick();
   const button = await screen.findByRole("button", { name: "Import records" });
   expect(input).not.toHaveAttribute("aria-describedby");
@@ -53,4 +55,5 @@ it("describes the file field and the import button by their error, and clears it
 
   fireEvent.click(button);
   await waitFor(() => expect(button).toHaveAccessibleDescription("Import failed"));
+  expectInlineError(screen.getByTestId("records-import-error"), button, input);
 });

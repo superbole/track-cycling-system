@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { expectInlineError } from "../test/expectInlineError";
 import { AuditLogPage } from "./AuditLogPage";
 
 afterEach(() => {
@@ -179,7 +180,10 @@ describe("AuditLogPage", () => {
         );
       change("Entity", "race");
       fireEvent.click(screen.getByRole("button", { name: "Apply" }));
-      expect(await screen.findByTestId("audit-error")).toHaveTextContent("from: Must be UTC");
+      const error = await screen.findByTestId("audit-error");
+      expect(error).toHaveTextContent("from: Must be UTC");
+      const again = screen.getByRole("button", { name: "Try again" });
+      expectInlineError(error, again, screen.getByRole("button", { name: "Apply" }));
       expect(screen.getByLabelText("Entity")).toHaveValue("race");
       reply = null;
       fireEvent.click(screen.getByRole("button", { name: "Try again" }));
