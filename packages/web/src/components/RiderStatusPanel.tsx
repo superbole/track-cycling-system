@@ -42,6 +42,7 @@ function RiderStatusRow({
         #{row.entry.raceNumber} {row.status ? <strong>{row.status}</strong> : null}
       </span>
       <select
+        className="input status-panel__code"
         aria-label={`Status for rider ${row.entry.raceNumber}`}
         value={status}
         disabled={pending}
@@ -58,8 +59,10 @@ function RiderStatusRow({
       </select>
       {next === "REL" ? (
         <input
+          className="input status-panel__place"
           type="number"
           min={1}
+          placeholder="Place"
           aria-label={`Relegated to place for rider ${row.entry.raceNumber}`}
           value={relToPlace}
           disabled={pending}
@@ -67,6 +70,7 @@ function RiderStatusRow({
         />
       ) : null}
       <input
+        className="input status-panel__note"
         type="text"
         maxLength={500}
         placeholder="Note (optional)"
