@@ -183,7 +183,15 @@ export async function registerSignOffRoutes(
         return sendApiError(reply, 404, "not_found", "Race not found");
       }
 
+      const resultsVersion = () =>
+        (
+          db.prepare(`SELECT results_version AS v FROM Race WHERE id = ?`).get(raceId) as {
+            v: number;
+          }
+        ).v;
+
       try {
+        let versionBefore = 0;
         const outcome = executeIdempotentWrite({
           db,
           sessionId: auth.sessionId,
@@ -191,7 +199,10 @@ export async function registerSignOffRoutes(
           method: "POST",
           path: `/api/v1/races/${raceId}/reopen`,
           body: request.body ?? {},
-          apply: () => RaceResponseSchema.parse(applyReopen(db, raceId)),
+          apply: () => {
+            versionBefore = resultsVersion();
+            return RaceResponseSchema.parse(applyReopen(db, raceId));
+          },
           buildAudit: () => ({
             meetingId: race.meetingId,
             raceId,
@@ -199,8 +210,8 @@ export async function registerSignOffRoutes(
             action: "race.reopen",
             entity: "race",
             entityId: raceId,
-            before: { status: "official" },
-            after: { status: "corrected" },
+            before: { status: "official", resultsVersion: versionBefore },
+            after: { status: "corrected", resultsVersion: resultsVersion() },
             reason: parsed.data.reason,
           }),
         });

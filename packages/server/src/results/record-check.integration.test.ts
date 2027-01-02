@@ -22,6 +22,7 @@ import {
   signSessionCookieValue,
 } from "../auth/index.js";
 import { initDatabase, resolveDataPaths, type SqliteDatabase } from "../db/index.js";
+import { LiveHub } from "../live/index.js";
 
 const PUBLIC_URL = "https://tcs.example.local";
 const SECRET = "record-check-secret";
@@ -47,7 +48,7 @@ function meetingDatesFromNow(): { startDate: string; endDate: string } {
 
 type Role = "race_secretary" | "judge" | "judge_referee" | "pc" | "live_screen";
 
-async function setup() {
+async function setup(options: { liveHub?: LiveHub } = {}) {
   const root = mkdtempSync(path.join(tmpdir(), "tcs-record-check-"));
   tempDirs.push(root);
   const paths = resolveDataPaths({ TCS_DATA_DIR: root, TCS_MODE: "local" });
@@ -64,6 +65,7 @@ async function setup() {
     qrPrivateKey: keys.privateKey,
     cookieSecure: false,
     publicUrl: PUBLIC_URL,
+    ...options,
   });
   const meeting = createMeeting(db, {
     name: "Record Check Meeting",
@@ -531,7 +533,8 @@ describe("1500m record check wired into results (issue #37)", () => {
   });
 
   it("rescores stored results when records are imported or the mapping is saved (#470)", async () => {
-    const ctx = await setup();
+    const liveHub = new LiveHub();
+    const ctx = await setup({ liveHub });
     const { rs, judge, race, riders } = await racing1500(ctx);
     await enterFinish(ctx, judge, race.id, riders);
     expect((await putTime(ctx, judge, race.id, { overallMs: 109_800 }, 0)).statusCode).toBe(200);
@@ -576,8 +579,23 @@ describe("1500m record check wired into results (issue #37)", () => {
     };
 
     const before = (await results(ctx, judge, race.id)).resultsVersion;
+    // Records that change no flag leave the version alone, so nobody re-checks for nothing (#484).
+    await importRecords("1:40.00");
+    expect((await results(ctx, judge, race.id)).resultsVersion).toBe(before);
+
+    const seen: string[] = [];
+    const unsubscribe = liveHub.subscribe({
+      meetingId: ctx.meeting.id,
+      sessionId: "s",
+      tokenId: null,
+      send: (event) => seen.push(event.type),
+      close: () => undefined,
+    });
     await importRecords("1:50.00");
     expect(await flag()).toBe("national_broken");
+    // The new flag waits for sign-off, so officials are told like for any other write (#484).
+    await expect.poll(() => seen).toEqual(["results.updated", "record.flagged"]);
+    unsubscribe();
     expect((await results(ctx, judge, race.id)).resultsVersion).toBe(before + 1);
 
     await saveMapping("U17");
@@ -602,5 +620,64 @@ describe("1500m record check wired into results (issue #37)", () => {
       expect(await flag()).toBe("national_equalled");
       expect((await results(ctx, judge, race.id)).resultsVersion).toBe(version);
     }
+
+    // Reopening picks up the records imported while the race was official (#511).
+    const pc = await ctx.cookie("pc");
+    const reopen = () =>
+      ctx.app.inject({
+        method: "POST",
+        url: `/api/v1/races/${race.id}/reopen`,
+        headers: { cookie: pc, [IDEMPOTENCY_KEY_HEADER]: key() },
+        payload: { reason: "Records were imported after sign-off" },
+      });
+    ctx.db.prepare(`UPDATE Race SET status = 'official' WHERE id = ?`).run(race.id);
+    const official = (await results(ctx, judge, race.id)).resultsVersion;
+    expect((await reopen()).statusCode).toBe(200);
+    expect(await flag()).toBe("none");
+    expect((await results(ctx, judge, race.id)).resultsVersion).toBe(official + 1);
+    const audit = ctx.db
+      .prepare(`SELECT before, after FROM AuditLog WHERE action = 'race.reopen'`)
+      .get() as { before: string; after: string };
+    expect(JSON.parse(audit.before)).toEqual({ status: "official", resultsVersion: official });
+    expect(JSON.parse(audit.after)).toEqual({ status: "corrected", resultsVersion: official + 1 });
+
+    // Nothing changed since: reopening again keeps the version.
+    ctx.db.prepare(`UPDATE Race SET status = 'official' WHERE id = ?`).run(race.id);
+    expect((await reopen()).statusCode).toBe(200);
+    expect((await results(ctx, judge, race.id)).resultsVersion).toBe(official + 1);
+  });
+
+  it("reopening a Scratch race splits it by the riders' current categories (#511)", async () => {
+    const ctx = await setup();
+    const rs = await ctx.cookie("race_secretary");
+    const judge = await ctx.cookie("judge");
+    const race = await createRace(ctx, rs, { categories: ["elite-men", "u23-men"] });
+    const riders = [];
+    for (const n of ["41", "42", "43"]) riders.push(await createEntry(ctx, rs, n, "elite-men"));
+    putStartList(
+      ctx.db,
+      race.id,
+      riders.map((r) => r.id),
+    );
+    startRacing(ctx.db, race.id);
+    await enterFinish(ctx, judge, race.id, riders, [1, 2, 3]);
+    const u23Place = async () =>
+      (await results(ctx, rs, race.id)).overall.find((r) => r.entryId === riders[1]!.id)!
+        .subClassificationPlace;
+    expect(await u23Place()).toBeNull();
+
+    // As it could happen before #506: the category moved while the race was official.
+    ctx.db.prepare(`UPDATE Race SET status = 'official' WHERE id = ?`).run(race.id);
+    ctx.db.prepare(`UPDATE Entry SET category_id = 'u23-men' WHERE id = ?`).run(riders[1]!.id);
+    const version = (await results(ctx, rs, race.id)).resultsVersion;
+    const response = await ctx.app.inject({
+      method: "POST",
+      url: `/api/v1/races/${race.id}/reopen`,
+      headers: { cookie: await ctx.cookie("pc"), [IDEMPOTENCY_KEY_HEADER]: key() },
+      payload: { reason: "Old category split" },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(await u23Place()).toBe(1);
+    expect((await results(ctx, rs, race.id)).resultsVersion).toBe(version + 1);
   });
 });
