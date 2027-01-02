@@ -838,6 +838,7 @@ General: mobile-first, large tap targets (at least 48 px), high contrast, large 
 4. Next races list.
 5. **Shows race number, full name, category and province/club for all riders, including youth. Never shows CSA ID** (decided 24 Dec).
 6. Big-screen layout (TV/projector) and phone layout; high contrast for bright sunlight.
+7. Per-meeting branding (#272, #273): event name and logo in a header band in the event's colours, and a footer strip where sponsor logos take turns. The results area keeps its standard colours.
 
 ---
 

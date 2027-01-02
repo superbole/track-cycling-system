@@ -78,4 +78,15 @@ test("sets the event name, colours, logo and sponsors (#272)", async ({ page }, 
     ],
     errors,
   });
+
+  // The same branding on the live screen (#273).
+  await page.getByRole("link", { name: "Live screen" }).click();
+  await expect(page.getByTestId("live-meeting")).toHaveText("Synthetic Track Cup");
+  await expect(page.getByTestId("live-brand")).toHaveCSS("background-color", "rgb(16, 42, 92)");
+  await expect(page.getByTestId("live-sponsors").locator("img")).toHaveCount(2);
+  await checkPage(page, testInfo, {
+    name: "live-screen-branded",
+    keyControls: [page.getByTestId("live-brand"), page.getByTestId("live-sponsors")],
+    errors,
+  });
 });

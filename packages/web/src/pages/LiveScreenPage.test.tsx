@@ -1,6 +1,7 @@
 import { LiveDisplayResponseSchema } from "@tcs/shared";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { SPONSOR_ROTATE_MS } from "../components/LiveBranding";
 import { liveBanner } from "../lib/liveDisplay";
 import { LiveScreenPage } from "./LiveScreenPage";
 
@@ -48,11 +49,82 @@ const base = {
   recordCheckMessage: null,
 };
 
-function mockDisplay(race: Record<string, unknown> | null, nextRaces: unknown[] = []) {
+const noBranding = {
+  eventName: null,
+  logoUrl: null,
+  primaryColour: null,
+  accentColour: null,
+  primaryTextColour: null,
+  sponsors: [],
+};
+
+function mockDisplay(
+  race: Record<string, unknown> | null,
+  nextRaces: unknown[] = [],
+  branding: Record<string, unknown> = {},
+) {
   vi.mocked(api.fetchLiveDisplay).mockResolvedValue(
-    LiveDisplayResponseSchema.parse({ meetingName: "Synthetic Meeting", race, nextRaces }),
+    LiveDisplayResponseSchema.parse({
+      meetingName: "Synthetic Meeting",
+      branding: { ...noBranding, ...branding },
+      race,
+      nextRaces,
+    }),
   );
 }
+
+describe("live screen branding (#273)", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("puts the brand colours on the header band only, never on the results", async () => {
+    mockDisplay(base, [], {
+      eventName: "Synthetic Track Cup",
+      logoUrl: "/logo?v=1",
+      primaryColour: "#102a5c",
+      accentColour: "#ffd23f",
+      primaryTextColour: "#ffffff",
+    });
+    render(<LiveScreenPage meetingId="m1" />);
+    const band = await screen.findByTestId("live-brand");
+    expect(screen.getByTestId("live-meeting").textContent).toBe("Synthetic Track Cup");
+    expect(band.style.getPropertyValue("--live-bg")).toBe("#102a5c");
+    expect(band.style.getPropertyValue("--live-accent")).toBe("#ffd23f");
+    expect(screen.getByTestId("live-logo").getAttribute("src")).toBe("/logo?v=1");
+    expect(band.contains(screen.getByTestId("live-table"))).toBe(false);
+    expect(screen.getByTestId("live-screen").getAttribute("style")).toBeNull();
+  });
+
+  it("shows the plain meeting name and no strip when nothing is set", async () => {
+    mockDisplay(base);
+    render(<LiveScreenPage meetingId="m1" />);
+    await screen.findByTestId("live-table");
+    expect(screen.getByTestId("live-meeting").textContent).toBe("Synthetic Meeting");
+    expect(screen.queryByTestId("live-brand")).toBeNull();
+    expect(screen.queryByTestId("live-sponsors")).toBeNull();
+  });
+
+  it("takes turns between sponsors without reloading their images", async () => {
+    vi.useFakeTimers();
+    mockDisplay(null, [], {
+      sponsors: [
+        { name: "Sponsor One", imageUrl: "/1" },
+        { name: "Sponsor Two", imageUrl: "/2" },
+      ],
+    });
+    render(<LiveScreenPage meetingId="m1" />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const images = screen.getByTestId("live-sponsors").querySelectorAll("img");
+    const shown = () =>
+      [...images].map((img) => img.isConnected && img.className.includes("--shown"));
+    expect(shown()).toEqual([true, false]);
+    act(() => vi.advanceTimersByTime(SPONSOR_ROTATE_MS));
+    expect(shown()).toEqual([false, true]);
+    act(() => vi.advanceTimersByTime(SPONSOR_ROTATE_MS));
+    expect(shown()).toEqual([true, false]);
+  });
+});
 
 describe("LiveScreenPage", () => {
   it("shows the amber provisional banner and running Points table with sprint number", async () => {

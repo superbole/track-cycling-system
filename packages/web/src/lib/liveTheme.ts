@@ -26,9 +26,3 @@ export function sanitizeLiveTheme(
   }
   return out;
 }
-
-export function applyLiveTheme(element: HTMLElement, input: Record<string, string>): void {
-  for (const [token, value] of Object.entries(sanitizeLiveTheme(input))) {
-    element.style.setProperty(token, value);
-  }
-}

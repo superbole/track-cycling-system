@@ -1602,6 +1602,57 @@ body {
   text-transform: uppercase;
 }
 
+/* Branded header band: its colours are set on the element itself, so the results never change. */
+.live__brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 6px solid var(--live-accent);
+  border-radius: var(--radius) var(--radius) 0 0;
+  background: var(--live-bg);
+  color: var(--live-ink);
+}
+
+.live__logo {
+  flex: none;
+  max-width: 35%;
+  height: 48px;
+  object-fit: contain;
+}
+
+.live__event {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: 1.35rem;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+/* Every logo shares one cell, so the strip keeps its height while they take turns. */
+.live__sponsors {
+  display: grid;
+  place-items: center;
+  height: 72px;
+  padding: var(--space-2);
+  border-radius: var(--radius);
+  background: var(--live-sponsor-bg);
+  color: var(--live-record-ink);
+}
+
+.live__sponsor {
+  grid-area: 1 / 1;
+  max-width: 100%;
+  height: 56px;
+  object-fit: contain;
+  visibility: hidden;
+}
+
+.live__sponsor--shown {
+  visibility: visible;
+}
+
 .live__race {
   margin: var(--space-1) 0;
   font-size: 1.75rem;
@@ -1780,6 +1831,33 @@ body {
 
   .live > .live__header {
     grid-column: 1;
+  }
+
+  .live__brand {
+    margin-bottom: var(--space-1);
+    padding: var(--space-1) var(--space-4);
+  }
+
+  .live__event {
+    font-size: 2rem;
+  }
+
+  /* Always in view under the results, with room kept for it below the page. */
+  .live--sponsored {
+    padding-bottom: 88px;
+  }
+
+  .live > .live__sponsors {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    border-radius: 0;
+  }
+
+  /* Clear of the connection indicator in the corner. */
+  .live__sponsor {
+    max-width: calc(100vw - 26rem);
   }
 
   .live > .live__banner {

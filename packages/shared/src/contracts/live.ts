@@ -133,9 +133,21 @@ export const LiveDisplayNextRaceSchema = z.object({
 });
 export type LiveDisplayNextRace = z.infer<typeof LiveDisplayNextRaceSchema>;
 
+/** Branding around the results (#273). Null values mean: use the standard look. */
+export const LiveDisplayBrandingSchema = z.object({
+  eventName: z.string().nullable(),
+  logoUrl: z.string().nullable(),
+  primaryColour: z.string().nullable(),
+  accentColour: z.string().nullable(),
+  primaryTextColour: z.string().nullable(),
+  sponsors: z.array(z.object({ name: z.string(), imageUrl: z.string() })),
+});
+export type LiveDisplayBranding = z.infer<typeof LiveDisplayBrandingSchema>;
+
 /** `GET /api/v1/live/{meetingId}/display`: everything the live screen shows. */
 export const LiveDisplayResponseSchema = z.object({
   meetingName: z.string(),
+  branding: LiveDisplayBrandingSchema,
   race: LiveDisplayRaceSchema.nullable(),
   nextRaces: z.array(LiveDisplayNextRaceSchema),
 });

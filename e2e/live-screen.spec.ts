@@ -51,7 +51,7 @@ test.describe("combined live screen at phone and big-screen widths (#40)", () =>
     await expect(page.getByRole("heading", { name: "No race to show yet" })).toBeVisible();
     await checkPage(page, testInfo, {
       name: "live-screen-empty",
-      keyControls: [page.getByTestId("live-meeting").locator("xpath=ancestor::header")],
+      keyControls: [page.getByTestId("live-screen")],
       errors,
     });
   });
@@ -80,6 +80,18 @@ test.describe("combined live screen at phone and big-screen widths (#40)", () =>
       route.fulfill({
         json: {
           meetingName: "E2E Demo Meeting",
+          // Full branding, because the header band and sponsor strip also take room (#273).
+          branding: {
+            eventName: "Synthetic Track Cup",
+            logoUrl: "/e2e-logo.svg",
+            primaryColour: "#102a5c",
+            accentColour: "#ffd23f",
+            primaryTextColour: "#ffffff",
+            sponsors: [
+              { name: "Sponsor One", imageUrl: "/e2e-logo.svg?1" },
+              { name: "Sponsor Two", imageUrl: "/e2e-logo.svg?2" },
+            ],
+          },
           race: {
             eventNo: 4,
             discipline: "1500m",
@@ -100,6 +112,12 @@ test.describe("combined live screen at phone and big-screen widths (#40)", () =>
         },
       }),
     );
+    await page.route("**/e2e-logo.svg*", (route) =>
+      route.fulfill({
+        contentType: "image/svg+xml",
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="240" height="80"><rect width="240" height="80" fill="#7a1f3d"/><text x="120" y="52" text-anchor="middle" font-family="sans-serif" font-size="32" fill="#fff">LOGO</text></svg>',
+      }),
+    );
     await page.clock.install();
     await page.goto(`/meetings/${meetingId}/live`);
     const riders = page.getByTestId("live-table").locator("tbody tr");
@@ -110,9 +128,11 @@ test.describe("combined live screen at phone and big-screen widths (#40)", () =>
     } else {
       await expect(indicator).toHaveText("Page 1 of 3");
       await expect(riders).toHaveCount(10);
-      // The header, banner and a full page fit on a 1080p screen without scrolling.
+      // The header, banner and a full page fit above the sponsor strip on a 1080p screen.
       const box = await indicator.boundingBox();
-      expect(box!.y + box!.height).toBeLessThanOrEqual(1080);
+      const strip = await page.getByTestId("live-sponsors").boundingBox();
+      expect(strip!.y + strip!.height).toBeLessThanOrEqual(1080);
+      expect(box!.y + box!.height).toBeLessThanOrEqual(strip!.y);
     }
     await checkPage(page, testInfo, {
       name: "live-screen-long-list",

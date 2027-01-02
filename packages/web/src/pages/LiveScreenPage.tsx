@@ -1,6 +1,7 @@
 import type { LiveDisplayResponse, LiveDisplayRow } from "@tcs/shared";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { fetchLiveDisplay, isApiError } from "../api";
+import { LiveBrandHeader, LiveSponsorStrip } from "../components/LiveBranding";
 import { useLiveStatus, useLiveUpdates } from "../live/liveContext";
 import { disciplineLabel, raceStatusLabel } from "../lib/disciplineLabel";
 import {
@@ -10,7 +11,6 @@ import {
   recordRow,
   winnerTimeMs,
 } from "../lib/liveDisplay";
-import { applyLiveTheme } from "../lib/liveTheme";
 import {
   BIG_SCREEN_PAGE_SIZE,
   PAGE_ROTATE_MS,
@@ -24,8 +24,6 @@ export type LiveScreenPageProps = {
   meetingId: string;
   /** Pin one race by programme number (default: the current race). */
   eventNo?: number | undefined;
-  /** Sanitised per-meeting branding for the `--live-*` tokens (#272, #273). */
-  themeOverrides?: Record<string, string>;
 };
 
 /** Safety net when the stream is down: reload this often (SPEC.md 6.3 fallback). */
@@ -93,17 +91,10 @@ function RowsTable({
 }
 
 /** Combined live screen for the commentator and spectators (SPEC.md 6.5 D). Read-only. */
-export function LiveScreenPage({ meetingId, eventNo, themeOverrides }: LiveScreenPageProps) {
+export function LiveScreenPage({ meetingId, eventNo }: LiveScreenPageProps) {
   const [data, setData] = useState<LiveDisplayResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const rootRef = useRef<HTMLElement>(null);
   const { status } = useLiveStatus();
-
-  useEffect(() => {
-    if (rootRef.current && themeOverrides) {
-      applyLiveTheme(rootRef.current, themeOverrides);
-    }
-  }, [themeOverrides]);
 
   const [reloads, setReloads] = useState(0);
   const reload = useCallback(() => setReloads((n) => n + 1), []);
@@ -168,12 +159,18 @@ export function LiveScreenPage({ meetingId, eventNo, themeOverrides }: LiveScree
   const paged = bigScreen && pages.length > 1;
   const visible = paged ? [pages[pageIndex]!] : pages;
 
+  const sponsors = data?.branding.sponsors ?? [];
+
   return (
-    <main className="live" ref={rootRef} data-testid="live-screen">
+    <main
+      className={sponsors.length > 0 ? "live live--sponsored" : "live"}
+      data-testid="live-screen"
+    >
+      <LiveBrandHeader
+        branding={data?.branding}
+        meetingName={data?.meetingName ?? "Live results"}
+      />
       <header className="live__header">
-        <p className="live__meeting" data-testid="live-meeting">
-          {data?.meetingName ?? "Live results"}
-        </p>
         {race ? (
           <>
             <h1 className="live__race" data-testid="live-race-title">
@@ -275,6 +272,8 @@ export function LiveScreenPage({ meetingId, eventNo, themeOverrides }: LiveScree
           </p>
         )}
       </section>
+
+      <LiveSponsorStrip sponsors={sponsors} />
     </main>
   );
 }
