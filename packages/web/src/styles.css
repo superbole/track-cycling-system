@@ -131,11 +131,6 @@ body {
   font-weight: 600;
 }
 
-.audit-table-wrap {
-  overflow-x: auto;
-  margin-top: var(--space-2);
-}
-
 .audit-table {
   width: 100%;
   border-collapse: collapse;
@@ -161,8 +156,22 @@ body {
 .audit-table__mono {
   font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", monospace;
   font-size: 0.8rem;
-  word-break: break-word;
-  max-width: 12rem;
+  margin: 0;
+  width: max-content;
+  max-width: 22rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.audit-table__time {
+  white-space: nowrap;
+}
+
+.audit-table__summary {
+  cursor: pointer;
+  /* A full-size touch target (SPEC.md 6.5). */
+  min-height: 2.75rem;
+  min-width: 4rem;
 }
 
 .form {

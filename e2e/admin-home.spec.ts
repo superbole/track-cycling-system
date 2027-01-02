@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { checkPage, trackConsoleErrors } from "./checks";
+import { createDraftMeeting, createRace } from "./helpers";
 
 test.describe("System Admin home at phone and desktop widths", () => {
   test("shows the backup warning and backs up on request (#43, #418)", async ({
@@ -74,5 +75,33 @@ test.describe("System Admin home at phone and desktop widths", () => {
       keyControls: [page.getByRole("link", { name: "Sign in again" })],
       errors: [],
     });
+  });
+
+  test("audit log filters by meeting and race, and pages back (#72)", async ({
+    page,
+  }, testInfo) => {
+    const errors = trackConsoleErrors(page);
+    const name = `Audit meeting ${testInfo.project.name}`;
+    const { meetingId } = await createDraftMeeting(page.request, name);
+    await createRace(page.request, meetingId, { eventNo: 1, raceGroup: "Elite Men Scratch" });
+    await page.goto("/admin/audit");
+    await page.getByLabel("Meeting", { exact: true }).selectOption({ label: name });
+    await page.getByLabel("Race", { exact: true }).selectOption({ index: 1 });
+    await page.getByLabel("Action").fill("race.create");
+    await page.getByRole("button", { name: "Apply" }).click();
+    await expect(page.getByTestId("audit-range")).toHaveText("1 to 1 of 1 entries");
+    await expect(page.getByTestId("audit-table")).toContainText("race.create");
+    await checkPage(page, testInfo, {
+      name: "audit-filtered",
+      keyControls: [page.getByRole("button", { name: "Apply" }), page.getByLabel("From (UTC)")],
+      errors,
+    });
+
+    await page.getByTestId("audit-table").getByText("Show").click();
+    await expect(page.getByText('"raceGroup": "Elite Men Scratch"')).toBeVisible();
+
+    await page.getByLabel("Action").fill("no.such_action");
+    await page.getByRole("button", { name: "Apply" }).click();
+    await expect(page.getByTestId("audit-range")).toHaveText("No entries match these filters");
   });
 });

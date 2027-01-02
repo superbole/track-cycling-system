@@ -234,7 +234,8 @@ Things to know:
 ### Audit and wipe
 
 - [x] Open `/admin/audit` while signed in as System Admin to read the append-only audit log (who, what, when, before/after, reason). Other roles get 403; signed-out callers get 401.
-- [x] Filter via `GET /api/v1/admin/audit` query params when needed: `meeting_id`, `race_id`, `action`, `entity`, `entity_id`, `actor_role`, `from`, `to`, `limit`, `offset`.
+- [x] Filter by action, entity, meeting, race and time, then select **Apply**. Action and entity must match exactly; the fields suggest values already seen on the page. Times are UTC, as in the table: South African time minus two hours. **Older** and **Newer** move through the log, 50 entries at a time.
+- [x] `GET /api/v1/admin/audit` takes the same filters, plus `entity_id` and `actor_role`.
 - [x] Audit rows cannot be edited or deleted in the app; only a full laptop wipe removes them (with the database file).
 
 Laptop wipe (**Wipe this laptop** at the bottom of Admin home):
