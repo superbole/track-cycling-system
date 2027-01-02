@@ -262,6 +262,42 @@ describe("device proof on writes (#208, SPEC.md 5.2)", () => {
     expectRefused(await send(mint, cookie, await proofFor(device, mint)));
   });
 
+  it("does not show unclaimed login links to a copied cookie", async () => {
+    expect((await send(mintWrite("links"), secretaryCookie)).statusCode).toBe(201);
+    const url = `/api/v1/meetings/${meetingId}/slot-codes`;
+    // The second address reaches the same route.
+    for (const address of [url, url.replace("slot-codes", "slot%2Dcodes"), `${url}?x=1`]) {
+      for (const method of ["GET", "HEAD"] as const) {
+        const copied = await app.inject({ method, url: address, headers: { cookie } });
+        expect(copied.statusCode, `${method} ${address}`).toBe(403);
+        expect(copied.body).not.toContain("#t=");
+      }
+    }
+    const proof = await device.sign(
+      deviceProofMessage({
+        method: "GET",
+        path: url,
+        idempotencyKey: "",
+        bodySha256: createHash("sha256").digest("hex"),
+      }),
+    );
+    const own = await app.inject({ url, headers: { cookie, [DEVICE_PROOF_HEADER]: proof } });
+    expect(own.statusCode).toBe(200);
+    expect(own.body).toContain("#t=");
+  });
+
+  it("accepts a signed POST without a body", async () => {
+    const empty: Write = {
+      method: "POST",
+      url: `/api/v1/meetings/${meetingId}/slot-codes`,
+      key: "empty",
+    };
+    // Past the proof check, so the missing body is what it complains about.
+    const res = await send(empty, cookie, await proofFor(device, empty));
+    expect(res.statusCode, res.body).toBe(400);
+    expectRefused(await send(empty, cookie));
+  });
+
   it("does not ask for a proof to read, log out, or on a named-person login", async () => {
     const read = await app.inject({ url: "/api/v1/auth/me", headers: { cookie } });
     expect(read.statusCode).toBe(200);

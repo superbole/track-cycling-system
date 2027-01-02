@@ -108,6 +108,9 @@ describe("device key and signed writes (#208)", () => {
     await getDevicePublicKey();
     await deviceFetch("/api/v1/things");
     expect(sentProof()).toBeNull();
+    await deviceFetch("/api/v1/meetings/m1/slot-codes");
+    expect(sentProof()).not.toBeNull();
+    fetchMock.mockClear();
     await deviceFetch("/api/v1/things", { method: "DELETE" });
     expect(sentProof()).not.toBeNull();
   });

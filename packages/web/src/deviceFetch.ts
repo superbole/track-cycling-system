@@ -16,6 +16,7 @@ async function bodyBytes(body: BodyInit | null | undefined): Promise<BufferSourc
   if (body instanceof Blob) {
     return body.arrayBuffer();
   }
+  // Fails closed: the request goes unsigned and the server refuses it. Add a type when needed.
   throw new Error("Unsupported body for a signed request");
 }
 
@@ -32,12 +33,16 @@ async function createProof(path: string, init: RequestInit): Promise<string | nu
   );
 }
 
+/** Reads that return login links, which the server wants signed too. */
+const SIGNED_READ = /^\/api\/v1\/meetings\/[^/]+\/slot-codes$/;
+
 /**
  * `fetch` for the API. Writes are signed with this browser's device key when it has one, which
  * the server requires for single-use codes (SPEC.md 5.2). Use it for every write.
  */
 export async function deviceFetch(path: string, init: RequestInit = {}): Promise<Response> {
-  if (!methodNeedsDeviceProof(init.method ?? "GET") || !deviceKeysSupported()) {
+  const needed = methodNeedsDeviceProof(init.method ?? "GET") || SIGNED_READ.test(path);
+  if (!needed || !deviceKeysSupported()) {
     return fetch(path, init);
   }
   // Without a proof the server decides: it refuses only logins that need one.

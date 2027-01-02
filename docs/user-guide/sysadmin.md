@@ -237,16 +237,18 @@ Things to know:
 - [x] Filter via `GET /api/v1/admin/audit` query params when needed: `meeting_id`, `race_id`, `action`, `entity`, `entity_id`, `actor_role`, `from`, `to`, `limit`, `offset`.
 - [x] Audit rows cannot be edited or deleted in the app; only a full laptop wipe removes them (with the database file).
 
-Laptop wipe (API only for now; the button in the admin screen is not built yet):
+Laptop wipe (**Wipe this laptop** at the bottom of Admin home):
 
-- [x] Only System Admin can wipe: `POST /api/v1/admin/wipe` with body `{ "confirm": "WIPE THIS LAPTOP", "password": "<admin password>" }`. You must re-enter the System Admin password even though you are signed in, so an unattended unlocked session cannot wipe the laptop. A wrong password gets **403** (`invalid_password`), is written to the audit log as `admin.wipe_failed`, counts toward the admin-login failure limit (429 after 10 in a minute), and removes nothing. Every other role gets **403**, signed-out callers **401**, and a missing or different phrase, or a missing password, gets **400** with nothing removed.
+- [x] Select **Wipe this laptop…**, type `WIPE THIS LAPTOP`, enter the System Admin password again, then select **Wipe everything**. You re-enter the password even though you are signed in, so an unattended laptop cannot be wiped by someone passing by.
+- [x] A wrong phrase or password removes nothing and says so. Wrong passwords are written to the audit log and count toward the login limit (10 in a minute). No other role can see or use the wipe.
+- [x] If the screen says the wipe was not confirmed, reload it and check what is left before trying again.
 - [x] The wipe removes the database including the audit log, `/data/backups`, all sessions and the signing keys (QR signing key and session secret). Every QR code issued before the wipe stops working and everyone, including you, is signed out.
 - [x] The new audit log starts with one `admin.wipe` entry.
-- [x] The reply lists what the app cannot reach, which you must wipe yourself: the copies in `TCS_BACKUP_DIR` (the USB or second disk) and any cloud copy.
-- [x] After replying, the server shuts down so it can create new keys. The Docker Compose setup restarts it (`restart: unless-stopped`); if you run it by hand, start it again.
+- [x] The screen then lists what was removed and what the app cannot reach, which you must wipe yourself: the copies in `TCS_BACKUP_DIR` (the USB or second disk) and any cloud copy.
+- [x] After a wipe the server shuts down so it can create new keys. The Docker Compose setup restarts it (`restart: unless-stopped`); if you run it by hand, start it again.
 - [ ] Never wipe mid-meeting without a restore plan. Export results first (retention: SPEC.md 8.2).
 
-Example (use your own session cookie):
+The same wipe through the API (use your own session cookie):
 
 ```bash
 curl -X POST http://localhost:8080/api/v1/admin/wipe \
@@ -291,6 +293,28 @@ curl -sS http://127.0.0.1:8080/api/v1/health
 ```
 
 Point the provider (or Caddy/nginx) TLS termination at the published port. Officials open `TCS_PUBLIC_URL`. Data persists on volume `tcs-data`.
+
+**Hidden and backup files.** The app answers 404 for hidden files (except `/.well-known/`) and for database, backup, archive, log and `.env` files. If you run your own proxy in front of it, add the same rule there, so a mistake in the proxy's own folders cannot expose them either.
+
+nginx:
+
+```nginx
+autoindex off;
+location ~ /\.(?!well-known(/|$)) { return 404; }
+location ~* \.(db|sqlite3?|sql|bak|old|dump|tar|tgz|gz|zip|env|log)$ { return 404; }
+```
+
+Caddy:
+
+```caddyfile
+@private {
+	path_regexp (?i)(/\.|\.(db|sqlite3?|sql|bak|old|dump|tar|tgz|gz|zip|env|log)$)
+	not path /.well-known/*
+}
+respond @private 404
+```
+
+Keep backups out of any folder a web server publishes. The app writes them to `/data/backups` and `TCS_BACKUP_DIR`, readable only by its own user (file mode `0600`). If you copy a backup somewhere by hand, run `chmod 600` on it.
 
 Useful commands:
 

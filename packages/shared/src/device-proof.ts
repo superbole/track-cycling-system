@@ -1,13 +1,13 @@
-/** Header that carries the device's signature on a write (SPEC.md 5.2). */
+/** Header that carries the device's signature (SPEC.md 5.2). */
 export const DEVICE_PROOF_HEADER = "x-device-proof" as const;
 
-/** Methods that change nothing and so need no device proof. */
+/** Every write needs a proof. The server also marks the few reads that return login links. */
 export function methodNeedsDeviceProof(method: string): boolean {
   return !["GET", "HEAD", "OPTIONS"].includes(method.toUpperCase());
 }
 
 /**
- * The exact text a device signs for one write. The idempotency key is part of it, so a repeated
+ * The exact text a device signs for one request. The idempotency key is part of it, so a repeated
  * request can only return the stored reply, and no clock has to agree.
  */
 export function deviceProofMessage(input: {

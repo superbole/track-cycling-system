@@ -1,5 +1,5 @@
 import { ApiErrorResponseSchema, HealthResponseSchema } from "@tcs/shared";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { buildApp } from "./app.js";
 import type { FastifyInstance } from "fastify";
 
@@ -26,6 +26,18 @@ describe("GET /api/v1/health", () => {
     expect(body.status).toBe("ok");
     expect(body.version.length).toBeGreaterThan(0);
     expect(body.uptime).toBeGreaterThanOrEqual(2);
+  });
+
+  it("names the commit only when the image was built with one", async () => {
+    const health = async () =>
+      HealthResponseSchema.parse(
+        (await app.inject({ method: "GET", url: "/api/v1/health" })).json(),
+      );
+    vi.stubEnv("TCS_REVISION", "");
+    expect(await health()).not.toHaveProperty("revision");
+    vi.stubEnv("TCS_REVISION", "abc1234");
+    expect((await health()).revision).toBe("abc1234");
+    vi.unstubAllEnvs();
   });
 
   it("returns JSON 404s when the web build is missing", async () => {

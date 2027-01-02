@@ -115,6 +115,10 @@ import {
   MintSlotCodesResponseSchema,
   type MintSlotCodesBody,
   type MintSlotCodesResponse,
+  WipeRequestSchema,
+  WipeResponseSchema,
+  type WipeRequest,
+  type WipeResponse,
 } from "@tcs/shared";
 import { deviceFetch } from "./deviceFetch";
 import { clearAllDrafts } from "./lib/drafts";
@@ -1006,6 +1010,17 @@ export async function createBackupNow(): Promise<BackupStatusResponse> {
   return requestJson("/api/v1/admin/backup", { method: "POST" }, (data) =>
     BackupStatusResponseSchema.parse(data),
   );
+}
+
+/** Wipe the laptop (System Admin, SPEC.md 5.6). This browser's own drafts go too. */
+export async function wipeLaptop(input: WipeRequest): Promise<WipeResponse> {
+  const result = await requestJson(
+    "/api/v1/admin/wipe",
+    { method: "POST", body: JSON.stringify(WipeRequestSchema.parse(input)) },
+    (data) => WipeResponseSchema.parse(data),
+  );
+  clearAllDrafts();
+  return result;
 }
 
 /** 409 from sign-off: the results changed under the official, or gaps need confirming. */

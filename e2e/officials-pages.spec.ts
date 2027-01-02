@@ -118,6 +118,9 @@ test.describe("officials pages at phone and big-screen widths", () => {
     await pc.getByTestId("slot-mint").click();
     await expect(pc.getByTestId("slot-code")).toHaveCount(1);
 
+    await pc.getByTestId("slot-show-issued").click();
+    await expect(pc.getByTestId("qr-copy-link").first()).toBeVisible();
+
     // Another browser with a copy of the cookie can read, but its writes are refused.
     const thief = await browser.newContext({
       baseURL: baseURL!,
@@ -126,6 +129,10 @@ test.describe("officials pages at phone and big-screen widths", () => {
     });
     const copy = await thief.newPage();
     await copy.goto(`/meetings/${meetingId}/officials`);
+    await copy.getByTestId("slot-show-issued").click();
+    await expect(copy.getByTestId("slot-error")).toContainText("could not prove");
+    await expect(copy.getByTestId("qr-copy-link")).toHaveCount(0);
+    await copy.reload();
     await copy.getByTestId("slot-mint").click();
     const message = copy.getByText("could not prove that the login belongs to it");
     await expect(message).toBeVisible();

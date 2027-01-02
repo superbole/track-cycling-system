@@ -1,9 +1,21 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "./app.js";
+import { isPrivatePath } from "./http/private-paths.js";
 import type { FastifyInstance } from "fastify";
+
+const PRIVATE_FILES = [
+  ".env",
+  ".git/config",
+  "backup.sql",
+  "tcs.sqlite",
+  "tcs.sqlite-wal",
+  "backups/day.tar.gz",
+  "server.LOG",
+  "data.zip",
+];
 
 describe("PWA static serving", () => {
   let app: FastifyInstance;
@@ -16,6 +28,13 @@ describe("PWA static serving", () => {
       "<!doctype html><html><body><h1>Track Cycling System</h1></body></html>\n",
     );
     writeFileSync(path.join(webDistPath, "app.js"), "console.log('shell');\n");
+    // Files that must never be served, even if they end up in the web folder.
+    for (const dir of [".git", "backups"]) {
+      mkdirSync(path.join(webDistPath, dir));
+    }
+    for (const name of PRIVATE_FILES) {
+      writeFileSync(path.join(webDistPath, name), "private content");
+    }
     app = await buildApp({ webDistPath });
   });
 
@@ -77,5 +96,38 @@ describe("PWA static serving", () => {
         error: { code: "not_found", message: "Not found" },
       });
     }
+  });
+
+  it("answers 404 for hidden, database and backup files that exist (#86)", async () => {
+    const urls = [
+      ...PRIVATE_FILES.map((name) => `/${name}`),
+      "/%2eenv",
+      "/%2Egit/config",
+      "/.git%2fconfig",
+      "//.env",
+      "/.env?x=1",
+      "/backup%2Esql",
+      "/officials/.env",
+      "/.git/",
+      "/.well-known/.env",
+      "/tcs.db",
+    ];
+    for (const url of urls) {
+      for (const method of ["GET", "HEAD"] as const) {
+        const response = await app.inject({ method, url });
+        expect(response.statusCode, `${method} ${url}`).toBe(404);
+        expect(response.body).not.toContain("private content");
+        expect(response.body).not.toContain("<html");
+      }
+    }
+  });
+
+  it("still serves app files and leaves /.well-known/ alone (#86)", async () => {
+    expect((await app.inject("/app.js")).statusCode).toBe(200);
+    for (const url of ["/", "/.well-known/security.txt", "/meetings/1/entries", "/assets/a.js"]) {
+      expect(isPrivatePath(url), url).toBe(false);
+    }
+    expect(isPrivatePath("/a/.well-known/x")).toBe(true);
+    expect(isPrivatePath("/%E0%A4%A")).toBe(true);
   });
 });

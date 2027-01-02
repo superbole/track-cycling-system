@@ -1,4 +1,5 @@
 import { DeviceProofError, registerDeviceProofBodyHash } from "./auth/device-proof.js";
+import { registerPrivatePathGuard } from "./http/private-paths.js";
 import { registerSetupBundleRoutes } from "./setup-bundle/index.js";
 import { existsSync } from "node:fs";
 import path from "node:path";
@@ -145,6 +146,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   });
 
   registerSecurityHeaders(app);
+  registerPrivatePathGuard(app);
   await app.register(cookie);
   registerDeviceProofBodyHash(app);
 
@@ -152,6 +154,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const payload = HealthResponseSchema.parse({
       status: "ok",
       version: APP_VERSION,
+      revision: process.env.TCS_REVISION?.trim() || undefined,
       uptime: (Date.now() - startedAtMs) / 1000,
     });
     return payload;

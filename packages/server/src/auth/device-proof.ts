@@ -12,7 +12,14 @@ import { writeAuditEntry } from "../audit/write.js";
 import type { SqliteDatabase } from "../db/open.js";
 import type { RequestAuth } from "./types.js";
 
-/** Thrown when a write comes from a browser that cannot prove it holds the login's device key. */
+declare module "fastify" {
+  interface FastifyContextConfig {
+    /** A read that returns login links: it needs the device proof, like a write. */
+    deviceProof?: boolean;
+  }
+}
+
+/** Thrown when a request comes from a browser that cannot prove it holds the login's device key. */
 export class DeviceProofError extends Error {
   readonly statusCode = 403;
   readonly code = "device_proof_failed";
@@ -102,8 +109,8 @@ function auditFailedProof(
 }
 
 /**
- * Every write on a login that is bound to a device must be signed with that device's key, so a
- * copied session cookie cannot change anything (SPEC.md 5.1, 5.2). Logins without a device key
+ * Every write, and every read that returns login links, on a login bound to a device must be signed with that device's key, so a
+ * copied session cookie cannot change anything or claim another login (SPEC.md 5.1, 5.2). Logins without a device key
  * (System Admin, named-person codes) are not affected.
  */
 export function requireDeviceProof(
@@ -111,7 +118,10 @@ export function requireDeviceProof(
   request: FastifyRequest,
   auth: RequestAuth,
 ): void {
-  if (auth.kind !== "official" || !methodNeedsDeviceProof(request.method)) {
+  // From the matched route, not the address, which can be written in more than one way.
+  const needed =
+    methodNeedsDeviceProof(request.method) || request.routeOptions.config.deviceProof === true;
+  if (auth.kind !== "official" || !needed) {
     return;
   }
   const row = db
