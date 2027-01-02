@@ -181,6 +181,8 @@ Use `restore --new-key`. It restores the bundle, then replaces `qr_signing_key` 
 
 **Warning:** "Open on this device" signs this browser in as that official. Use a private window if you want to stay signed in as System Admin. The same two buttons appear next to every login code on the Officials page; they do not print.
 
+Admin home also links to the **Branding** screen of each meeting, where you can set the event name, logo, colours and sponsors if the Race Secretary has not.
+
 ### When something fails
 
 Errors on forms (admin sign-in, the officials editor, QR actions, entries and records import, record lock and mapping) appear **inline next to the button or form that caused them**, not at the top of the page. A failed QR action shows under that official's card.
