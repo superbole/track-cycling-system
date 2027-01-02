@@ -49,7 +49,7 @@ The same legend is shown under the start list on officials' screens. Use the **R
 
 Open **Programme**, then **Enter points** on the Points Race. The race must be `racing`, `provisional` or `corrected`; before that the screen is read-only.
 
-1. **Sprints.** Each intermediate sprint has four slots (1st to 4th). Tap rider numbers in order; each tap fills the next empty slot. Tap a slot first to change just that place. A rider can only hold one place per sprint. Places may be left empty. Press **Save sprint**.
+1. **Sprints.** Each intermediate sprint has four slots (1st to 4th). Tap rider numbers in order; each tap fills the next empty slot. Tap a slot first to change just that place. A rider can only hold one place per sprint. Places may be left empty. Press **Save sprint**. Riders who have left the race (DNS, WD, DNQ, DNF, DSQ or WBC) cannot be given a new sprint place or a lap; places saved before they left stand.
 2. **Final sprint.** There is no form for it. Its points come from the first four riders in the final-lap order.
 3. **Running points.** The table at the top updates after every save.
 4. **Final-lap order.** On the final lap, tap **every** rider still on track in the order they cross the line. To fix a mistake, use the ↑ ↓ buttons, type a place number in the box beside a rider, or press ✕ to remove them. Riders not yet in the list are shown under "Not in the order yet". Press **Save final-lap order**; the points include the final sprint straight away.
