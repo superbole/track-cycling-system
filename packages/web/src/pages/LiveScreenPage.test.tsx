@@ -80,6 +80,33 @@ describe("LiveScreenPage", () => {
     expect(vi.mocked(api.fetchLiveDisplay)).toHaveBeenCalledWith("m1", undefined);
   });
 
+  it("pages long lists on the big screen and scrolls them whole on a phone", async () => {
+    const many = Array.from({ length: 25 }, (_, i) => row(i + 1));
+    const original = window.matchMedia;
+    const stub = (matches: boolean) =>
+      (window.matchMedia = vi.fn().mockImplementation(() => ({
+        matches,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })) as unknown as typeof window.matchMedia);
+
+    stub(true);
+    mockDisplay({ ...base, overall: many });
+    const big = render(<LiveScreenPage meetingId="m1" />);
+    await waitFor(() => expect(screen.getByTestId("live-page-indicator")).toBeTruthy());
+    expect(screen.getByTestId("live-page-indicator").textContent).toBe("Page 1 of 3");
+    expect(within(screen.getByTestId("live-table")).getAllByRole("row")).toHaveLength(11);
+    big.unmount();
+
+    stub(false);
+    mockDisplay({ ...base, overall: many });
+    render(<LiveScreenPage meetingId="m1" />);
+    await waitFor(() => expect(screen.getByTestId("live-table")).toBeTruthy());
+    expect(screen.queryByTestId("live-page-indicator")).toBeNull();
+    expect(within(screen.getByTestId("live-table")).getAllByRole("row")).toHaveLength(26);
+    window.matchMedia = original;
+  });
+
   it("shows the category split only when the server sends it, with no U23 places", async () => {
     mockDisplay({
       ...base,

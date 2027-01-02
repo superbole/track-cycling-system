@@ -11,6 +11,13 @@ import {
   winnerTimeMs,
 } from "../lib/liveDisplay";
 import { applyLiveTheme } from "../lib/liveTheme";
+import {
+  BIG_SCREEN_PAGE_SIZE,
+  PAGE_ROTATE_MS,
+  paginateTables,
+  useBigScreen,
+  useRotatingPage,
+} from "../lib/livePaging";
 import { formatWinnerTime, recordCell } from "../lib/recordLabels";
 
 export type LiveScreenPageProps = {
@@ -142,6 +149,25 @@ export function LiveScreenPage({ meetingId, eventNo, themeOverrides }: LiveScree
   const time = race && !isPoints ? winnerTimeMs(race.overall) : null;
   const record = race ? recordRow(race.overall) : undefined;
 
+  // Big screen: rotate through pages so every rider shows without scrolling. Phones scroll.
+  const bigScreen = useBigScreen();
+  const tables =
+    race && race.status !== "cancelled" && race.overall.length > 0
+      ? race.categoryGroups
+        ? race.categoryGroups.map((g) => ({ key: g.categoryId, caption: g.name, rows: g.rows }))
+        : [
+            {
+              key: "overall",
+              caption: race.categories.length > 1 ? "Overall order" : "Order",
+              rows: race.overall,
+            },
+          ]
+      : [];
+  const pages = paginateTables(tables, bigScreen ? BIG_SCREEN_PAGE_SIZE : Number.MAX_SAFE_INTEGER);
+  const pageIndex = useRotatingPage(pages.length, bigScreen, PAGE_ROTATE_MS);
+  const paged = bigScreen && pages.length > 1;
+  const visible = paged ? [pages[pageIndex]!] : pages;
+
   return (
     <main className="live" ref={rootRef} data-testid="live-screen">
       <header className="live__header">
@@ -210,21 +236,22 @@ export function LiveScreenPage({ meetingId, eventNo, themeOverrides }: LiveScree
             <p className="live__empty" data-testid="live-empty">
               Results will appear here as soon as they are entered.
             </p>
-          ) : race.categoryGroups ? (
-            race.categoryGroups.map((group) => (
-              <RowsTable
-                key={group.categoryId}
-                rows={group.rows}
-                points={isPoints}
-                caption={group.name}
-              />
-            ))
           ) : (
-            <RowsTable
-              rows={race.overall}
-              points={isPoints}
-              caption={race.categories.length > 1 ? "Overall order" : "Order"}
-            />
+            <>
+              {visible.map((page) => (
+                <RowsTable
+                  key={page.key}
+                  rows={page.rows}
+                  points={isPoints}
+                  caption={page.caption}
+                />
+              ))}
+              {paged ? (
+                <p className="live__page" data-testid="live-page-indicator" aria-live="off">
+                  Page {pageIndex + 1} of {pages.length}
+                </p>
+              ) : null}
+            </>
           )}
         </section>
       ) : null}
