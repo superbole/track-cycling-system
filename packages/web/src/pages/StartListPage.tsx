@@ -33,6 +33,7 @@ import { InlineError } from "../components/InlineError";
 import { focusFirstError } from "../lib/formErrors";
 import { StartListRiderRow } from "../components/start-list/StartListRiderRow";
 import { disciplineLabel } from "../lib/disciplineLabel";
+import { roleDisplayLabel } from "../lib/officialRoleLabels";
 import { RiderStatusLegend } from "../components/RiderStatusLegend";
 import { RiderStatusPanel } from "../components/RiderStatusPanel";
 import { effectiveOfficialRoles } from "../lib/entryPermissions";
@@ -92,7 +93,14 @@ type PageState =
   | { kind: "error"; message: string };
 
 const STATUS_VERSION_CONFLICT_MESSAGE =
-  "This start list was updated elsewhere (for example after a reorder). Reload the list below and try your status change again.";
+  "This start list was updated elsewhere (for example after a reorder). Your status change was not saved. Check the list below and try again.";
+
+/** The reloaded row names the role that changed it; without one the generic wording stays (#576). */
+function statusConflictMessage(row: StartListEntryOfficial | undefined): string {
+  return row?.changedByRole
+    ? `This rider was changed by ${roleDisplayLabel(row.changedByRole)}. Your status change was not saved. Check the list below and try again.`
+    : STATUS_VERSION_CONFLICT_MESSAGE;
+}
 
 function resolveMeetingId(auth: AuthMeResponse, routeMeetingId: string): string | null {
   if (auth.kind === "official") {
@@ -397,8 +405,15 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
       applyStatusResponse(startList);
     } catch (error) {
       if (isStartListVersionConflict(error)) {
-        setRowError({ entryId: row.entryId, message: STATUS_VERSION_CONFLICT_MESSAGE });
-        setFocusTick((tick) => tick + 1);
+        const serverRow = officialRows(error.current).find((r) => r.entryId === row.entryId);
+        const message = statusConflictMessage(serverRow);
+        if (serverRow) {
+          setRowError({ entryId: row.entryId, message });
+          setFocusTick((tick) => tick + 1);
+        } else {
+          // The rider is no longer on the list, so there is no row to show it under.
+          showToolbarError(message);
+        }
         const race = await fetchRace(raceId);
         setPage((prev) => (prev.kind === "ok" ? { ...prev, race } : prev));
         applyStatusResponse(error.current);

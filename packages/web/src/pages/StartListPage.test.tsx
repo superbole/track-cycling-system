@@ -108,7 +108,8 @@ vi.mock("../api", () => ({
     "status" in error &&
     "code" in error &&
     "message" in error,
-  isStartListVersionConflict: () => false,
+  isStartListVersionConflict: (error: unknown) =>
+    (error as { code?: string }).code === "version_conflict",
 }));
 
 import * as api from "../api";
@@ -333,6 +334,52 @@ describe("StartListPage", () => {
     expect(error).toHaveTextContent("Status change not allowed");
     expect(error.closest("li")).toHaveAttribute("data-entry-id");
     expect(screen.queryByTestId("start-list-error")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["names the role that changed the rider", "judge_referee", "changed by Judge Referee"],
+    ["keeps the generic wording when no role is known", null, "updated elsewhere"],
+  ] as const)("on a status conflict, %s (#576)", async (_what, changedByRole, text) => {
+    const { startList } = mockPage(["race_secretary"], null);
+    const current = {
+      ...startList,
+      entries: startList.entries.map((row) => ({
+        ...row,
+        status: "DNS" as const,
+        version: row.version + 1,
+        changedByRole,
+      })),
+    };
+    vi.mocked(api.updateStartListRiderStatus).mockClear();
+    vi.mocked(api.updateStartListRiderStatus).mockRejectedValue({
+      status: 409,
+      code: "version_conflict",
+      message: "Start list changed",
+      current,
+    });
+    render(<StartListPage meetingId={meetingId} raceId={raceId} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Withdrawn" }));
+    const error = await screen.findByTestId("start-list-row-error");
+    expect(error).toHaveTextContent(text);
+    expect(error).toHaveTextContent("Your status change was not saved");
+    // The list shows the other official's change, and ours is not sent again by itself.
+    expect(error.closest("li")).toHaveTextContent("DNS");
+    expect(api.updateStartListRiderStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it("says so at the top when the rider has left the list (#576)", async () => {
+    const { startList } = mockPage(["race_secretary"], null);
+    vi.mocked(api.updateStartListRiderStatus).mockRejectedValue({
+      status: 409,
+      code: "version_conflict",
+      message: "Start list changed",
+      current: { ...startList, entries: [] },
+    });
+    render(<StartListPage meetingId={meetingId} raceId={raceId} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Withdrawn" }));
+    expect(await screen.findByTestId("start-list-error")).toHaveTextContent(
+      "Your status change was not saved",
+    );
   });
 
   it("refuses a status change while offline and says so (#509)", async () => {
