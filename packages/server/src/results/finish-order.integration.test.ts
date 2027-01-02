@@ -398,6 +398,34 @@ describe("Scratch and 1500m results (issue #34, server slice)", () => {
     expect(gap.statusCode).toBe(400);
   });
 
+  it("accepts a relegated rider in the order and relegates them in the result (#457)", async () => {
+    const ctx = await setup();
+    const rs = await ctx.cookie("race_secretary");
+    const judge = await ctx.cookie("judge");
+    const race = await createRace(ctx, rs);
+    const riders = [];
+    for (const number of ["41", "42", "43"]) {
+      riders.push(await createEntry(ctx, rs, number, "elite-men"));
+    }
+    const ids = riders.map((rider) => rider.id);
+    putStartList(ctx.db, race.id, ids);
+    startRacing(ctx.db, race.id);
+    ctx.db
+      .prepare(
+        `UPDATE StartListEntry SET status = 'REL', rel_to_place = 3
+         WHERE race_id = ? AND entry_id = ?`,
+      )
+      .run(race.id, ids[0]);
+    const order = ids.map((entryId, i) => ({ entryId, position: i + 1 }));
+    const saved = await putOrder(ctx, judge, race.id, order, 0);
+    expect(saved.statusCode).toBe(200);
+    expect(FinishOrderResponseSchema.parse(saved.json()).entries).toHaveLength(3);
+    const places = ctx.db
+      .prepare(`SELECT entry_id AS id FROM RaceResult WHERE race_id = ? ORDER BY overall_place`)
+      .all(race.id) as Array<{ id: string }>;
+    expect(places.map((row) => row.id)).toEqual([ids[1], ids[2], ids[0]]);
+  });
+
   it("stores the 1500m winner's time in ms, blocks provisional without it, and shares it in a draw", async () => {
     const ctx = await setup();
     const rs = await ctx.cookie("race_secretary");
