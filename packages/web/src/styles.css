@@ -1827,7 +1827,7 @@ body {
   padding-bottom: 4rem;
 }
 
-/* Meeting branding settings (#272). */
+/* Meeting branding settings. */
 .branding,
 .branding__add {
   display: grid;

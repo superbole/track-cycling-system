@@ -262,7 +262,7 @@ describe("meeting branding (#272)", () => {
       const patched = await app.inject({
         method: "PATCH",
         url: url(meeting.id, `/sponsors/${first.id}`),
-        headers: { cookie: rs },
+        headers: { ...writeHeaders(db, meeting.id), cookie: rs },
         payload: { displayOrder: 20 },
       });
       expect(BrandingResponseSchema.parse(patched.json()).sponsors.at(-1)!.id).toBe(first.id);
