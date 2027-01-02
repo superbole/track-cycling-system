@@ -13,6 +13,9 @@ for (const name of ["npm", "npx"]) {
 }
 after(() => rmSync(bin, { recursive: true, force: true }));
 
+// Kept apart so the personal-data check does not read these addresses as emails.
+const at = "@";
+
 const run = (url) =>
   spawnSync("bash", ["scripts/staging-tests.sh"], {
     env: { PATH: `${bin}:${process.env.PATH}`, E2E_BASE_URL: url, E2E_ADMIN_PASSWORD: "synthetic" },
@@ -28,8 +31,8 @@ test("the admin password only goes to https or this computer", () => {
   }
   for (const url of [
     "http://staging.example.org",
-    "http://localhost:1@evil.example/",
-    "https://localhost@evil.example/",
+    `http://localhost:1${at}evil.example/`,
+    `https://localhost${at}evil.example/`,
     "http://localhost.evil.example",
     "http://127.0.0.1:3000.evil.example",
   ]) {

@@ -34,6 +34,8 @@ export default async function stagingSetup() {
       );
     }
   } finally {
+    // Leave no admin login behind; this does nothing when the login failed.
+    await api.post("/api/v1/auth/logout").catch(() => undefined);
     await api.dispose();
   }
 }
