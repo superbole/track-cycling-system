@@ -246,7 +246,7 @@ U23-within-Elite is a South African national-level-only sub-classification (not 
 | id | TEXT UUID | |
 | meeting_id | TEXT FK | |
 | event_no | INTEGER | Programme event number, global per meeting |
-| day | INTEGER nullable | Day of the meeting, 1 for the first; at most the number of days in the meeting (400 `day_outside_meeting`, #516) |
+| day | INTEGER nullable | Day of the meeting, 1 for the first; at most the number of days in the meeting (400 `day_outside_meeting`, #516). Meeting dates cannot be shortened past the day of a race that is not cancelled (409 `races_outside_meeting`, naming the races, #578) |
 | discipline | TEXT enum | `points` \| `scratch` \| `1500m` |
 | round | TEXT nullable | e.g. "Final" |
 | race_group | TEXT | Display name of the group, e.g. "Elite & U23 Men" |

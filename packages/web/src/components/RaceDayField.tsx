@@ -1,6 +1,9 @@
 import { meetingDayCount, meetingDayLabel, type MeetingDates } from "@tcs/shared";
 
-/** Day of the meeting for a race; shown only when the meeting has more than one day (#516). */
+/**
+ * Day of the meeting for a race; shown only when the meeting has more than one day (#516), or when
+ * the race is on a day the meeting no longer has, so it can be moved (#578).
+ */
 export function RaceDayField({
   meeting,
   value,
@@ -11,7 +14,7 @@ export function RaceDayField({
   onChange: (day: number | null) => void;
 }) {
   const count = meetingDayCount(meeting);
-  if (count < 2) {
+  if (count < 2 && (value === null || value <= count)) {
     return null;
   }
   const days = Array.from({ length: count }, (_, i) => i + 1);
