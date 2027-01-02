@@ -60,7 +60,7 @@ npm run dev
 - Fastify API on `http://127.0.0.1:8080` (`GET /api/v1/health`)
 - Vite PWA on `http://127.0.0.1:5173` (proxies `/api` to the server)
 
-Local npm scripts use `./data` when `TCS_DATA_DIR` is unset. The container default remains `/data`.
+Local npm scripts use `./data` (inside `packages/server`) when `TCS_DATA_DIR` is unset. The container default remains `/data`. The `dev`, `start`, `backup` and `restore` scripts also run in the Windows command prompt and PowerShell; only the way to set a variable differs there, for example `set TCS_DATA_DIR=C:\tcs-data` or `$env:TCS_DATA_DIR = "C:\tcs-data"` on its own line first.
 
 ### Production-style local build
 
