@@ -43,7 +43,7 @@ import {
   canSelectRaceStatusTarget,
   canShortenPublishedRace,
 } from "../lib/racePermissions";
-import { dropIndexFromPointer, moveItem } from "../lib/programmeReorder";
+import { dropIndexFromPointer, dropLineForRow, moveItem } from "../lib/programmeReorder";
 import { effectiveOfficialRoles } from "../lib/entryPermissions";
 import { officialRolesEyebrow } from "../lib/officialRoleLabels.js";
 import { loadWorkflowExtras } from "../lib/meetingWorkflowData";
@@ -197,6 +197,8 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
   const [bulk, setBulk] = useState<BulkState>({ kind: "idle" });
   const idempotencyBindingRef = useRef<IdempotentWriteBinding | null>(null);
   const [dragRaceId, setDragRaceId] = useState<string | null>(null);
+  /** Where the held race would land now, for the drop line (#439). */
+  const [dropTarget, setDropTarget] = useState<{ from: number; to: number } | null>(null);
   const tbodyRef = useRef<HTMLTableSectionElement | null>(null);
   const [focusHandleRaceId, setFocusHandleRaceId] = useState<string | null>(null);
 
@@ -545,18 +547,31 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
     }
   };
 
-  const finishDrag = (raceId: string, clientY: number) => {
-    setDragRaceId(null);
+  /** One calculation for the drop line and the drop, so they cannot disagree. */
+  const dropAt = (raceId: string, clientY: number): { from: number; to: number } | null => {
     if (page.kind !== "ok") {
-      return;
+      return null;
     }
     const from = page.races.findIndex((race) => race.id === raceId);
     const rows = tbodyRef.current?.querySelectorAll("tr[data-race-id]");
     if (from < 0 || !rows || rows.length !== page.races.length) {
-      return;
+      return null;
     }
     const rects = Array.from(rows).map((row) => row.getBoundingClientRect());
-    void reorderProgramme(from, dropIndexFromPointer(rects, from, clientY));
+    return { from, to: dropIndexFromPointer(rects, from, clientY) };
+  };
+
+  const endDrag = () => {
+    setDragRaceId(null);
+    setDropTarget(null);
+  };
+
+  const finishDrag = (raceId: string, clientY: number) => {
+    const drop = dragRaceId === raceId ? dropAt(raceId, clientY) : null;
+    endDrag();
+    if (drop) {
+      void reorderProgramme(drop.from, drop.to);
+    }
   };
 
   const onHandleKeyDown = (event: KeyboardEvent, index: number) => {
@@ -1000,6 +1015,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                     key={race.id}
                     data-race-id={race.id}
                     className={dragRaceId === race.id ? "programme-row--dragging" : undefined}
+                    data-drop-line={dropLineForRow(dropTarget, index) ?? undefined}
                   >
                     {canEdit ? (
                       <td className="programme-col-order" data-label="Order">
@@ -1016,8 +1032,13 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                             event.currentTarget.setPointerCapture(event.pointerId);
                             setDragRaceId(race.id);
                           }}
+                          onPointerMove={(event) => {
+                            if (dragRaceId === race.id) {
+                              setDropTarget(dropAt(race.id, event.clientY));
+                            }
+                          }}
                           onPointerUp={(event) => finishDrag(race.id, event.clientY)}
-                          onPointerCancel={() => setDragRaceId(null)}
+                          onPointerCancel={endDrag}
                           onKeyDown={(event) => onHandleKeyDown(event, index)}
                         >
                           ⠿
