@@ -39,6 +39,8 @@ type Results = {
 /** Shared by the tests below, which run in order and stop at the first failure. */
 let meetingId = "";
 const pages = {} as Record<Role, Page>;
+/** A second judge, signed in with a single-use slot code, so every write is signed (#544). */
+let slotJudge: Page;
 const entryIds = new Map<string, string>();
 const races = { points: "", scratch: "", m1500: "" };
 
@@ -140,6 +142,7 @@ test.describe("race day across the roles (#45)", () => {
 
   test.afterAll(async () => {
     for (const page of Object.values(pages)) await page.context().close();
+    await slotJudge?.context().close();
   });
 
   test("System Admin sets up the meeting and hands the Race Secretary a QR code", async ({
@@ -173,6 +176,30 @@ test.describe("race day across the roles (#45)", () => {
     pages.race_secretary = await signInWithQr(browser, loginUrl, page);
     const me = await ok(api("race_secretary"), "get", "/auth/me");
     expect(me.roles).toEqual(["race_secretary"]);
+  });
+
+  test("a single-use slot code signs in one judge's device and no other", async ({
+    page,
+    browser,
+  }, testInfo) => {
+    const minted = (await ok(api("race_secretary"), "post", `/meetings/${meetingId}/slot-codes`, {
+      role: "judge",
+      slots: 1,
+    })) as { codes?: { loginUrl: string }[] };
+    const loginUrl = minted.codes![0]!.loginUrl;
+    slotJudge = await signInWithQr(browser, loginUrl, page);
+    expect((await ok(slotJudge.request, "get", "/auth/me")).roles).toEqual(["judge"]);
+
+    const other = await browser.newContext({
+      baseURL: testInfo.project.use.baseURL!,
+      viewport: page.viewportSize(),
+      storageState: { cookies: [], origins: [] },
+    });
+    const second = await other.newPage();
+    await second.goto(`/login${new URL(loginUrl).hash}`);
+    await expect(second.getByText("already been used on a device")).toBeVisible();
+    await refused(401, null, other.request, "get", "/auth/me");
+    await other.close();
   });
 
   test("Race Secretary issues the other QR codes, takes entries and builds the programme", async ({
@@ -489,16 +516,32 @@ test.describe("race day across the roles (#45)", () => {
         version,
       },
     );
-    await judge.getByTestId(`finish-order-add-${entry("24")}`).click();
-    await judge.getByTestId("finish-order-save").click();
-    await expect(judge.getByTestId("finish-order-unsaved")).toHaveCount(0);
-    await checkPage(judge, testInfo, {
-      name: "race-day-scratch-draw",
-      keyControls: [judge.getByTestId("finish-order-provisional")],
-      errors,
+    expect(errors).toEqual([]);
+
+    // The judge with the slot code adds it. That device signs the save (SPEC.md 5.2).
+    const slotErrors = trackConsoleErrors(slotJudge);
+    const orderUrl = `/races/${races.scratch}/finish-order`;
+    await slotJudge.goto(`/meetings/${meetingId}${orderUrl}`);
+    await slotJudge.getByTestId(`finish-order-add-${entry("24")}`).click();
+    const saved = slotJudge.waitForResponse(
+      (response) => response.request().method() === "PUT" && response.url().endsWith(orderUrl),
+    );
+    await slotJudge.getByTestId("finish-order-save").click();
+    const response = await saved;
+    expect(response.status()).toBe(200);
+    expect(response.request().headers()["x-device-proof"]).toBeTruthy();
+    // The signature is checked: the same login without it cannot save.
+    await refused(403, "device_proof_failed", slotJudge.request, "put", orderUrl, {
+      ...(response.request().postDataJSON() as Json),
     });
-    await judge.getByTestId("finish-order-provisional").click();
-    await expect(judge.getByTestId("finish-order-race-status")).toContainText("provisional");
+    await expect(slotJudge.getByTestId("finish-order-unsaved")).toHaveCount(0);
+    await checkPage(slotJudge, testInfo, {
+      name: "race-day-scratch-draw",
+      keyControls: [slotJudge.getByTestId("finish-order-provisional")],
+      errors: slotErrors,
+    });
+    await slotJudge.getByTestId("finish-order-provisional").click();
+    await expect(slotJudge.getByTestId("finish-order-race-status")).toContainText("provisional");
 
     const { overall, categories, resultsVersion } = await results(races.scratch);
     expect(placings(overall)).toEqual([
