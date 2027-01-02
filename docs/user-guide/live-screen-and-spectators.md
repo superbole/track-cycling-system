@@ -47,13 +47,13 @@ Which race: the screen shows the race that is **racing** (lowest event number if
 - **Record banner:** a 1500 time that matches or beats a record shows "Record? — awaiting sign-off" until the Judge Referee or PC confirms it. Where a race is not checked against records, the reason is shown under the banner.
 - **Next races:** up to six races still to come.
 
+## Long lists on the big screen
+
+On the big-screen layout (window 1200px wide or more) a list longer than 10 riders rotates by itself, 10 riders per page, every 8 seconds. "Page 2 of 3" shows at the bottom right. No one needs to scroll, and every rider appears in turn. Category tables in a split race are paged one at a time. On a phone the whole list shows and you scroll as normal.
+
 ## Live updates
 
 The live screen updates by itself over a live connection (Server-Sent Events) and recovers after Wi-Fi drops or a server restart. If the stream is down the screen reloads every 15 seconds by itself. The small indicator at the bottom right shows Connected, Reconnecting or Offline. The screen never writes anything.
-
-## Live updates
-
-The live screen updates by itself over a live connection (Server-Sent Events) and recovers after Wi-Fi drops or a server restart. The live screen view is not built yet; the connection and snapshot endpoints it will use are, and they never include CSA IDs.
 
 ## Layout tips
 

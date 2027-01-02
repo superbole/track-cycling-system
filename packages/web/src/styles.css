@@ -1765,8 +1765,33 @@ body {
 
 /* Big screen / projector: large type for the back of the infield. */
 @media (min-width: 1200px) {
+  /* Banner beside the header, so 10 riders and the page number fit at 1080p (#40). */
   .live {
-    padding: var(--space-5) var(--space-6);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-content: start;
+    column-gap: var(--space-5);
+    padding: var(--space-4) var(--space-6);
+  }
+
+  .live > * {
+    grid-column: 1 / -1;
+  }
+
+  .live > .live__header {
+    grid-column: 1;
+  }
+
+  .live > .live__banner {
+    grid-column: 2;
+    align-self: center;
+    max-width: 45vw;
+  }
+
+  .live-table th,
+  .live-table td {
+    padding: var(--space-1) var(--space-2);
+    line-height: 1.25;
   }
 
   .live__race {
@@ -1807,6 +1832,15 @@ body {
   .live__heading {
     font-size: 2rem;
   }
+}
+
+/* Big-screen page indicator (auto-paging of long lists, #40). */
+.live__page {
+  margin: var(--space-2) 0 0;
+  color: var(--live-muted);
+  font-size: 1.25rem;
+  font-weight: 700;
+  text-align: right;
 }
 
 .draft-compare {

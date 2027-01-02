@@ -55,4 +55,78 @@ test.describe("combined live screen at phone and big-screen widths (#40)", () =>
       errors,
     });
   });
+
+  test("pages a long list on the big screen and scrolls it on a phone", async ({
+    page,
+  }, testInfo) => {
+    const errors = trackConsoleErrors(page);
+    const overall = Array.from({ length: 25 }, (_, i) => ({
+      position: i + 1,
+      raceNumber: String(101 + i),
+      name: `Synthetic Rider ${101 + i}`,
+      categoryId: "elite-men",
+      categoryName: "Elite Men",
+      provinceOrClub: "Club A",
+      totalPoints: null,
+      lastSprintPoints: null,
+      winnerTimeMs: i === 0 ? 118_420 : null,
+      status: null,
+      recordFlag: i === 0 ? "national_broken" : "none",
+      recordSignedOff: false,
+    }));
+    // A stubbed display response: 25 riders, with the record banner and winner's time that take
+    // the most room, without seeding a second full race.
+    await page.route(`**/api/v1/live/${meetingId}/display*`, (route) =>
+      route.fulfill({
+        json: {
+          meetingName: "E2E Demo Meeting",
+          race: {
+            eventNo: 4,
+            discipline: "1500m",
+            round: null,
+            raceGroup: "Elite Men",
+            categories: ["elite-men"],
+            distanceValue: 1500,
+            distanceUnit: "m",
+            status: "provisional",
+            cancelReason: null,
+            sprintNo: null,
+            sprintCount: null,
+            overall,
+            categoryGroups: null,
+            recordCheckMessage: null,
+          },
+          nextRaces: [],
+        },
+      }),
+    );
+    await page.clock.install();
+    await page.goto(`/meetings/${meetingId}/live`);
+    const riders = page.getByTestId("live-table").locator("tbody tr");
+    const indicator = page.getByTestId("live-page-indicator");
+    if (testInfo.project.name === "phone-375") {
+      await expect(riders).toHaveCount(25);
+      await expect(indicator).toHaveCount(0);
+    } else {
+      await expect(indicator).toHaveText("Page 1 of 3");
+      await expect(riders).toHaveCount(10);
+      // The header, banner and a full page fit on a 1080p screen without scrolling.
+      const box = await indicator.boundingBox();
+      expect(box!.y + box!.height).toBeLessThanOrEqual(1080);
+    }
+    await checkPage(page, testInfo, {
+      name: "live-screen-long-list",
+      keyControls: [page.getByTestId("live-table")],
+      errors,
+    });
+    if (testInfo.project.name !== "phone-375") {
+      await page.clock.runFor(8_000);
+      await expect(indicator).toHaveText("Page 2 of 3");
+      await page.clock.runFor(8_000);
+      await expect(indicator).toHaveText("Page 3 of 3");
+      await expect(riders).toHaveCount(5);
+      await page.clock.runFor(8_000);
+      await expect(indicator).toHaveText("Page 1 of 3");
+    }
+  });
 });

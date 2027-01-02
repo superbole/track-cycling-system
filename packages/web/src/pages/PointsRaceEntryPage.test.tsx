@@ -350,6 +350,27 @@ describe("PointsRaceEntryPage", () => {
     expect(screen.getByTestId("final-missing").textContent).not.toContain("#1");
   });
 
+  it("offers only riders still in the race on every pad (#488)", async () => {
+    const withStatus = (["DNF", "REL", "WBC"] as const).reduce(
+      (list, status, i) => ({
+        ...list,
+        entries: list.entries.map((row, k) => (k === i ? { ...row, status } : row)),
+      }),
+      startList,
+    );
+    setup("pc", "racing", undefined, withStatus);
+    for (const testId of ["final-pad", "lap-pad"]) {
+      const pad = await screen.findByTestId(testId);
+      const numbers = within(pad)
+        .getAllByRole("button")
+        .map((b) => b.textContent);
+      expect(numbers).toEqual(["2", "4", "5"]);
+    }
+    // The relegated rider still needs a place in the final-lap order.
+    expect(screen.getByTestId("final-missing").textContent).toContain("#2");
+    expect(screen.getByTestId("final-missing").textContent).not.toContain("#1");
+  });
+
   it("keeps a sprint draft as Not saved through a reload", async () => {
     setup("judge");
     const pad = await screen.findByTestId("sprint-1-pad");
