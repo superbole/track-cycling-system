@@ -119,6 +119,9 @@ import {
   WipeResponseSchema,
   type WipeRequest,
   type WipeResponse,
+  MeetingsListResponseSchema,
+  AuditListResponseSchema,
+  type AuditListResponse,
 } from "@tcs/shared";
 import { clearAllDrafts } from "./lib/drafts";
 
@@ -1001,6 +1004,24 @@ export async function putFinalLapOrder(
 export async function fetchBackupStatus(): Promise<BackupStatusResponse> {
   return requestJson("/api/v1/admin/backup/status", { method: "GET" }, (data) =>
     BackupStatusResponseSchema.parse(data),
+  );
+}
+
+/** All meetings (System Admin only). */
+export async function fetchMeetings(): Promise<MeetingResponse[]> {
+  return requestJson(
+    "/api/v1/meetings",
+    { method: "GET" },
+    (data) => MeetingsListResponseSchema.parse(data).meetings,
+  );
+}
+
+/** One page of the audit log (System Admin only), newest first. */
+export async function fetchAuditLog(query: Record<string, string>): Promise<AuditListResponse> {
+  return requestJson(
+    `/api/v1/admin/audit?${new URLSearchParams(query).toString()}`,
+    { method: "GET" },
+    (data) => AuditListResponseSchema.parse(data),
   );
 }
 
