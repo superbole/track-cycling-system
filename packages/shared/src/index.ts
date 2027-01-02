@@ -1,3 +1,5 @@
+export { DEVICE_PROOF_HEADER, deviceProofMessage, methodNeedsDeviceProof } from "./device-proof.js";
+
 export { APP_VERSION } from "./version.js";
 export { ROLE_LABELS, changedByText } from "./roleLabels.js";
 export {

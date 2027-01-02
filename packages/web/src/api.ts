@@ -116,6 +116,7 @@ import {
   type MintSlotCodesBody,
   type MintSlotCodesResponse,
 } from "@tcs/shared";
+import { deviceFetch } from "./deviceFetch";
 import { clearAllDrafts } from "./lib/drafts";
 
 /** Client-facing API failure: HTTP status plus the shared error envelope fields. */
@@ -164,7 +165,7 @@ async function requestJson<T>(
   init: RequestInit | undefined,
   parse: (data: unknown) => T,
 ): Promise<T> {
-  const response = await fetch(path, {
+  const response = await deviceFetch(path, {
     credentials: "same-origin",
     ...init,
     headers: {
@@ -207,7 +208,7 @@ async function writeEntryJson(
   init: RequestInit & { headers: Record<string, string> },
   parse: (data: unknown) => EntryOfficialResponse,
 ): Promise<EntryOfficialResponse> {
-  const response = await fetch(path, {
+  const response = await deviceFetch(path, {
     credentials: "same-origin",
     ...init,
     headers: {
@@ -240,7 +241,7 @@ async function writeRaceJson<T>(
   init: RequestInit & { headers: Record<string, string> },
   parse: (data: unknown) => T,
 ): Promise<T> {
-  const response = await fetch(path, {
+  const response = await deviceFetch(path, {
     credentials: "same-origin",
     ...init,
     headers: {
@@ -631,7 +632,7 @@ async function writeStartListJson<T>(
   init: RequestInit & { headers: Record<string, string> },
   parse: (data: unknown) => T,
 ): Promise<T> {
-  const response = await fetch(path, {
+  const response = await deviceFetch(path, {
     credentials: "same-origin",
     ...init,
     headers: {
@@ -1028,7 +1029,7 @@ export async function signOffRace(
   idempotencyKey: string,
 ): Promise<SignOffResponse> {
   const body = SignOffInputSchema.parse(input);
-  const response = await fetch(`/api/v1/races/${encodeId(raceId)}/sign-off`, {
+  const response = await deviceFetch(`/api/v1/races/${encodeId(raceId)}/sign-off`, {
     method: "POST",
     credentials: "same-origin",
     body: JSON.stringify(body),
@@ -1118,7 +1119,7 @@ async function writeFinishOrderJson(
   idempotencyKey: string,
   version: number,
 ): Promise<FinishOrderResponse> {
-  const response = await fetch(path, {
+  const response = await deviceFetch(path, {
     credentials: "same-origin",
     method: "PUT",
     body: JSON.stringify(body),

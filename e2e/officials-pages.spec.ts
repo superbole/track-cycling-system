@@ -85,6 +85,60 @@ test.describe("officials pages at phone and big-screen widths", () => {
     await page.emulateMedia({ media: "screen" });
   });
 
+  test("a copied login cookie cannot change anything without the device key (#208)", async ({
+    page: adminPage,
+    browser,
+    baseURL,
+  }, testInfo) => {
+    const { meetingId } = await createDraftMeeting(
+      adminPage.request,
+      `Device proof meeting ${testInfo.project.name}`,
+    );
+    await adminPage.goto(`/meetings/${meetingId}/officials`);
+    await adminPage.getByTestId("slot-codes-panel").getByRole("combobox").selectOption("pc");
+    await adminPage.getByTestId("slot-mint").click();
+    const link = await adminPage.getByTestId("qr-open-here").first().getAttribute("href");
+
+    const viewport = adminPage.viewportSize()!;
+    const phone = await browser.newContext({
+      baseURL: baseURL!,
+      viewport,
+      storageState: { cookies: [], origins: [] },
+    });
+    const pc = await phone.newPage();
+    await pc.goto(link!);
+    await expect(pc).toHaveURL(/\/entries/);
+
+    // The same phone scans a used code by mistake: it keeps the login and the key it has.
+    await pc.goto(link!);
+    await expect(pc.getByText("already been used on a device")).toBeVisible();
+
+    // The real phone can write.
+    await pc.goto(`/meetings/${meetingId}/officials`);
+    await pc.getByTestId("slot-mint").click();
+    await expect(pc.getByTestId("slot-code")).toHaveCount(1);
+
+    // Another browser with a copy of the cookie can read, but its writes are refused.
+    const thief = await browser.newContext({
+      baseURL: baseURL!,
+      viewport,
+      storageState: { cookies: await phone.cookies(), origins: [] },
+    });
+    const copy = await thief.newPage();
+    await copy.goto(`/meetings/${meetingId}/officials`);
+    await copy.getByTestId("slot-mint").click();
+    const message = copy.getByText("could not prove that the login belongs to it");
+    await expect(message).toBeVisible();
+    await expect(copy.getByTestId("slot-code")).toHaveCount(0);
+    await checkPage(copy, testInfo, {
+      name: "officials-device-proof-refused",
+      keyControls: [message],
+      errors: [],
+    });
+    await thief.close();
+    await phone.close();
+  });
+
   test("rider form race number message and next free suggestion (#324)", async ({
     page,
   }, testInfo) => {

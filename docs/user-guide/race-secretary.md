@@ -167,6 +167,7 @@ API: `GET/PUT /api/v1/races/{id}/start-list`, `POST .../start-list/close` and `.
 - [x] **Show issued codes** brings them back later, with the live screen code. Unused codes show their QR code again; a code in use shows since when and when it was last seen. **Print codes** prints the unused ones. Each viewing is written to the audit log.
 - [x] The **first device that scans a code claims it**. The code is bound to that device, and every later scan, from any device, is refused with "This code has already been used".
 - [x] **Labels are optional.** Use the least information that helps: a number such as "Judge 1" or initials. Avoid full names and never enter phone numbers (POPIA).
+- [x] Only the phone that claimed the code can **save changes** with it. If someone copies its login to another browser, that copy is refused with "This device could not prove that the login belongs to it". On the official's own phone, that message means the browser data was cleared: reload first, then re-issue the slot.
 - [x] If a phone is lost, or the browser data is cleared, **Re-issue** that slot: the old code, its device binding and its sessions are ended and a fresh code is created.
 - [x] The live screen keeps its own read-only code, which works on any number of screens.
 - [x] If a phone scans its own code a second time (for example after the login cookie was lost), it is still refused. Do not try again: **Re-issue** the slot and give the official the new code.

@@ -1,3 +1,4 @@
+import { DeviceProofError, registerDeviceProofBodyHash } from "./auth/device-proof.js";
 import { registerSetupBundleRoutes } from "./setup-bundle/index.js";
 import { existsSync } from "node:fs";
 import path from "node:path";
@@ -100,8 +101,52 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     ...(options.trustProxy ? { trustProxy: options.trustProxy } : {}),
   });
 
+  // Before any route: routes registered earlier would keep the framework's own error reply.
+  app.setErrorHandler((error, _request, reply) => {
+    if (error instanceof DeviceProofError) {
+      return reply.status(error.statusCode).send(apiErrorResponse(error.code, error.message));
+    }
+
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "code" in error &&
+      error.code === "FST_ERR_CTP_BODY_TOO_LARGE"
+    ) {
+      return reply
+        .status(413)
+        .send(apiErrorResponse("payload_too_large", "Request body is too large"));
+    }
+
+    const statusCode =
+      typeof error === "object" &&
+      error !== null &&
+      "statusCode" in error &&
+      typeof error.statusCode === "number"
+        ? error.statusCode
+        : 500;
+
+    if (statusCode >= 500) {
+      return reply.status(500).send(apiErrorResponse("internal_error", "Internal server error"));
+    }
+
+    return reply
+      .status(statusCode)
+      .send(
+        apiErrorResponse(
+          statusCode === 404
+            ? "not_found"
+            : statusCode === 413
+              ? "payload_too_large"
+              : "bad_request",
+          error instanceof Error ? error.message : "Request failed",
+        ),
+      );
+  });
+
   registerSecurityHeaders(app);
   await app.register(cookie);
+  registerDeviceProofBodyHash(app);
 
   app.get("/api/v1/health", async () => {
     const payload = HealthResponseSchema.parse({
@@ -234,44 +279,6 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     }
 
     return reply.status(404).send(NOT_FOUND_BODY);
-  });
-
-  app.setErrorHandler((error, _request, reply) => {
-    if (
-      typeof error === "object" &&
-      error !== null &&
-      "code" in error &&
-      error.code === "FST_ERR_CTP_BODY_TOO_LARGE"
-    ) {
-      return reply
-        .status(413)
-        .send(apiErrorResponse("payload_too_large", "Request body is too large"));
-    }
-
-    const statusCode =
-      typeof error === "object" &&
-      error !== null &&
-      "statusCode" in error &&
-      typeof error.statusCode === "number"
-        ? error.statusCode
-        : 500;
-
-    if (statusCode >= 500) {
-      return reply.status(500).send(apiErrorResponse("internal_error", "Internal server error"));
-    }
-
-    return reply
-      .status(statusCode)
-      .send(
-        apiErrorResponse(
-          statusCode === 404
-            ? "not_found"
-            : statusCode === 413
-              ? "payload_too_large"
-              : "bad_request",
-          error instanceof Error ? error.message : "Request failed",
-        ),
-      );
   });
 
   return app;
