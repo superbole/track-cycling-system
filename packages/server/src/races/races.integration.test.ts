@@ -295,6 +295,92 @@ describe("V0.2 programme and races", () => {
     db.close();
   });
 
+  it("refuses to shorten a meeting past a race's day, and names the races (#578)", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    const meeting = sampleMeeting(db);
+    db.prepare(`UPDATE Meeting SET end_date = date(start_date, '+2 days') WHERE id = ?`).run(
+      meeting.id,
+    );
+    const cookie = await officialCookie(
+      db,
+      paths,
+      sessionSecret,
+      meeting.id,
+      ["race_secretary"],
+      "Synthetic Secretary",
+    );
+    let n = 0;
+    const send = (method: "POST" | "PATCH", url: string, payload: object) =>
+      app.inject({
+        method,
+        url,
+        headers: { cookie, [IDEMPOTENCY_KEY_HEADER]: `shorten-${(n += 1)}` },
+        payload,
+      });
+    const addRace = async (eventNo: number, day: number | null) => {
+      const created = await send(
+        "POST",
+        `/api/v1/meetings/${meeting.id}/races`,
+        sampleRaceBody({ eventNo, day }),
+      );
+      expect(created.statusCode, created.body).toBe(201);
+      return RaceResponseSchema.parse(created.json());
+    };
+    const onDay3 = await addRace(1, 3);
+    const onDay2 = await addRace(2, 2);
+    await addRace(3, null);
+    const cancelled = await addRace(4, 3);
+    db.prepare(`UPDATE Race SET status = 'cancelled', cancel_reason = 'Rain' WHERE id = ?`).run(
+      cancelled.id,
+    );
+
+    const readMeeting = () =>
+      db
+        .prepare(
+          `SELECT start_date AS startDate, end_date AS endDate, version FROM Meeting WHERE id = ?`,
+        )
+        .get(meeting.id) as { startDate: string; endDate: string; version: number };
+    const patchMeeting = (body: object) =>
+      send("PATCH", `/api/v1/meetings/${meeting.id}`, { version: readMeeting().version, ...body });
+    const before = readMeeting();
+    const oneDay = { endDate: before.startDate };
+
+    const refused = await patchMeeting(oneDay);
+    expect(refused.statusCode, refused.body).toBe(409);
+    const { error } = ApiErrorResponseSchema.parse(refused.json());
+    expect(error.code).toBe("races_outside_meeting");
+    expect(error.message).toContain("event 1 (day 3), event 2 (day 2).");
+    expect(readMeeting()).toEqual(before);
+    // A later first day removes days as well.
+    expect((await patchMeeting({ startDate: before.endDate })).statusCode).toBe(409);
+    // Other details, and a longer meeting, are not affected.
+    expect((await patchMeeting({ venue: "Synthetic Track" })).statusCode).toBe(200);
+
+    // Move one race, clear the other, and the dates can change.
+    const move = (race: { id: string; version: number }, day: number | null) =>
+      send("PATCH", `/api/v1/races/${race.id}`, { version: race.version, day });
+    expect((await move(onDay3, 1)).statusCode).toBe(200);
+    expect((await move(onDay2, null)).statusCode).toBe(200);
+    const shortened = await patchMeeting(oneDay);
+    expect(shortened.statusCode, shortened.body).toBe(200);
+
+    // A race left outside by an older version can still be edited, and moved back in.
+    db.prepare(`UPDATE Race SET day = 3 WHERE id = ?`).run(onDay3.id);
+    const edited = await send("PATCH", `/api/v1/races/${onDay3.id}`, {
+      version: onDay3.version + 1,
+      startTime: "10:30",
+    });
+    expect(edited.statusCode, edited.body).toBe(200);
+    expect((await patchMeeting({ venue: "Synthetic Velodrome" })).statusCode).toBe(200);
+    const left = RaceResponseSchema.parse(edited.json());
+    const worse = await move(left, 2);
+    expect(ApiErrorResponseSchema.parse(worse.json()).error.code).toBe("day_outside_meeting");
+    expect((await move(left, 1)).statusCode).toBe(200);
+    await app.close();
+    db.close();
+  });
+
   it("rejects ridden distance outside the one-lap band on create", async () => {
     const { db, paths, sessionSecret } = await openTestDb();
     const app = await buildTestApp(db, paths, sessionSecret);
