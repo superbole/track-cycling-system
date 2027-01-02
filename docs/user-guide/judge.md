@@ -52,8 +52,10 @@ Open **Programme**, then **Enter points** on the Points Race. The race must be `
 1. **Sprints.** Each intermediate sprint has four slots (1st to 4th). Tap rider numbers in order; each tap fills the next empty slot. Tap a slot first to change just that place. A rider can only hold one place per sprint. Places may be left empty. Press **Save sprint**. Riders who have left the race (DNS, WD, DNQ, DNF, DSQ or WBC) cannot be given a new sprint place or a lap; places saved before they left stand.
 2. **Final sprint.** There is no form for it. Its points come from the first four riders in the final-lap order.
 3. **Running points.** The table at the top updates after every save.
-4. **Final-lap order.** On the final lap, tap **every** rider still on track in the order they cross the line. To fix a mistake, use the ↑ ↓ buttons, type a place number in the box beside a rider, or press ✕ to remove them. Riders not yet in the list are shown under "Not in the order yet". Press **Save final-lap order**; the points include the final sprint straight away.
-5. If someone else saved first, the screen shows the latest values and asks you to check and save again.
+4. **Final-lap order.** On the final lap, tap **every** rider still on track in the order they cross the line. To fix a mistake, drag a row onto another (mouse or big screen), use the ↑ ↓ buttons (phones), type a place number in the box beside a rider, or press ✕ to remove them. Riders not yet in the list are shown under "Not in the order yet". Press **Save final-lap order**; the points include the final sprint straight away.
+5. **Move to provisional.** Under **Finish the race**, tap **Move to provisional**. If riders are missing from the final-lap order, a warning lists them; tap **Move to provisional anyway** only if that is correct.
+6. **Other Points races.** When the meeting has several Points races, a **Points races** list at the bottom shows each with its state and links to its entry screen.
+7. If someone else saved first, the screen shows the latest values and asks you to check and save again.
 
 Lap gains and losses are not on the Judge screen (Judge Referee / PC).
 

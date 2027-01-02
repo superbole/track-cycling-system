@@ -23,6 +23,8 @@ vi.mock("../api", () => ({
   putFinalLapOrder: vi.fn(),
   createLapEvent: vi.fn(),
   voidLapEvent: vi.fn(),
+  updateRaceStatus: vi.fn(),
+  fetchRaces: vi.fn(),
   isApiError: (e: unknown) => typeof e === "object" && e !== null && "status" in e,
 }));
 
@@ -157,6 +159,7 @@ function setup(
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(api.fetchRaces).mockResolvedValue({ races: [] } as never);
   localStorage.clear();
 });
 
@@ -233,6 +236,97 @@ describe("PointsRaceEntryPage", () => {
     setup("judge", "scheduled");
     expect(await screen.findByTestId("points-closed")).toBeTruthy();
     expect(screen.queryByTestId("final-save")).toBeNull();
+  });
+  it("reorders the final-lap order by dragging a row onto another", async () => {
+    setup("judge");
+    const pad = await screen.findByTestId("final-pad");
+    for (const n of [1, 2, 3]) {
+      fireEvent.click(within(pad).getByRole("button", { name: new RegExp(`Rider ${n} `) }));
+    }
+    fireEvent.dragStart(screen.getByTestId("final-row-3"));
+    fireEvent.drop(screen.getByTestId("final-row-1"));
+    const list = screen.getByTestId("final-order-list");
+    expect(within(list).getAllByRole("listitem")[0]?.textContent).toContain("#3");
+    // The dragged order is part of the draft kept on the phone.
+    const draft = Object.entries(localStorage).find(([k]) => k.includes("points-order"));
+    expect(JSON.parse(draft![1] as string).values[0]).toBe(riderIds[2]);
+  });
+
+  it("does not offer provisional while work is unsaved or the phone is offline", async () => {
+    setup("judge");
+    const move = (await screen.findByTestId("points-provisional")) as HTMLButtonElement;
+    expect(move.disabled).toBe(false);
+    const pad = screen.getByTestId("sprint-1-pad");
+    fireEvent.click(within(pad).getByRole("button", { name: /Rider 1 / }));
+    expect(move.disabled).toBe(true);
+    fireEvent.click(screen.getAllByRole("button", { name: "Clear places" })[0]!);
+    expect(move.disabled).toBe(false);
+    cleanup();
+    setup("judge", "racing", { blocked: true });
+    const offline = (await screen.findByTestId("points-provisional")) as HTMLButtonElement;
+    expect(offline.disabled).toBe(true);
+  });
+
+  it("offers a retry with the same key when provisional gets no answer", async () => {
+    vi.mocked(api.updateRaceStatus).mockRejectedValueOnce(new TypeError("network"));
+    vi.mocked(api.updateRaceStatus).mockResolvedValueOnce(race("provisional"));
+    setup("judge");
+    fireEvent.click(await screen.findByTestId("points-provisional"));
+    fireEvent.click(await screen.findByTestId("points-not-confirmed-retry"));
+    await waitFor(() => expect(api.updateRaceStatus).toHaveBeenCalledTimes(2));
+    const [first, second] = vi.mocked(api.updateRaceStatus).mock.calls;
+    expect(second![2]).toBe(first![2]);
+  });
+
+  it("warns about missing riders when moving to provisional and offers to continue", async () => {
+    vi.mocked(api.updateRaceStatus).mockRejectedValueOnce({
+      status: 409,
+      code: "results_incomplete",
+      message: "Final-lap order is missing 1 rider(s): #5.",
+    });
+    vi.mocked(api.updateRaceStatus).mockResolvedValueOnce(race("provisional"));
+    setup("judge");
+    fireEvent.click(await screen.findByTestId("points-provisional"));
+    const anyway = await screen.findByTestId("points-provisional-anyway");
+    expect(screen.getByText(/missing 1 rider/)).toBeTruthy();
+    fireEvent.click(anyway);
+    await waitFor(() => expect(api.updateRaceStatus).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(api.updateRaceStatus).mock.calls[1]![1]).toMatchObject({
+      status: "provisional",
+      acknowledgeWarnings: true,
+    });
+  });
+
+  it("lists the meeting's Points races with their state as a picker", async () => {
+    const other = { ...race("scheduled"), id: "00000000-0000-4000-8000-0000000000cc", eventNo: 9 };
+    vi.mocked(api.fetchRaces).mockResolvedValue({ races: [race("racing"), other] } as never);
+    setup("judge");
+    const picker = await screen.findByTestId("points-race-picker");
+    expect(picker.textContent).toMatch(/scheduled/i);
+    expect(within(picker).getByRole("link").getAttribute("href")).toContain(
+      "/races/00000000-0000-4000-8000-0000000000cc/points-entry",
+    );
+  });
+
+  it("offers only riders still in the race on every pad (#488)", async () => {
+    const withStatus = (["DNF", "REL", "WBC"] as const).reduce(
+      (list, status, i) => ({
+        ...list,
+        entries: list.entries.map((row, k) => (k === i ? { ...row, status } : row)),
+      }),
+      startList,
+    );
+    setup("pc", "racing", undefined, withStatus);
+    for (const testId of ["final-pad", "lap-pad"]) {
+      const pad = await screen.findByTestId(testId);
+      const numbers = within(pad)
+        .getAllByRole("button")
+        .map((b) => b.textContent);
+      expect(numbers).toEqual(["2", "4", "5"]);
+    }
+    // The relegated rider still needs a place in the final-lap order.
+    expect(screen.getByTestId("final-missing").textContent).toContain("#2");
+    expect(screen.getByTestId("final-missing").textContent).not.toContain("#1");
   });
 
   it("offers only riders still in the race on every pad (#488)", async () => {

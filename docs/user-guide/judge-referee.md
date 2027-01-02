@@ -52,7 +52,7 @@ The same legend is shown under the start list on officials' screens. Use the **R
 - [ ] Record lap gains and losses on Points Race (confirm with PC/TD if unsure): on **Enter points**, tap the rider's number, then **Lap gain +1** or **Lap loss −1**. A mistake is corrected with **Void** next to the entry, which keeps it in the audit log; record the right one again. Points update at once.
 - [ ] Review computed results and category split.
 - [ ] Sign off provisional → official; confirm record flags on 1500m when shown.
-- [ ] Assist with sprint / finish / final-lap entry when covering for a judge (proposed). The Points Race screen is described in the Judge guide.
+- [ ] Assist with sprint / finish / final-lap entry when covering for a judge (proposed). The Points Race screen is described in the Judge guide; its **Move to provisional** button warns about riders missing from the final-lap order.
 
 ### Signing off
 
