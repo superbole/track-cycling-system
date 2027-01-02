@@ -20,8 +20,9 @@ export function FieldHelp({ id, label, children }: FieldHelpProps) {
   return (
     <span
       className="field-help"
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
+      // Mouse only: a tap also fires the hover events, which would keep the help open.
+      onPointerEnter={(event) => setHovered(event.pointerType === "mouse")}
+      onPointerLeave={() => setHovered(false)}
       onKeyDown={(event) => {
         if (event.key === "Escape") {
           setPinned(false);
