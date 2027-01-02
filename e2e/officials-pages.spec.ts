@@ -39,12 +39,13 @@ test.describe("officials pages at phone and big-screen widths", () => {
       `Codes meeting ${testInfo.project.name}`,
     );
     await page.goto(`/meetings/${meetingId}/officials`);
-    await page.getByLabel(/Number of slots/).fill("2");
+    await page.getByLabel(/Number of slots/).fill("3");
     await page.getByLabel("Label for slot 1").fill("Judge 1");
     await page.getByLabel("Label for slot 2").fill("Judge 2");
+    await page.getByLabel("Label for slot 3").fill("Judge 3");
     await page.getByTestId("slot-mint").click();
     const cards = page.getByTestId("slot-code");
-    await expect(cards).toHaveCount(2);
+    await expect(cards).toHaveCount(3);
 
     // One phone scans the first code.
     const link = await cards.first().getByTestId("qr-open-here").getAttribute("href");
@@ -60,16 +61,21 @@ test.describe("officials pages at phone and big-screen widths", () => {
     // After leaving the page, the used code has no link any more and the other one still has.
     await page.reload();
     await page.getByTestId("slot-show-issued").click();
-    await expect(cards).toHaveCount(2);
+    await expect(cards).toHaveCount(3);
     const used = cards.filter({ hasText: "Judge 1" });
     await expect(used).toContainText("In use since");
     await expect(used.getByTestId("qr-copy-link")).toHaveCount(0);
     await expect(cards.filter({ hasText: "Judge 2" }).getByTestId("qr-copy-link")).toBeVisible();
 
+    await expect(page.getByTestId("qr-copy-link")).toHaveCount(2);
+    await expect(page.getByTestId("qr-open-here")).toHaveCount(2);
+
     await checkPage(page, testInfo, {
       name: "officials-issued-codes",
       keyControls: [
+        // Every unused code, not only the first (#383).
         page.getByTestId("qr-copy-link"),
+        page.getByTestId("qr-open-here"),
         page.getByTestId("slot-reissue"),
         page.getByRole("button", { name: "Print codes" }),
       ],
