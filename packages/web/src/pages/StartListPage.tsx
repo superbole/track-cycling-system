@@ -23,6 +23,11 @@ import {
   putStartList,
   updateStartListRiderStatus,
 } from "../api";
+import {
+  CORRECTION_REASON_MISSING,
+  CorrectionReasonField,
+  focusCorrectionReason,
+} from "../components/CorrectionReasonField";
 import { DemoRoleBanner } from "../components/DemoRoleBanner";
 import { InlineError } from "../components/InlineError";
 import { focusFirstError } from "../lib/formErrors";
@@ -118,6 +123,7 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
   const [rowError, setRowError] = useState<{ entryId: string; message: string } | null>(null);
   const [focusTick, setFocusTick] = useState(0);
   const [pending, setPending] = useState(false);
+  const [reason, setReason] = useState("");
   const { writesBlocked } = useLiveStatus();
   const [draggingEntryId, setDraggingEntryId] = useState<string | null>(null);
   const [dropPreview, setDropPreview] = useState<PointerDropHit | null>(null);
@@ -240,20 +246,37 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
     setFocusTick((tick) => tick + 1);
   };
 
+  /** Goes into every change while the race is reopened; the server refuses it otherwise. */
+  const needsReason = raceStatus === "corrected";
+  const correction: { reason?: string } = needsReason ? { reason: reason.trim() } : {};
+  const reasonMissing = needsReason && reason.trim() === "";
+  const refreshIfReopened = async (error: unknown) => {
+    if (!isApiError(error) || error.code !== "correction_reason_required") return;
+    await fetchRace(raceId).then(
+      (race) => setPage((prev) => (prev.kind === "ok" ? { ...prev, race } : prev)),
+      () => undefined,
+    );
+  };
+
   const saveList = async (seed: boolean) => {
     if (page.kind !== "ok" || !draft || !canEditRows) {
+      return;
+    }
+    if (reasonMissing) {
+      setToolbarError(CORRECTION_REASON_MISSING);
+      focusCorrectionReason();
       return;
     }
     setPending(true);
     clearErrors();
     const entries = buildPutEntries(page.startList, draft, useRailSides);
-    const fingerprint = `start-list-put-${raceId}-${JSON.stringify(entries)}-${seed}`;
+    const fingerprint = `start-list-put-${raceId}-${JSON.stringify([entries, correction])}-${seed}`;
     const binding = resolveIdempotencyKey(idempotencyBindingRef.current, fingerprint);
     idempotencyBindingRef.current = binding;
     try {
       const startList = await putStartList(
         raceId,
-        { entries, seed },
+        { entries, seed, ...correction },
         binding.key,
         page.race.version,
       );
@@ -275,6 +298,7 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
         });
       } else {
         showToolbarError(isApiError(error) ? error.message : "Save failed");
+        await refreshIfReopened(error);
       }
     } finally {
       setPending(false);
@@ -330,7 +354,7 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
   const setStatus = async (
     row: StartListEntryOfficial,
     nextStatus: RiderStatusCode | null,
-    extra?: Omit<UpdateStartListRiderStatusInput, "status" | "version">,
+    fields?: Omit<UpdateStartListRiderStatusInput, "status" | "version" | "reason">,
   ) => {
     if (page.kind !== "ok") {
       return;
@@ -338,11 +362,17 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
     if (!canChangeRiderStatus(roles, row.status, nextStatus, page.race.status)) {
       return;
     }
+    if (reasonMissing) {
+      setRowError({ entryId: row.entryId, message: CORRECTION_REASON_MISSING });
+      focusCorrectionReason();
+      return;
+    }
+    const extra = { ...fields, ...correction };
     setPending(true);
     clearErrors();
     const binding = resolveIdempotencyKey(
       idempotencyBindingRef.current,
-      `status-${row.entryId}-${nextStatus ?? "clear"}-${row.version}-${JSON.stringify(extra ?? {})}`,
+      `status-${row.entryId}-${nextStatus ?? "clear"}-${row.version}-${JSON.stringify(extra)}`,
     );
     try {
       const startList = await updateStartListRiderStatus(
@@ -365,6 +395,7 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
           entryId: row.entryId,
           message: isApiError(error) ? error.message : "Status update failed",
         });
+        await refreshIfReopened(error);
         setFocusTick((tick) => tick + 1);
       }
     } finally {
@@ -549,6 +580,9 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
         {note ? <p className="start-list-note">{note}</p> : null}
       </header>
       <OfflineNotice />
+      {needsReason && (canEditRows || canSetAnyStatus) ? (
+        <CorrectionReasonField value={reason} onChange={setReason} disabled={pending} />
+      ) : null}
 
       {canManage ? (
         <div className="start-list-toolbar">

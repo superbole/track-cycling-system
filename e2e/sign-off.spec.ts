@@ -154,6 +154,15 @@ test.describe("PC review, sign-off and reopen (#38, #468)", () => {
     await page.getByTestId("reopen-button").click();
     await expect(page.getByTestId("race-state")).toHaveAttribute("data-state", "corrected");
 
+    // The entry screen asks for the reason too, and saves nothing without it (#482).
+    await page.goto(`/meetings/${meetingId}/races/${raceId}/finish-order`);
+    await page.getByTestId(`finish-order-add-${riders[3]}`).click();
+    await page.getByTestId("finish-order-save").click();
+    await expect(page.getByTestId("correction-reason")).toBeFocused();
+    await check("finish-order-reason", [page.getByTestId("correction-reason")]);
+    await page.evaluate(() => localStorage.clear());
+    await page.goto(resultsUrl(meetingId, raceId));
+
     await page.getByTestId("correct-finish").click();
     await page.getByTestId("order-editor-add").selectOption(riders[3]!);
     await expect(page.getByTestId("correction-finish-save")).toBeDisabled();

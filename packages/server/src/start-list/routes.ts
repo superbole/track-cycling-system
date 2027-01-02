@@ -16,6 +16,10 @@ import { canViewCsaId } from "../entries/privacy.js";
 import { sendApiError, validateRequest } from "../http/index.js";
 import { createRbacGuards } from "../rbac/index.js";
 import { RaceWriteError } from "../races/errors.js";
+import {
+  assertCorrectionReason,
+  CorrectionReasonRequiredError,
+} from "../results/correction-reason.js";
 import { getRaceById, toRaceResponse } from "../races/store.js";
 import {
   executeVersionedWrite,
@@ -59,7 +63,7 @@ export async function registerStartListRoutes(
   };
 
   const sendStartListError = (reply: FastifyReply, error: unknown) => {
-    if (error instanceof RaceWriteError) {
+    if (error instanceof RaceWriteError || error instanceof CorrectionReasonRequiredError) {
       return sendApiError(reply, error.status, error.code, error.message);
     }
     throw error;
@@ -132,7 +136,7 @@ export async function registerStartListRoutes(
       const raceId = params.data.raceId;
       const path = `/api/v1/races/${raceId}/start-list`;
       const roles = request.rbac?.roles ?? [];
-      const { version: bodyVersion, ...listBody } = parsed.data;
+      const { version: bodyVersion, reason, ...listBody } = parsed.data;
       const expectedVersion = resolveExpectedVersion(request, bodyVersion);
 
       try {
@@ -148,7 +152,7 @@ export async function registerStartListRoutes(
           loadCurrent: () => getRaceById(db, raceId) ?? null,
           apply: (current) => {
             rowsBeforePut = startListAuditSnapshot(listStartListRows(db, raceId));
-            return applyStartListPut(
+            const saved = applyStartListPut(
               db,
               raceId,
               current.version,
@@ -156,6 +160,9 @@ export async function registerStartListRoutes(
               roles,
               canViewCsaId(roles),
             );
+            // After the role check, so an official who may not do this at all hears that first.
+            assertCorrectionReason(db, raceId, reason);
+            return saved;
           },
           buildAudit: () => ({
             meetingId: getRaceById(db, raceId)!.meetingId,
@@ -166,6 +173,7 @@ export async function registerStartListRoutes(
             entityId: raceId,
             before: rowsBeforePut,
             after: startListAuditSnapshot(listStartListRows(db, raceId)),
+            reason: reason ?? null,
           }),
           toConflictCurrent: () =>
             toStartListResponse(db, raceId, canViewCsaId(request.rbac?.roles ?? [])),
@@ -301,8 +309,8 @@ export async function registerStartListRoutes(
           body: request.body ?? {},
           expectedVersion: rowVersion,
           loadCurrent: () => getStartListRow(db, raceId, entryId) ?? null,
-          apply: (current) =>
-            applyStartListRiderStatus(
+          apply: (current) => {
+            const saved = applyStartListRiderStatus(
               db,
               raceId,
               entryId,
@@ -310,7 +318,10 @@ export async function registerStartListRoutes(
               statusBody,
               roles,
               canViewCsaId(roles),
-            ),
+            );
+            assertCorrectionReason(db, raceId, reason);
+            return saved;
+          },
           buildAudit: (before, after) => {
             const row = after.entries.find((entry) => entry.entryId === entryId);
             const permission =

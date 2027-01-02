@@ -21,6 +21,7 @@ import {
   changedByMessage,
   lastWriterRole,
 } from "../safe-write/index.js";
+import { assertCorrectionReason, CorrectionReasonRequiredError } from "./correction-reason.js";
 import {
   applyFinishOrderPut,
   applyWinnerTimePut,
@@ -58,7 +59,7 @@ export async function registerFinishOrderRoutes(
   };
 
   const sendResultsError = (reply: FastifyReply, error: unknown) => {
-    if (error instanceof RaceWriteError) {
+    if (error instanceof RaceWriteError || error instanceof CorrectionReasonRequiredError) {
       return sendApiError(reply, error.status, error.code, error.message);
     }
     throw error;
@@ -150,6 +151,7 @@ export async function registerFinishOrderRoutes(
             return state ? { version: state.finishOrderVersion } : null;
           },
           apply: (current) => {
+            assertCorrectionReason(db, raceId, reason);
             before = snapshot(db, raceId);
             return applyFinishOrderPut(db, raceId, current.version, body);
           },
@@ -226,6 +228,7 @@ export async function registerFinishOrderRoutes(
             return state ? { version: state.winnerTimeVersion } : null;
           },
           apply: (current) => {
+            assertCorrectionReason(db, raceId, reason);
             before = snapshot(db, raceId);
             return applyWinnerTimePut(db, raceId, current.version, body);
           },

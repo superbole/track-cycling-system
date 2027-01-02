@@ -54,6 +54,7 @@ export const PutStartListInputSchema = z
     entries: z.array(PutStartListEntryInputSchema),
     seed: z.boolean().optional(),
     version: z.number().int().nonnegative().optional(),
+    reason: CorrectionReasonSchema.optional(),
   })
   .superRefine((value, ctx) => {
     const positions = new Set<number>();

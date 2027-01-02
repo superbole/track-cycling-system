@@ -333,4 +333,26 @@ describe("StartListPage", () => {
     expect(error.closest("li")).toHaveAttribute("data-entry-id");
     expect(screen.queryByTestId("start-list-error")).not.toBeInTheDocument();
   });
+
+  it("sends the reason with a status change in a reopened race (#482)", async () => {
+    const { startList } = mockPage(["pc"], "2030-01-01T12:00:00.000Z");
+    vi.mocked(api.fetchRace).mockResolvedValue({ ...race, status: "corrected" });
+    vi.mocked(api.updateStartListRiderStatus).mockResolvedValue(startList);
+    render(<StartListPage meetingId={meetingId} raceId={raceId} />);
+    await screen.findByTestId("rider-status-panel");
+    const save = () => {
+      fireEvent.change(screen.getByLabelText("Status for rider 7"), { target: { value: "DNF" } });
+      fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    };
+    save();
+    expect(await screen.findByTestId("start-list-row-error")).toHaveTextContent("reason");
+    expect(api.updateStartListRiderStatus).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByTestId("correction-reason"), { target: { value: "Crash" } });
+    save();
+    await waitFor(() => expect(api.updateStartListRiderStatus).toHaveBeenCalled());
+    expect(vi.mocked(api.updateStartListRiderStatus).mock.calls[0]![2]).toMatchObject({
+      status: "DNF",
+      reason: "Crash",
+    });
+  });
 });

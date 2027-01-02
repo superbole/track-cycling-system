@@ -95,7 +95,7 @@ Confirming a flag (`POST /api/v1/races/{id}/record-sign-off`, race `provisional`
 
 ## Audit
 
-Every correction should include a reason where the UI asks for one. The audit log itself is System Admin only.
+Once a race is reopened (`corrected`), every change to its results, start list or rider statuses needs a reason, from every role. The server refuses it otherwise. The audit log itself is System Admin only.
 
 ## Screenshots
 
