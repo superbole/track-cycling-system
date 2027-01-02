@@ -1,4 +1,4 @@
-import type { RaceStatus } from "@tcs/shared";
+import { CANONICAL_CATEGORIES, type RaceStatus } from "@tcs/shared";
 
 /** Display-only labels. Stored values and API contracts are unchanged. */
 const DISCIPLINE_LABELS: Record<string, string> = {
@@ -43,4 +43,9 @@ export function genderLabel(gender: string): string {
 
 export function raceStatusLabel(status: RaceStatus): string {
   return RACE_STATUS_LABELS[status] ?? status;
+}
+
+/** Display name for a category id; an unknown id stays readable as the id itself. */
+export function categoryDisplayName(categoryId: string): string {
+  return CANONICAL_CATEGORIES.find((category) => category.id === categoryId)?.name ?? categoryId;
 }

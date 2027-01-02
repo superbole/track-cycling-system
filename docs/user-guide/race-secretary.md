@@ -110,7 +110,8 @@ A small pill at the bottom right of every meeting screen shows the connection:
 - **Offline — results are not saved** (red): several retries failed, or the phone has no network.
 
 - While **Offline**, **Add entry / Save changes** is disabled and the form shows **Offline — not saved**. What you typed stays on screen. Save again once the indicator is **Connected**.
-- The start list **Save**, **Add riders**, **Close / Reopen** buttons and the entries CSV **Import** button are disabled the same way and show **Offline — not saved**. Programme and officials forms do not block saving offline; a save that cannot reach the server simply fails and nothing is recorded.
+- The start list **Save**, **Add riders**, **Close / Reopen** buttons and the entries CSV **Import** button are disabled the same way and show **Offline — not saved**. So are the Programme buttons that save (**Save race**, **Publish programme**, race status, race order, shorten, cancel and the bulk actions) and, on **Officials and QR**, **Save**, **Generate / Re-issue QR**, **Revoke** and the slot codes.
+- The setup screens used before the meeting (programme import, records import and mapping) do not block saving offline. A save that cannot reach the server fails and nothing is recorded.
 
 #### Import entries CSV
 

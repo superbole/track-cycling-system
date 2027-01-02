@@ -293,6 +293,33 @@ describe("RaceFinishOrderPage", () => {
     expect(localStorage.length).toBe(0);
   });
 
+  it("names the role for a conflict restored after a reload, for the order and the time (#462)", async () => {
+    mockLoad(judge);
+    const user = userEvent.setup();
+    render(<RaceFinishOrderPage meetingId={meetingId} raceId={raceId} />);
+    await user.click(await screen.findByTestId(`finish-order-add-${ids[0]}`));
+    await user.type(screen.getByTestId("winner-time-input"), "1:58.420");
+    cleanup();
+
+    // Two other officials saved while this phone was away; no save is tried after the reload.
+    vi.mocked(api.fetchFinishOrder).mockResolvedValue(
+      serverState({
+        finishOrderVersion: 1,
+        winnerTimeVersion: 1,
+        finishOrderChangedByRole: "judge_referee",
+        winnerTimeChangedByRole: "race_secretary",
+        entries: [{ entryId: ids[2], position: 1, isDraw: false }],
+      }),
+    );
+    render(<RaceFinishOrderPage meetingId={meetingId} raceId={raceId} />);
+    expect((await screen.findByTestId("finish-order-conflict")).textContent).toContain(
+      "This was changed by Judge Referee; reload and check",
+    );
+    expect(screen.getByTestId("winner-time-conflict").textContent).toContain(
+      "This was changed by Race Secretary; reload and check",
+    );
+  });
+
   it("shows Not confirmed when a save gets no answer and retries with the same key", async () => {
     mockLoad(judge);
     vi.mocked(api.putFinishOrder)

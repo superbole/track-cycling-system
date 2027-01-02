@@ -49,7 +49,7 @@ The same legend is shown under the start list on officials' screens. Use the **R
 
 Open **Programme**, then **Enter points** on the Points Race. The race must be `racing`, `provisional` or `corrected`; before that the screen is read-only.
 
-1. **Sprints.** Each intermediate sprint has four slots (1st to 4th). Tap rider numbers in order; each tap fills the next empty slot. Tap a slot first to change just that place. A rider can only hold one place per sprint. Places may be left empty. Press **Save sprint**.
+1. **Sprints.** Each intermediate sprint has four slots (1st to 4th). Tap rider numbers in order; each tap fills the next empty slot. Tap a slot first to change just that place. A rider can only hold one place per sprint. Places may be left empty. Press **Save sprint**. Riders who have left the race (DNS, WD, DNQ, DNF, DSQ or WBC) cannot be given a new sprint place or a lap; places saved before they left stand.
 2. **Final sprint.** There is no form for it. Its points come from the first four riders in the final-lap order.
 3. **Running points.** The table at the top updates after every save.
 4. **Final-lap order.** On the final lap, tap **every** rider still on track in the order they cross the line. To fix a mistake, use the ↑ ↓ buttons, type a place number in the box beside a rider, or press ✕ to remove them. Riders not yet in the list are shown under "Not in the order yet". Press **Save final-lap order**; the points include the final sprint straight away.
@@ -76,11 +76,11 @@ How to enter results on your phone:
 
 What the system checks:
 
-- Results can be entered once the race is `racing` or `provisional`, and not after it is `official`, `corrected` or `cancelled`.
+- Results can be entered while the race is `racing` or `provisional`, and again when the PC has reopened it (`corrected`). Nothing can be changed while it is `official` or `cancelled`.
 - Riders with DNS, WD, DNQ, DNF, DSQ or WBC cannot be given a place. A relegated rider (REL) can still be placed; the relegation is applied in the final result.
 - Moving a 1500 to `provisional` is blocked until the winner's time is in.
 - Moving a Scratch or 1500 to `provisional` with places missing (top 3, or any finisher in a combined race) shows the warning described above.
-- Two phones saving at once: the second save gets "This was changed by another official; reload and check" and shows the latest saved order.
+- Two phones saving at once: the second save gets "This was changed by <role>; reload and check" and shows the latest saved order.
 - The Race Secretary can enter 1500 times from the timesheets but not the finishing order. Scratch winner's times are for the Judge, Judge Referee and PC.
 
 ## Connection
@@ -104,5 +104,5 @@ _TODO_
 The same rules apply to the finishing order, the winner's time and (for Points Race) each sprint and the final-lap order:
 
 - Anything you have entered but not saved is kept on the phone as a draft marked **Not saved**. It survives a dropped connection and a page reload. It is deleted when you save, choose **Use server copy**, or log out, and is never sent automatically.
-- If another official saved the same thing first, the screen says "This was changed by <role>; reload and check" and shows **Your draft** beside the **Server copy**. Choose **Keep my draft** (save again on top of the new version) or **Use server copy**.
+- If another official saved the same thing first, the screen says "This was changed by <role>; reload and check" (also after a page reload) and shows **Your draft** beside the **Server copy**. Choose **Keep my draft** (save again on top of the new version) or **Use server copy**.
 - If a save gets no answer, or the server does not reply within 15 seconds, the screen shows **Not confirmed** and your draft stays. Tap **Retry save**; it uses the same key, so it cannot save twice.

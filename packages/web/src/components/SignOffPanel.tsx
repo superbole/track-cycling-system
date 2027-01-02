@@ -8,6 +8,7 @@ import {
 import { useRef, useState } from "react";
 import { isApiError, isSignOffConflict, reopenRace, signOffRace, updateRaceStatus } from "../api";
 import { newIdempotencyKey } from "../lib/idempotency";
+import { useLiveStatus } from "../live/liveContext";
 
 export type SignOffPanelProps = {
   race: RaceResponse;
@@ -38,7 +39,10 @@ export function SignOffPanel({ race, results, roles, onChanged }: SignOffPanelPr
   const [gaps, setGaps] = useState<SignOffGap[]>([]);
   const [gapsConfirmed, setGapsConfirmed] = useState(false);
   const [reason, setReason] = useState("");
+  /** Warning from the server about missing places; the PC may move to provisional anyway. */
+  const [incomplete, setIncomplete] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const { writesBlocked } = useLiveStatus();
   const [error, setError] = useState<string | null>(null);
   const keyRef = useRef<{ hash: string; key: string } | null>(null);
 
@@ -99,14 +103,23 @@ export function SignOffPanel({ race, results, roles, onChanged }: SignOffPanelPr
       onChanged();
     });
 
-  const backToProvisional = () =>
+  const backToProvisional = (acknowledgeWarnings: boolean) =>
     run(async () => {
-      await updateRaceStatus(
-        race.id,
-        { status: "provisional" },
-        keyFor(`provisional:${race.version}`),
-        race.version,
-      );
+      try {
+        await updateRaceStatus(
+          race.id,
+          { status: "provisional", ...(acknowledgeWarnings ? { acknowledgeWarnings: true } : {}) },
+          keyFor(`provisional:${race.version}:${acknowledgeWarnings}`),
+          race.version,
+        );
+      } catch (caught) {
+        if (isApiError(caught) && caught.code === "results_incomplete") {
+          setIncomplete(caught.message);
+          return;
+        }
+        throw caught;
+      }
+      setIncomplete(null);
       onChanged();
     });
 
@@ -129,7 +142,7 @@ export function SignOffPanel({ race, results, roles, onChanged }: SignOffPanelPr
                   onChange={(event) => setRecordFlagsConfirmed(event.target.checked)}
                   data-testid="confirm-records"
                 />
-                <span>Confirm the record flags shown above</span>
+                <span>Confirm the record flags shown below</span>
               </label>
             ) : null
           ) : null}
@@ -160,7 +173,7 @@ export function SignOffPanel({ race, results, roles, onChanged }: SignOffPanelPr
             type="button"
             className="button"
             onClick={() => void signOff()}
-            disabled={busy || (gaps.length > 0 && !gapsConfirmed)}
+            disabled={busy || writesBlocked || (gaps.length > 0 && !gapsConfirmed)}
             data-testid="sign-off-button"
           >
             Sign off as official
@@ -189,7 +202,7 @@ export function SignOffPanel({ race, results, roles, onChanged }: SignOffPanelPr
           <button
             type="submit"
             className="button button--danger"
-            disabled={busy || reason.trim().length === 0}
+            disabled={busy || writesBlocked || reason.trim().length === 0}
             data-testid="reopen-button"
           >
             Reopen for correction
@@ -203,14 +216,19 @@ export function SignOffPanel({ race, results, roles, onChanged }: SignOffPanelPr
 
       {race.status === "corrected" && isPc ? (
         <div className="signoff__actions">
+          {incomplete ? (
+            <div className="signoff__gaps" role="alert" data-testid="provisional-incomplete">
+              <p>{incomplete}</p>
+            </div>
+          ) : null}
           <button
             type="button"
             className="button"
-            onClick={() => void backToProvisional()}
-            disabled={busy}
+            onClick={() => void backToProvisional(incomplete !== null)}
+            disabled={busy || writesBlocked}
             data-testid="back-to-provisional-button"
           >
-            Return to provisional
+            {incomplete ? "Return to provisional anyway" : "Return to provisional"}
           </button>
         </div>
       ) : null}

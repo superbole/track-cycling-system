@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { EntryOfficialResponseSchema, EntryPublicResponseSchema } from "./entries.js";
-import { UuidSchema } from "./common.js";
+import { CorrectionReasonSchema, UuidSchema } from "./common.js";
 
 export const RIDER_STATUS_CODES = ["DNS", "DNF", "DSQ", "WBC", "REL", "WD", "DNQ"] as const;
 
@@ -94,6 +94,7 @@ export const UpdateStartListRiderStatusInputSchema = z
     statusNote: z.string().trim().max(500).nullable().optional(),
     relToPlace: z.number().int().positive().nullable().optional(),
     version: z.number().int().nonnegative().optional(),
+    reason: CorrectionReasonSchema.optional(),
   })
   .superRefine((value, ctx) => {
     if (value.status === "REL" && value.relToPlace === null) {

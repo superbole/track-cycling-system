@@ -35,7 +35,7 @@ function headerValue(value: string | string[] | undefined): string | undefined {
 
 const RACE_PATH = /^\/api\/v1\/races\/([^/?]+)(?:\/([^?]*))?/;
 const MEETING_RACES_PATH = /^\/api\/v1\/meetings\/([^/?]+)\/(?:races|programme)/;
-const MEETING_RECORDS_PATH = /^\/api\/v1\/meetings\/([^/?]+)\/records/;
+const MEETING_RECORDS_PATH = /^\/api\/v1\/meetings\/([^/?]+)\/records(?:\/([^?]*))?/;
 const TOKEN_REVOKE_PATH = /^\/api\/v1\/tokens\/([^/?]+)\/revoke/;
 const MEETING_PATH = /^\/api\/v1\/meetings\/([^/?]+)(?:\/publish)?\/?(?:\?.*)?$/;
 
@@ -107,7 +107,12 @@ function registerPublishHook(app: FastifyInstance, options: RegisterLiveRoutesOp
       options.hub.publish(meetingRaces[1], "race.updated");
       return;
     }
-    if (MEETING_RECORDS_PATH.test(url)) {
+    const records = MEETING_RECORDS_PATH.exec(url);
+    if (records?.[1]) {
+      // An import or mapping change rescores stored results (#470); a dry run or lock does not.
+      if (/^(import|mapping)/.test(records[2] ?? "") && !/[?&]dry_run=(true|1)/.test(url)) {
+        options.hub.publish(records[1], "results.updated");
+      }
       return;
     }
     const meeting = MEETING_PATH.exec(url);

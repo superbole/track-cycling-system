@@ -1,5 +1,4 @@
 import {
-  CANONICAL_CATEGORIES,
   canPerform,
   type AuthMeResponse,
   type EntryPublicResponse,
@@ -23,6 +22,7 @@ import { OfflineNotice } from "../components/OfflineNotice";
 import { useLiveStatus, useLiveUpdates } from "../live/liveContext";
 import { InlineError } from "../components/InlineError";
 import {
+  changedByMessage,
   deleteDraft,
   draftKey,
   isNoAnswerError,
@@ -30,7 +30,7 @@ import {
   saveDraft,
   withSaveTimeout,
 } from "../lib/drafts";
-import { disciplineLabel } from "../lib/disciplineLabel";
+import { categoryDisplayName, disciplineLabel } from "../lib/disciplineLabel";
 import { effectiveOfficialRoles } from "../lib/entryPermissions";
 import {
   addRider,
@@ -46,6 +46,7 @@ import {
   type FinishRow,
 } from "../lib/finishOrderDraft";
 import { resolveIdempotencyKey, type IdempotentWriteBinding } from "../lib/idempotentWrite";
+import { isStillInRace } from "../lib/pointsRaceRiders";
 
 export type RaceFinishOrderPageProps = {
   meetingId: string;
@@ -66,16 +67,6 @@ type PageState =
     }
   | { kind: "denied"; message: string }
   | { kind: "error"; message: string };
-
-/** Statuses that never take a place (matches the server rule, SPEC.md 4.5). REL can still be placed. */
-const NO_PLACE_STATUSES = new Set(["DNS", "WD", "DNQ", "DNF", "DSQ", "WBC"]);
-
-/** Display name for a category id; an unknown id stays readable as the id itself. */
-export function categoryDisplayName(categoryId: string): string {
-  return CANONICAL_CATEGORIES.find((category) => category.id === categoryId)?.name ?? categoryId;
-}
-
-const CONFLICT_MESSAGE = "This was changed by another official; reload and check";
 
 type TimeFields = { overall: string; categories: Record<string, string> };
 
@@ -151,9 +142,7 @@ export function RaceFinishOrderPage({ meetingId, raceId }: RaceFinishOrderPagePr
         return;
       }
       const unavailable = new Set(
-        startList.entries
-          .filter((row) => row.status !== null && NO_PLACE_STATUSES.has(row.status))
-          .map((row) => row.entryId),
+        startList.entries.filter((row) => !isStillInRace(row)).map((row) => row.entryId),
       );
       const riders = startList.entries
         .map((row) => row.entry)
@@ -232,7 +221,7 @@ export function RaceFinishOrderPage({ meetingId, raceId }: RaceFinishOrderPagePr
   const supported = race.discipline === "scratch" || race.discipline === "1500m";
   const is1500 = race.discipline === "1500m";
   const combined = race.categories.length > 1;
-  const raceLocked = !(race.status === "racing" || race.status === "provisional");
+  const raceLocked = !["racing", "provisional", "corrected"].includes(race.status);
   const canEditOrder = canPerform(roles, "enter_finishing_order");
   const canEditTime = canPerform(
     roles,
@@ -573,7 +562,7 @@ export function RaceFinishOrderPage({ meetingId, raceId }: RaceFinishOrderPagePr
             {timeConflict ? (
               <DraftConflictPanel
                 testId="winner-time-conflict"
-                message={conflictMessage ?? CONFLICT_MESSAGE}
+                message={changedByMessage(server?.winnerTimeChangedByRole, conflictMessage)}
                 disabled={pending}
                 draft={<p>{overallText || "No time"}</p>}
                 server={<p>{serverFields.overall || "No time"}</p>}
@@ -675,7 +664,7 @@ export function RaceFinishOrderPage({ meetingId, raceId }: RaceFinishOrderPagePr
             {orderConflict ? (
               <DraftConflictPanel
                 testId="finish-order-conflict"
-                message={conflictMessage ?? CONFLICT_MESSAGE}
+                message={changedByMessage(server?.finishOrderChangedByRole, conflictMessage)}
                 disabled={pending}
                 draft={<OrderSummary rows={rows} nameOf={nameOf} />}
                 server={<OrderSummary rows={serverRows} nameOf={nameOf} />}

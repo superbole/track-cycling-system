@@ -62,14 +62,26 @@ The same legend is shown under the start list on officials' screens. Use the **R
 
 Open **Programme**, then **Results** next to the race (`/meetings/{meetingId}/races/{raceId}/results`). The page shows the **overall** result for the whole field as ridden, then the same order split by each rider's original category. In a combined race (for example Elite and U23 Men) the Elite table counts Elite and U23 riders together, and a **U23 sub-classification** table lists U23 riders only. All places come from the one overall order; nothing is retyped. Riders with a status (DNF, DNS and so on) show a dash instead of a place. Showing U23 places to spectators is a later release.
 
+Below the results the page shows what the officials entered: **Entries and statuses**, and then **Sprints**, **Lap gains and losses** and **Final-lap order** for a Points Race, or **Finishing order** and **Winner's time** for a Scratch Race or 1500. Riders missing from an order are listed. The page updates by itself when another official saves; if the results changed, a notice asks you to check them before signing off.
+
+### Correct a result with a reason
+
+While the race is `racing`, `provisional` or `corrected`, each of those sections has a **Correct…** button (PC only):
+
+1. Tap **Correct…** and change the values. For a lap gain or loss you can add one or void a recorded one.
+2. Enter the **Reason for the correction**. It is required, and kept in the audit log with the old and new values.
+3. Tap **Save correction**. Places and points are worked out again at once.
+
+An unsaved correction stays on the device as **Not saved**, also after a reload. If someone else changed the same thing first, both copies are shown and you choose **Keep my draft** or **Use server copy**. While **Offline**, saving, **Sign off as official**, **Reopen for correction** and **Return to provisional** are blocked, and so are race status changes on the Programme. An `official` race has no correction buttons: reopen it first.
+
 ### Sign-off, reopen and race states
 
-On the results page, the **Race state** box shows the state and offers the actions below: **Sign off as official** (provisional), **Reopen for correction** with a reason (official; the reason is kept in the audit log) and **Return to provisional** (corrected). Corrections from this screen, with a reason, are a later release. The rules:
+On the results page, the **Race state** box shows the state and offers the actions below: **Sign off as official** (provisional), **Reopen for correction** with a reason (official; the reason is kept in the audit log) and **Return to provisional** (corrected). If places are missing, **Return to provisional** shows the warning first; tap **Return to provisional anyway** if that is right. The rules:
 
 - **Sign off** (provisional → official) is done by you or the Judge Referee. The request carries the results version you were looking at; if results changed since, it is refused and you see the new results.
 - If any rider still has no final-lap position or place, sign-off lists them and you must confirm the gaps. The confirmation is written to the audit log.
 - **Reopen** (official → corrected) is yours only, and needs a reason. Then move the race corrected → provisional (also yours only) and sign off again. Every sign-off is kept.
-- `official` and `corrected` cannot be picked in the status dropdown; only sign-off and reopen set them.
+- The status dropdown on **Programme** lists only the states your role can choose now. `official` and `corrected` are never in it; only sign-off and reopen set them.
 - While a race is **official** or **cancelled**, nothing that affects its result can be changed by anyone. Reopen first.
 - A signed-off race triggers an automatic backup.
 
@@ -77,7 +89,7 @@ On the results page, the **Race state** box shows the state and offers the actio
 
 A 1500m winner's time that matches or beats the national record (and the provincial record, when provincial records are loaded) is flagged automatically. The flag shows as **Record? — awaiting sign-off** until you or the Judge Referee confirm it. If a time beats both, the national flag is kept. Draws for first share the time and the flag.
 
-Records are checked only when the race is a single category and the distance ridden is within 1 m of 1500 m. Otherwise the results page says **Not checked against records: combined race** or **Not checked against records: distance ridden 1371 m** (the actual distance). Missing records never block a race. The check runs again whenever the winner's time, the finishing order or a rider's status changes, and a confirmation is kept only if the time and flag it confirmed are unchanged.
+Records are checked only when the race is a single category and the distance ridden is within 1 m of 1500 m. Otherwise the results page says **Not checked against records: combined race** or **Not checked against records: distance ridden 1371 m** (the actual distance). Missing records never block a race. The check runs again whenever the winner's time, the finishing order or a rider's status changes, or when records are imported or the record mapping is saved (never for an official or cancelled race), and a confirmation is kept only if the time and flag it confirmed are unchanged.
 
 Confirming a flag (`POST /api/v1/races/{id}/record-sign-off`, race `provisional` or `corrected`) marks it signed off. If the time or flag later changes, the confirmation is cleared and the flag is pending again.
 

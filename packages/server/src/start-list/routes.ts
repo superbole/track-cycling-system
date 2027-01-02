@@ -279,7 +279,7 @@ export async function registerStartListRoutes(
       const { raceId, entryId } = params.data;
       const path = `/api/v1/races/${raceId}/riders/${entryId}/status`;
       const roles = request.rbac?.roles ?? [];
-      const { version: bodyVersion, ...statusBody } = parsed.data;
+      const { version: bodyVersion, reason, ...statusBody } = parsed.data;
 
       const rowVersion = resolveExpectedVersion(request, bodyVersion);
       if (rowVersion === undefined) {
@@ -337,6 +337,7 @@ export async function registerStartListRoutes(
                     relToPlace: row.relToPlace,
                   }
                 : {},
+              reason: reason ?? null,
             };
           },
           toConflictCurrent: () => toStartListResponse(db, raceId, canViewCsaId(roles)),

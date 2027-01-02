@@ -410,6 +410,7 @@ export {
   SprintNoParamsSchema,
   SprintResultSchema,
   SprintWriteResponseSchema,
+  VoidLapEventInputSchema,
   type CreateLapEventInput,
   type FinalLapOrder,
   type FinalLapOrderWriteResponse,

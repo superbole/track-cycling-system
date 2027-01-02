@@ -126,10 +126,11 @@ function setup(
   role: string,
   status = "racing",
   live?: { blocked?: boolean; listeners?: Set<(u: LiveUpdate) => void> },
+  list = startList,
 ) {
   vi.mocked(api.fetchAuthMe).mockResolvedValue(auth(role));
   vi.mocked(api.fetchRace).mockResolvedValue(race(status));
-  vi.mocked(api.fetchStartList).mockResolvedValue(startList);
+  vi.mocked(api.fetchStartList).mockResolvedValue(list);
   vi.mocked(api.fetchPointsRace).mockResolvedValue(points());
   vi.mocked(api.fetchRaceResults).mockResolvedValue(emptyResults);
   const page = <PointsRaceEntryPage meetingId={meetingId} raceId={raceId} />;
@@ -234,6 +235,27 @@ describe("PointsRaceEntryPage", () => {
     expect(screen.queryByTestId("final-save")).toBeNull();
   });
 
+  it("offers only riders still in the race on every pad (#488)", async () => {
+    const withStatus = (["DNF", "REL", "WBC"] as const).reduce(
+      (list, status, i) => ({
+        ...list,
+        entries: list.entries.map((row, k) => (k === i ? { ...row, status } : row)),
+      }),
+      startList,
+    );
+    setup("pc", "racing", undefined, withStatus);
+    for (const testId of ["final-pad", "lap-pad"]) {
+      const pad = await screen.findByTestId(testId);
+      const numbers = within(pad)
+        .getAllByRole("button")
+        .map((b) => b.textContent);
+      expect(numbers).toEqual(["2", "4", "5"]);
+    }
+    // The relegated rider still needs a place in the final-lap order.
+    expect(screen.getByTestId("final-missing").textContent).toContain("#2");
+    expect(screen.getByTestId("final-missing").textContent).not.toContain("#1");
+  });
+
   it("keeps a sprint draft as Not saved through a reload", async () => {
     setup("judge");
     const pad = await screen.findByTestId("sprint-1-pad");
@@ -270,6 +292,32 @@ describe("PointsRaceEntryPage", () => {
     await waitFor(() => expect(screen.queryByTestId("sprint-1-conflict")).toBeNull());
     expect(screen.getByTestId("sprint-1-slot-1").textContent).toContain("#2");
     expect(localStorage.length).toBe(0);
+  });
+
+  it("names the role for a conflict restored after a reload (#462)", async () => {
+    setup("judge");
+    const pad = await screen.findByTestId("sprint-1-pad");
+    fireEvent.click(within(pad).getByRole("button", { name: /Rider 3 / }));
+    fireEvent.click(
+      within(screen.getByTestId("final-pad")).getByRole("button", { name: /Rider 3 / }),
+    );
+    cleanup();
+
+    const changed = pointsWithSprint1(riderIds[1]!, 1);
+    vi.mocked(api.fetchPointsRace).mockResolvedValue({
+      ...changed,
+      sprints: changed.sprints.map((sprint) => ({ ...sprint, changedByRole: "pc" as const })),
+      finalLapOrder: { ...changed.finalLapOrder, version: 1, changedByRole: null },
+    });
+    render(<PointsRaceEntryPage meetingId={meetingId} raceId={raceId} />);
+    expect((await screen.findByTestId("sprint-1-conflict")).textContent).toContain(
+      "This was changed by President of Commissaires; reload and check",
+    );
+    // Not known: the generic wording, not the sprint's role.
+    expect(screen.getByTestId("final-conflict").textContent).toContain(
+      "This was changed by another official; reload and check",
+    );
+    expect(api.putSprint).not.toHaveBeenCalled();
   });
 
   it("keeps the draft and saves on the new version after choosing Keep my draft", async () => {
