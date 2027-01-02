@@ -47,6 +47,10 @@ Which race: the screen shows the race that is **racing** (lowest event number if
 - **Record banner:** a 1500 time that matches or beats a record shows "Record? — awaiting sign-off" until the Judge Referee or PC confirms it. Where a race is not checked against records, the reason is shown under the banner.
 - **Next races:** up to six races still to come.
 
+## Event branding
+
+When the Race Secretary has set branding, a band at the top shows the event name and logo in the event's colours, and a strip at the bottom shows one sponsor logo at a time, changing every 8 seconds. On the big screen the strip always stays in view; on a phone it is at the end of the page. The results, banners and times always keep their standard colours. Changes appear by themselves.
+
 ## Long lists on the big screen
 
 On the big-screen layout (window 1200px wide or more) a list longer than 10 riders rotates by itself, 10 riders per page, every 8 seconds. "Page 2 of 3" shows at the bottom right. No one needs to scroll, and every rider appears in turn. Category tables in a split race are paged one at a time. On a phone the whole list shows and you scroll as normal.
@@ -67,4 +71,4 @@ Taken on the phone (375px) and big screen (1920px) in the pull request for issue
 
 ## Look and feel
 
-Officials' screens use one plain, high-contrast theme (text colours are checked against the WCAG AA contrast minimum). A meeting's own colours and font can change the live screen only. They never change the officials' screens.
+Officials' screens use one plain, high-contrast theme (text colours are checked against the WCAG AA contrast minimum). A meeting's own colours change only the band at the top of the live screen, never the results or the officials' screens.

@@ -1,7 +1,7 @@
 /// <reference types="node" />
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { applyLiveTheme, sanitizeLiveTheme } from "./lib/liveTheme";
+import { sanitizeLiveTheme } from "./lib/liveTheme";
 
 function tokens(): Map<string, string> {
   const map = new Map<string, string>();
@@ -115,12 +115,5 @@ describe("live theme overrides", () => {
     for (const bad of bads) {
       expect(sanitizeLiveTheme({ "--live-ink": bad }), bad).toEqual({});
     }
-  });
-
-  it("applies only allowed tokens to an element", () => {
-    const el = document.createElement("div");
-    applyLiveTheme(el, { "--live-bg": "#000000", "--brand": "#fff" });
-    expect(el.style.getPropertyValue("--live-bg")).toBe("#000000");
-    expect(el.style.getPropertyValue("--brand")).toBe("");
   });
 });

@@ -1,9 +1,11 @@
 import {
   INTERMEDIATE_SPRINT_POINTS,
+  type LiveDisplayBranding,
   type LiveDisplayResponse,
   type LiveDisplayRow,
   type RaceResultRow,
 } from "@tcs/shared";
+import { getBranding } from "../branding/store.js";
 import type { SqliteDatabase } from "../db/open.js";
 import { listSprints, loadPointsRace, sprintLapsForRace } from "../points-race/store.js";
 import { listRacesForMeeting, toRaceResponse } from "../races/store.js";
@@ -31,6 +33,18 @@ function pickRace<T extends { eventNo: number; status: string }>(
   return races.filter((r) => FINISHED.has(r.status)).sort((a, b) => b.eventNo - a.eventNo)[0];
 }
 
+function displayBranding(db: SqliteDatabase, meetingId: string): LiveDisplayBranding {
+  const saved = getBranding(db, meetingId);
+  return {
+    eventName: saved.eventName,
+    logoUrl: saved.logoUrl,
+    primaryColour: saved.primaryColour,
+    accentColour: saved.accentColour,
+    primaryTextColour: saved.primaryTextColour,
+    sponsors: saved.sponsors.map(({ name, imageUrl }) => ({ name, imageUrl })),
+  };
+}
+
 /**
  * Public live-screen view of one meeting (SPEC.md 6.5 D). Rows carry public fields
  * only: never CSA ID or internal ids. U23 sub-classifications are not shown in V1.
@@ -42,6 +56,7 @@ export function buildLiveDisplay(
 ): LiveDisplayResponse {
   const races = listRacesForMeeting(db, meeting.id);
   const row = pickRace(races, pinnedEventNo);
+  const branding = displayBranding(db, meeting.id);
 
   const nextRaces = races
     .filter((r) => UPCOMING.has(r.status) && (!row || r.eventNo !== row.eventNo))
@@ -57,7 +72,7 @@ export function buildLiveDisplay(
     }));
 
   if (!row) {
-    return { meetingName: meeting.name, race: null, nextRaces };
+    return { meetingName: meeting.name, branding, race: null, nextRaces };
   }
 
   const race = toRaceResponse(row);
@@ -120,6 +135,7 @@ export function buildLiveDisplay(
 
   return {
     meetingName: meeting.name,
+    branding,
     race: {
       eventNo: race.eventNo,
       discipline: race.discipline,
