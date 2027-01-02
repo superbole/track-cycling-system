@@ -21,13 +21,12 @@ export default defineConfig({
       reporter: ["text", "json-summary"],
       include: CORE_COVERAGE_INCLUDE,
       exclude: ["**/*.test.ts", "**/index.ts", "**/types.ts"],
-      // Floors sit just under current coverage (issue #82). Targets: auth/rbac
-      // 90% branches, audit/db 85%. Raise each floor as tests land; never lower.
+      // The agreed targets (issue #82): auth/rbac 90% branches, audit/db 85%. Never lower.
       thresholds: {
-        "src/auth/**/*.ts": { lines: 90, branches: 84 },
-        "src/rbac/**/*.ts": { lines: 90, branches: 86 },
+        "src/auth/**/*.ts": { lines: 90, branches: 90 },
+        "src/rbac/**/*.ts": { lines: 90, branches: 90 },
         "src/audit/**/*.ts": { lines: 85, branches: 85 },
-        "src/db/**/*.ts": { lines: 80, branches: 70 },
+        "src/db/**/*.ts": { lines: 85, branches: 85 },
       },
     },
   },

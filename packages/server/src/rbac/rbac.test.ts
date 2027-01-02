@@ -299,6 +299,44 @@ describe("resolveRolesForAuth", () => {
 });
 
 describe("createRbacGuards behaviour", () => {
+  it("requireRaceMeetingScope gives the same 403 for an unknown race and another meeting's race", async () => {
+    const db = await openTestDb();
+    const guards = createRbacGuards(() => db);
+    const meetingId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    const run = async (auth: RequestAuth | undefined, params: object | undefined) => {
+      let status = 200;
+      const reply = {
+        status(code: number) {
+          status = code;
+          return this;
+        },
+        send() {
+          return this;
+        },
+      } as unknown as FastifyReply;
+      const request = { auth, params } as unknown as FastifyRequest;
+      await (
+        guards.requireRaceMeetingScope as unknown as (
+          request: FastifyRequest,
+          reply: FastifyReply,
+        ) => Promise<unknown>
+      )(request, reply);
+      return status;
+    };
+    const official: RequestAuth = {
+      kind: "official",
+      sessionId: "s",
+      officialId: "o",
+      meetingId,
+      tokenId: "t",
+    };
+    expect(await run(undefined, { raceId: "r" })).toBe(401);
+    expect(await run(official, undefined)).toBe(403);
+    expect(await run(official, { raceId: "unknown" })).toBe(403);
+    expect(await run({ kind: "system_admin", sessionId: "s" } as RequestAuth, undefined)).toBe(200);
+    db.close();
+  });
+
   it("requireAnyPermission allows when any listed action is granted", async () => {
     const db = await openTestDb();
     const guards = createRbacGuards(() => db);
