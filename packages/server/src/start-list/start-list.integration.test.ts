@@ -628,6 +628,37 @@ describe("start lists (issue #14)", () => {
       });
       expect(pcWd.statusCode).toBe(200);
       expect(StartListResponseSchema.parse(pcWd.json()).entries[0]!.status).toBe("WD");
+
+      // The read names who last changed the row: a status change or a save of the whole list (#485).
+      const readRow = async () => {
+        const list = await app.inject({
+          method: "GET",
+          url: `/api/v1/races/${race.id}/start-list`,
+          headers: { cookie: pcCookie },
+        });
+        return StartListResponseSchema.parse(list.json()).entries[0]!;
+      };
+      const afterStatus = await readRow();
+      expect(afterStatus.changedByRole).toBe("pc");
+      const current = await app.inject({
+        method: "GET",
+        url: `/api/v1/races/${race.id}`,
+        headers: { cookie: rsCookie },
+      });
+      const saved = await app.inject({
+        method: "PUT",
+        url: `/api/v1/races/${race.id}/start-list`,
+        headers: {
+          cookie: rsCookie,
+          [IDEMPOTENCY_KEY_HEADER]: "list-after-status",
+          [IF_MATCH_HEADER]: String((current.json() as { version: number }).version),
+        },
+        payload: { entries: [{ entryId: entry.id, startPosition: 1 }] },
+      });
+      expect(saved.statusCode).toBe(200);
+      const afterList = await readRow();
+      expect(afterList.version).toBe(afterStatus.version + 1);
+      expect(afterList.changedByRole).toBe("race_secretary");
     } finally {
       await app.close();
       db.close();

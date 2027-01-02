@@ -557,6 +557,28 @@ describe("RaceResultsReviewPage", () => {
       expect(call[4]).toBe(4);
     });
 
+    it("names the role on a status conflict restored after a reload (#485)", async () => {
+      await open();
+      fireEvent.click(button("correct-status"));
+      change("correction-status-rider", e1.entryId);
+      change("correction-status-code", "DSQ");
+      cleanup();
+
+      // While the page was closed the Judge Referee changed the same rider.
+      vi.mocked(api.fetchStartList).mockResolvedValue({
+        ...startList,
+        entries: startList.entries.map((row) =>
+          row.entryId === e1.entryId
+            ? { ...row, status: "DNF", version: row.version + 1, changedByRole: "judge_referee" }
+            : row,
+        ),
+      } as typeof startList);
+      await open();
+      expect((await screen.findByTestId("correction-status-conflict")).textContent).toContain(
+        "Judge Referee",
+      );
+    });
+
     it("voids a lap event with a reason", async () => {
       await open();
       fireEvent.click(button("correct-lap"));
