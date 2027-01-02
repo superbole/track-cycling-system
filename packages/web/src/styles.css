@@ -288,17 +288,6 @@ body {
   letter-spacing: 0.05em;
 }
 
-.button--small {
-  padding: var(--space-2) var(--space-3);
-  font-size: 0.9rem;
-}
-
-.button--ghost {
-  background: transparent;
-  color: var(--brand);
-  border: 1px solid var(--line-stronger);
-}
-
 .entries-toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -731,10 +720,17 @@ body {
   cursor: not-allowed;
 }
 
-.button--secondary {
+/* Variants come after .button, otherwise its rules win and they look like a main button. */
+.button--secondary,
+.button--ghost {
   background: transparent;
   color: var(--brand);
   border: 1px solid var(--line-stronger);
+}
+
+.button--small {
+  padding: var(--space-2) var(--space-3);
+  font-size: 0.9rem;
 }
 
 .admin-links {
