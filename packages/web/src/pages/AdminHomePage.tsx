@@ -1,8 +1,9 @@
-import type { BackupStatusResponse, OfficialRole } from "@tcs/shared";
+import type { BackupStatusResponse, OfficialRole, WipeResponse } from "@tcs/shared";
 import { useEffect, useState } from "react";
 import { fetchAuthMe, fetchBackupStatus, fetchSetupStatus, isApiError, logout } from "../api";
 import { BackupPanel } from "../components/BackupPanel";
 import { DemoRoleBanner } from "../components/DemoRoleBanner";
+import { WipePanel, WipeResult } from "../components/WipePanel";
 
 type State =
   | { kind: "loading" }
@@ -13,6 +14,7 @@ type State =
       empty: boolean;
       backup: BackupStatusResponse;
     }
+  | { kind: "wiped"; result: WipeResponse }
   | { kind: "denied"; message: string }
   | { kind: "error"; message: string };
 
@@ -95,7 +97,7 @@ export function AdminHomePage() {
         <p className="shell__eyebrow">System Admin</p>
         <h1 className="shell__title">Admin home</h1>
         <p className="shell__lede">
-          First setup, audit log, and demo role switching (when enabled).
+          First setup, backups, audit log, laptop wipe, and demo role switching (when enabled).
         </p>
       </header>
 
@@ -149,6 +151,12 @@ export function AdminHomePage() {
           </button>
         </section>
       ) : null}
+
+      {state.kind === "ok" ? (
+        <WipePanel onWiped={(result) => setState({ kind: "wiped", result })} />
+      ) : null}
+
+      {state.kind === "wiped" ? <WipeResult result={state.result} /> : null}
     </div>
   );
 }
