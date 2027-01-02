@@ -342,11 +342,18 @@ test.describe("entries page programme hints at phone and big-screen widths", () 
     await expect(marker).toContainText("(no matching race in the programme)");
     await expectWithinViewportWidth(page, marker);
     await expect(page.getByTestId("entry-event-unmatched-points")).toHaveCount(0);
+    await expectNoSidewaysScroll(page);
+    const scratch = page.getByRole("checkbox", { name: /Scratch Race/ });
+    await expect(scratch).toBeChecked();
 
     await checkPage(page, testInfo, {
       name: "entries-unmatched-event-marker",
       keyControls: [page.getByTestId("entry-rider-form").locator(".form__check")],
       errors,
     });
+
+    // The marker is part of the label: a tap on it unticks the event, which then leaves the list.
+    await marker.click();
+    await expect(scratch).toHaveCount(0);
   });
 });
