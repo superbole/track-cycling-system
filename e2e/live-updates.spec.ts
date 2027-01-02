@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { SEED_PATH, type SeedData } from "./global-setup";
 import { checkPage, trackConsoleErrors } from "./checks";
+import { createDraftMeeting, createRace } from "./helpers";
 
 const { meetingId, pointsRaceId } = JSON.parse(readFileSync(SEED_PATH, "utf8")) as SeedData;
 
@@ -78,6 +79,45 @@ test.describe("live updates and the connection indicator (#39)", () => {
       await switchRole(page, "race_secretary");
     }
   });
+
+  for (const screen of ["programme", "officials"] as const) {
+    test(`blocks saving on the ${screen} screen while offline (#472)`, async ({
+      page,
+      context,
+    }, testInfo) => {
+      const errors = trackConsoleErrors(page);
+      // Its own draft meeting, so the programme can still be edited.
+      const draft = await createDraftMeeting(page.request, "E2E Offline Block");
+      for (const eventNo of [1, 2, 3]) {
+        await createRace(page.request, draft.meetingId, { eventNo, raceGroup: `Group ${eventNo}` });
+      }
+      await page.goto(`/meetings/${draft.meetingId}/${screen}`);
+      const indicator = page.getByTestId("connection-indicator");
+      await expect(indicator).toHaveAttribute("data-status", "connected");
+      const save =
+        screen === "programme" ? page.getByTestId("move-up-3") : page.getByTestId("slot-mint");
+      await save.scrollIntoViewIfNeeded();
+      await expect(save).toBeEnabled();
+      try {
+        await context.setOffline(true);
+        await expect(indicator).toHaveAttribute("data-status", "offline");
+        await expect(save).toBeDisabled();
+        // The reason stays in view next to the blocked button, also far down the page.
+        await save.scrollIntoViewIfNeeded();
+        await expect(page.getByTestId("offline-not-saved")).toBeInViewport();
+        await checkPage(page, testInfo, {
+          name: `${screen}-offline`,
+          keyControls: [page.getByTestId("offline-not-saved")],
+          errors,
+          allowedConsoleErrors: [/Failed to load resource|net::ERR/],
+        });
+      } finally {
+        await context.setOffline(false);
+      }
+      await expect(indicator).toHaveAttribute("data-status", "connected", { timeout: 20_000 });
+      await expect(save).toBeEnabled();
+    });
+  }
 
   test("a saved result reaches the live screen without a reload", async ({
     page,

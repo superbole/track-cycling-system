@@ -958,10 +958,15 @@ export async function voidLapEvent(
   raceId: string,
   lapEventId: string,
   idempotencyKey: string,
+  reason?: string,
 ): Promise<LapEventWriteResponse> {
   return requestJson(
     `/api/v1/races/${raceId}/lap-events/${lapEventId}/void`,
-    { method: "POST", headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey } },
+    {
+      method: "POST",
+      headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey },
+      ...(reason ? { body: JSON.stringify({ reason }) } : {}),
+    },
     (data) => LapEventWriteResponseSchema.parse(data),
   );
 }
@@ -971,12 +976,13 @@ export async function putFinalLapOrder(
   entryIds: string[],
   version: number,
   idempotencyKey: string,
+  reason?: string,
 ): Promise<FinalLapOrderWriteResponse> {
   return requestJson(
     `/api/v1/races/${raceId}/final-lap-order`,
     {
       method: "PUT",
-      body: JSON.stringify({ entryIds, version }),
+      body: JSON.stringify({ entryIds, version, ...(reason ? { reason } : {}) }),
       headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey },
     },
     (data) => FinalLapOrderWriteResponseSchema.parse(data),

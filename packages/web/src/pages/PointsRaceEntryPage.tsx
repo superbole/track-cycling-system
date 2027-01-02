@@ -23,6 +23,7 @@ import { useLiveStatus, useLiveUpdates } from "../live/liveContext";
 import { DraftConflictPanel, NotConfirmedPanel, NotSavedBadge } from "../components/DraftPanels";
 import { TableScroll } from "../components/TableScroll";
 import {
+  changedByMessage,
   deleteDraft,
   draftKey,
   isNoAnswerError,
@@ -33,6 +34,7 @@ import {
 import { disciplineLabel } from "../lib/disciplineLabel";
 import { effectiveOfficialRoles } from "../lib/entryPermissions";
 import { newIdempotencyKey } from "../lib/idempotency";
+import { isStillInRace } from "../lib/pointsRaceRiders";
 import {
   appendToOrder,
   canEnterSprintsAndFinalLap,
@@ -221,7 +223,7 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
   const intermediateLaps = points.sprintLaps.slice(0, -1);
   const finalOrder = orderDraft ?? points.finalLapOrder.entryIds;
   const orderDirty = !sameList(finalOrder, points.finalLapOrder.entryIds);
-  const onTrack = riders.filter((r) => r.status === null);
+  const onTrack = riders.filter(isStillInRace);
   const orderConflict =
     orderDirty && orderDraft !== null && (orderBase ?? 0) !== points.finalLapOrder.version;
   const missing = onTrack.filter((r) => !finalOrder.includes(r.entryId));
@@ -395,7 +397,7 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
     testId: string;
   }) => (
     <div className="points-pad" data-testid={testId}>
-      {riders.map((r) => (
+      {onTrack.map((r) => (
         <button
           key={r.entryId}
           type="button"
@@ -538,9 +540,7 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
             {conflict ? (
               <DraftConflictPanel
                 testId={`sprint-${sprintNo}-conflict`}
-                message={
-                  conflictMessage ?? "This was changed by another official; reload and check"
-                }
+                message={changedByMessage(saved?.changedByRole, conflictMessage)}
                 disabled={busy}
                 draft={<p>{slots.map((id, k) => `${PLACE_LABELS[k]} ${label(id)}`).join(" · ")}</p>}
                 server={
@@ -668,7 +668,7 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
         {orderConflict ? (
           <DraftConflictPanel
             testId="final-conflict"
-            message={conflictMessage ?? "This was changed by another official; reload and check"}
+            message={changedByMessage(points.finalLapOrder.changedByRole, conflictMessage)}
             disabled={busy}
             draft={<OrderList ids={finalOrder} label={label} />}
             server={<OrderList ids={points.finalLapOrder.entryIds} label={label} />}

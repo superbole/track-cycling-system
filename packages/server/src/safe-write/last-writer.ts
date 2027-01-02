@@ -1,32 +1,24 @@
+import { ROLES, changedByText, type Role } from "@tcs/shared";
 import type { SqliteDatabase } from "../db/open.js";
 
-const ROLE_LABELS: Record<string, string> = {
-  race_secretary: "Race Secretary",
-  judge: "Judge",
-  judge_referee: "Judge Referee",
-  pc: "President of Commissaires",
-  race_director: "Race Director",
-  system_admin: "System Admin",
-};
-
-const FALLBACK = "This was changed by another official; reload and check";
+/** Role that last changed a resource, read from the audit log; null when it is not known. */
+export function lastWriterRole(db: SqliteDatabase, entity: string, entityId: string): Role | null {
+  const row = db
+    .prepare(
+      `SELECT actor_role AS role FROM AuditLog WHERE entity = ? AND entity_id = ? ORDER BY id DESC LIMIT 1`,
+    )
+    .get(entity, entityId) as { role: string } | undefined;
+  return ROLES.find((role) => role === row?.role) ?? null;
+}
 
 /**
- * 409 message naming the role that last changed a resource (SPEC.md 6.4), read from the
- * audit log. Falls back to the generic wording when nothing was audited yet.
+ * 409 message naming the role that last changed a resource (SPEC.md 6.4). Falls back to the
+ * generic wording when nothing was audited yet.
  */
 export function changedByMessage(
   db: SqliteDatabase,
   entity: string,
   entityId: string,
 ): () => string {
-  return () => {
-    const row = db
-      .prepare(
-        `SELECT actor_role AS role FROM AuditLog WHERE entity = ? AND entity_id = ? ORDER BY id DESC LIMIT 1`,
-      )
-      .get(entity, entityId) as { role: string } | undefined;
-    const label = row ? ROLE_LABELS[row.role] : undefined;
-    return label ? `This was changed by ${label}; reload and check` : FALLBACK;
-  };
+  return () => changedByText(lastWriterRole(db, entity, entityId));
 }

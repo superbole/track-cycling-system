@@ -416,6 +416,15 @@ describe("Points Race entry (issue #33, server slice)", () => {
       expect(stale.json().error.message).toBe(
         "This was changed by President of Commissaires; reload and check",
       );
+      // A phone that reloads reads the role with the server copy (#462).
+      const read = async () =>
+        PointsRaceEntryResponseSchema.parse(
+          (
+            await app.inject({ method: "GET", url: `${base}/points-race`, headers: { cookie: pc } })
+          ).json(),
+        );
+      expect((await read()).sprints[0]?.changedByRole).toBe("pc");
+      expect((await read()).finalLapOrder.changedByRole).toBeNull();
 
       const missingVersion = await put(app, `${base}/sprints/1`, pc, places);
       expect(missingVersion.statusCode).toBe(400);
@@ -621,6 +630,115 @@ describe("Points Race entry (issue #33, server slice)", () => {
       db.close();
     }
   });
+
+  it("rejects sprint places and laps for riders out of the race, but keeps saved places (#488)", async () => {
+    const { app, db, race, riders: r, pc } = await setup();
+    try {
+      const sprint = (no: number, ids: (string | undefined)[], version: number) =>
+        put(
+          app,
+          `/api/v1/races/${race.id}/sprints/${no}`,
+          pc,
+          {
+            firstEntryId: ids[0] ?? null,
+            secondEntryId: ids[1] ?? null,
+            thirdEntryId: ids[2] ?? null,
+            fourthEntryId: ids[3] ?? null,
+          },
+          version,
+        );
+      const lap = (entryId: string) =>
+        app.inject({
+          method: "POST",
+          url: `/api/v1/races/${race.id}/lap-events`,
+          headers: { cookie: pc, [IDEMPOTENCY_KEY_HEADER]: key() },
+          payload: { entryId, delta: 1 },
+        });
+      const setStatus = (n: string, status: string | null) =>
+        db
+          .prepare(`UPDATE StartListEntry SET status = ? WHERE race_id = ? AND entry_id = ?`)
+          .run(status, race.id, r[n]);
+
+      expect((await sprint(1, [r["11"], r["12"]], 0)).statusCode).toBe(200);
+      for (const status of ["DNS", "WD", "DNQ", "DNF", "DSQ", "WBC"]) {
+        setStatus("11", status);
+        for (const response of [await sprint(2, [r["11"]], 0), await lap(r["11"]!)]) {
+          expect(response.statusCode).toBe(422);
+          const body = ApiErrorResponseSchema.parse(response.json());
+          expect(body.error.code).toBe("rider_out_of_race");
+          expect(body.error.message).toContain(`Rider 11 has status ${status}`);
+        }
+      }
+      const writes = db.prepare(`SELECT COUNT(*) AS n FROM LapEvent`).get() as { n: number };
+      expect(writes.n).toBe(0);
+
+      // 11 scored in sprint 1 before leaving, so its other places can still be corrected.
+      expect((await sprint(1, [r["11"], r["13"]], 1)).statusCode).toBe(200);
+
+      // A relegated rider is still in the race.
+      setStatus("14", "REL");
+      expect((await sprint(2, [r["14"]], 0)).statusCode).toBe(200);
+      expect((await lap(r["14"]!)).statusCode).toBe(201);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("places WBC riders last in the stored results, the rider withdrawn first lowest (#467)", async () => {
+    const { app, db, race, riders: r, pc } = await setup();
+    try {
+      // Riders 11 and 12 are withdrawn, so they are not in the final-lap order.
+      const order = ["13", "14", "15", "16", "17", "18"].map((n) => r[n]!);
+      const saved = await put(
+        app,
+        `/api/v1/races/${race.id}/final-lap-order`,
+        pc,
+        { entryIds: order },
+        0,
+      );
+      expect(saved.statusCode).toBe(200);
+
+      const setRiderStatus = async (n: string, status: "WBC" | null) => {
+        const { version } = db
+          .prepare(`SELECT version FROM StartListEntry WHERE race_id = ? AND entry_id = ?`)
+          .get(race.id, r[n]) as { version: number };
+        const response = await app.inject({
+          method: "PATCH",
+          url: `/api/v1/races/${race.id}/riders/${r[n]}/status`,
+          headers: {
+            cookie: pc,
+            [IDEMPOTENCY_KEY_HEADER]: key(),
+            [IF_MATCH_HEADER]: String(version),
+          },
+          payload: { status },
+        });
+        expect(response.statusCode).toBe(200);
+      };
+      const placed = () =>
+        (
+          db
+            .prepare(
+              `SELECT e.race_number AS n FROM RaceResult rr JOIN Entry e ON e.id = rr.entry_id
+               WHERE rr.race_id = ? AND rr.overall_place IS NOT NULL ORDER BY rr.overall_place`,
+            )
+            .all(race.id) as Array<{ n: string }>
+        ).map((row) => row.n);
+
+      // 12 is withdrawn before 11, the reverse of their start positions.
+      await setRiderStatus("12", "WBC");
+      await setRiderStatus("11", "WBC");
+      expect(placed()).toEqual(["13", "14", "15", "16", "17", "18", "11", "12"]);
+
+      // Cleared and withdrawn again: 12 goes to the back of the withdrawal order.
+      await setRiderStatus("12", null);
+      await setRiderStatus("12", "WBC");
+      expect(placed()).toEqual(["13", "14", "15", "16", "17", "18", "12", "11"]);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
 });
 
 describe("Combined Points Race stores split results (issue #36)", () => {
@@ -733,6 +851,115 @@ describe("Combined Points Race stores split results (issue #36)", () => {
         ["24", 1],
         ["22", null],
       ]);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("rescores when the PC changes the start list or a category after the start (#483)", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = newMeeting(db, "Late Change Meeting");
+      const as = (role: OfficialRoleName) =>
+        officialCookie(db, paths, sessionSecret, meeting.id, [role], `Synthetic ${role}`);
+      const pc = await as("pc");
+      const secretary = await as("race_secretary");
+      const race = await createRace(app, meeting.id, pc);
+      const ids: Record<string, string> = {};
+      for (const [n, category] of [
+        ["31", "elite-men"],
+        ["32", "u23-men"],
+        ["33", "elite-men"],
+        ["34", "u23-men"],
+      ] as const) {
+        ids[n] = (await createEntry(app, meeting.id, pc, n, category)).id;
+      }
+      const base = `/api/v1/races/${race.id}`;
+      const raceVersion = () =>
+        (db.prepare(`SELECT version AS v FROM Race WHERE id = ?`).get(race.id) as { v: number }).v;
+      const saveList = (numbers: string[], cookie = pc) =>
+        put(
+          app,
+          `${base}/start-list`,
+          cookie,
+          { entries: numbers.map((n, i) => ({ entryId: ids[n], startPosition: i + 1 })) },
+          raceVersion(),
+        );
+      const setStatus = (status: string) =>
+        db.prepare(`UPDATE Race SET status = ? WHERE id = ?`).run(status, race.id);
+      const results = async () =>
+        RaceResultsResponseSchema.parse(
+          (
+            await app.inject({ method: "GET", url: `${base}/results`, headers: { cookie: pc } })
+          ).json(),
+        );
+      const overall = async () =>
+        (await results()).overall.map((r) => [r.raceNumber, r.overallPlace, r.totalPoints]);
+
+      expect((await saveList(["31", "32", "33"])).statusCode).toBe(200);
+      setStatus("racing");
+      // Nothing entered yet: a late change stores no empty results.
+      expect((await saveList(["31", "32", "33"])).statusCode).toBe(200);
+      expect(await overall()).toEqual([]);
+
+      const order = await put(
+        app,
+        `${base}/final-lap-order`,
+        pc,
+        { entryIds: ["31", "32", "33"].map((n) => ids[n]) },
+        0,
+      );
+      expect(order.statusCode).toBe(200);
+      let version = (await results()).resultsVersion;
+
+      // A late rider shows up at once, and the version goes up by one.
+      expect((await saveList(["31", "32", "33", "34"])).statusCode).toBe(200);
+      expect((await overall()).map(([n]) => n)).toContain("34");
+      expect((await results()).resultsVersion).toBe(version + 1);
+
+      // A removed rider is gone from the results, and the others move up.
+      setStatus("provisional");
+      expect((await saveList(["31", "33", "34"])).statusCode).toBe(200);
+      const after = await overall();
+      expect(after.map(([n]) => n)).not.toContain("32");
+      expect(after[0]).toEqual(["31", 1, 10]);
+      expect(after[1]).toEqual(["33", 2, 4]);
+
+      // A category change moves the rider in the split.
+      version = (await results()).resultsVersion;
+      const entryPatch = (categoryId: string) => {
+        const { v } = db.prepare(`SELECT version AS v FROM Entry WHERE id = ?`).get(ids["33"]) as {
+          v: number;
+        };
+        return app.inject({
+          method: "PATCH",
+          url: `/api/v1/meetings/${meeting.id}/entries/${ids["33"]}`,
+          headers: { cookie: pc, [IDEMPOTENCY_KEY_HEADER]: key(), [IF_MATCH_HEADER]: String(v) },
+          payload: { categoryId },
+        });
+      };
+      expect((await entryPatch("u23-men")).statusCode).toBe(200);
+      let body = await results();
+      expect(body.resultsVersion).toBe(version + 1);
+      expect(body.overall.find((r) => r.raceNumber === "33")?.subClassificationPlace).toBe(1);
+
+      // An official result never changes.
+      setStatus("official");
+      expect((await entryPatch("elite-men")).statusCode).toBe(200);
+      body = await results();
+      expect(body.resultsVersion).toBe(version + 1);
+
+      // A reopened race counts as started: only the PC may change the list.
+      setStatus("corrected");
+      const denied = await saveList(["31", "33"], secretary);
+      expect(denied.statusCode).toBe(409);
+      expect(ApiErrorResponseSchema.parse(denied.json()).error.code).toBe(
+        "start_list_race_underway",
+      );
+      expect((await saveList(["31", "33"])).statusCode).toBe(200);
+      expect((await overall()).map(([n]) => n)).toEqual(["31", "33"]);
     } finally {
       await app.close();
       db.close();

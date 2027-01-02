@@ -1825,4 +1825,107 @@ describe("start lists (issue #14)", () => {
       db.close();
     }
   });
+
+  it("records the order of relegation, keeps it on a later edit and clears it with the status (#454)", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const app = await buildTestApp(db, paths, sessionSecret);
+    try {
+      const meeting = createMeeting(db, {
+        name: "REL order meeting",
+        ...meetingDatesFromNow(),
+        venue: "Synthetic Velodrome",
+        trackLengthM: 250,
+        level: "national",
+      });
+      const rsCookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["race_secretary"],
+        "Synthetic Secretary",
+      );
+      const refereeCookie = await officialCookie(
+        db,
+        paths,
+        sessionSecret,
+        meeting.id,
+        ["judge_referee"],
+        "Synthetic Referee",
+      );
+      const race = await createRace(app, meeting.id, rsCookie);
+      const first = await createEntry(app, meeting.id, rsCookie, "3201");
+      const second = await createEntry(app, meeting.id, rsCookie, "3202");
+      const put = await app.inject({
+        method: "PUT",
+        url: `/api/v1/races/${race.id}/start-list`,
+        headers: {
+          cookie: rsCookie,
+          [IDEMPOTENCY_KEY_HEADER]: "rel-order-setup",
+          [IF_MATCH_HEADER]: String(race.version),
+        },
+        payload: {
+          entries: [
+            { entryId: first.id, startPosition: 1 },
+            { entryId: second.id, startPosition: 2 },
+          ],
+          version: race.version,
+        },
+      });
+      expect(put.statusCode).toBe(200);
+      db.prepare(`UPDATE Race SET status = 'racing', updated_at = ? WHERE id = ?`).run(
+        utcNowIso(),
+        race.id,
+      );
+      const versionOf = (entryId: string) =>
+        (
+          db
+            .prepare(`SELECT version FROM StartListEntry WHERE race_id = ? AND entry_id = ?`)
+            .get(race.id, entryId) as { version: number }
+        ).version;
+      const sequenceOf = (entryId: string) =>
+        (
+          db
+            .prepare(`SELECT rel_sequence AS s FROM StartListEntry WHERE entry_id = ?`)
+            .get(entryId) as { s: number | null }
+        ).s;
+      let key = 0;
+      const patch = async (entryId: string, payload: Record<string, unknown>) => {
+        key += 1;
+        const version = versionOf(entryId);
+        const response = await app.inject({
+          method: "PATCH",
+          url: `/api/v1/races/${race.id}/riders/${entryId}/status`,
+          headers: {
+            cookie: refereeCookie,
+            [IDEMPOTENCY_KEY_HEADER]: `rel-order-${key}`,
+            [IF_MATCH_HEADER]: String(version),
+          },
+          payload: { ...payload, version },
+        });
+        expect(response.statusCode).toBe(200);
+      };
+
+      // The second rider on the list is relegated first.
+      await patch(second.id, { status: "REL", relToPlace: 5 });
+      await patch(first.id, { status: "REL", relToPlace: 5 });
+      expect(sequenceOf(second.id)).toBe(1);
+      expect(sequenceOf(first.id)).toBe(2);
+
+      // Editing the place keeps the rider's slot.
+      await patch(second.id, { status: "REL", relToPlace: 4 });
+      expect(sequenceOf(second.id)).toBe(1);
+
+      // Another status, or none, drops the sequence; REL again takes the next one.
+      await patch(second.id, { status: "DNF" });
+      expect(sequenceOf(second.id)).toBeNull();
+      await patch(second.id, { status: "REL", relToPlace: 5 });
+      expect(sequenceOf(second.id)).toBe(3);
+      await patch(first.id, { status: null });
+      expect(sequenceOf(first.id)).toBeNull();
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
 });
