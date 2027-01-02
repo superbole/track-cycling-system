@@ -108,10 +108,13 @@ export function useFittedPageSize(
 ): number {
   const [size, setSize] = useState(BIG_SCREEN_PAGE_SIZE);
   const [resizes, setResizes] = useState(0);
-  const seen = useRef<{ content: unknown; resizes: number; wrapped: number }>({
+  // What was measured so far. The plain row height holds until the window changes, so a last page
+  // with one wrapped row is not taken for the normal height; wrapping starts again with new data.
+  const seen = useRef<{ content: unknown; resizes: number; wrapped: number; rowHeight: number }>({
     content: null,
     resizes: 0,
     wrapped: 0,
+    rowHeight: Infinity,
   });
 
   useEffect(() => {
@@ -130,11 +133,14 @@ export function useFittedPageSize(
     if (!active || !body) {
       return;
     }
-    if (seen.current.content !== content || seen.current.resizes !== resizes) {
-      seen.current = { content, resizes, wrapped: 0 };
+    if (seen.current.resizes !== resizes) {
+      seen.current = { content, resizes, wrapped: 0, rowHeight: Infinity };
+    } else if (seen.current.content !== content) {
+      seen.current = { ...seen.current, content, wrapped: 0 };
     }
     const heights = [...body.rows].map((row) => row.getBoundingClientRect().height);
-    const rowHeight = Math.min(...heights);
+    const rowHeight = Math.min(seen.current.rowHeight, ...heights);
+    seen.current.rowHeight = rowHeight;
     // Only ever grows for the same data, so the size settles instead of flipping between pages.
     const wrapped = heights.reduce((sum, height) => sum + height - rowHeight, 0);
     seen.current.wrapped = Math.max(seen.current.wrapped, wrapped);
