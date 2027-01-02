@@ -1048,12 +1048,15 @@ describe("Combined Points Race stores split results (issue #36)", () => {
       const base = `/api/v1/races/${race.id}`;
       const raceVersion = () =>
         (db.prepare(`SELECT version AS v FROM Race WHERE id = ?`).get(race.id) as { v: number }).v;
-      const saveList = (numbers: string[], cookie = pc) =>
+      const saveList = (numbers: string[], cookie = pc, reason?: string) =>
         put(
           app,
           `${base}/start-list`,
           cookie,
-          { entries: numbers.map((n, i) => ({ entryId: ids[n], startPosition: i + 1 })) },
+          {
+            entries: numbers.map((n, i) => ({ entryId: ids[n], startPosition: i + 1 })),
+            ...(reason ? { reason } : {}),
+          },
           raceVersion(),
         );
       const setStatus = (status: string) =>
@@ -1127,7 +1130,14 @@ describe("Combined Points Race stores split results (issue #36)", () => {
       expect(ApiErrorResponseSchema.parse(denied.json()).error.code).toBe(
         "start_list_race_underway",
       );
-      expect((await saveList(["31", "33"])).statusCode).toBe(200);
+      // The PC needs a reason there (#482); without one nothing changes.
+      const noReason = await saveList(["31", "33"]);
+      expect(noReason.statusCode).toBe(400);
+      expect(ApiErrorResponseSchema.parse(noReason.json()).error.code).toBe(
+        "correction_reason_required",
+      );
+      expect((await overall()).map(([n]) => n)).toContain("34");
+      expect((await saveList(["31", "33"], pc, "Rider did not start")).statusCode).toBe(200);
       expect((await overall()).map(([n]) => n)).toEqual(["31", "33"]);
     } finally {
       await app.close();

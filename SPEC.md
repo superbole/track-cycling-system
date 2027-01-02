@@ -826,7 +826,7 @@ General: mobile-first, large tap targets (at least 48 px), high contrast, large 
 
 **C. PC**
 1. Review screen per race: entries, statuses, sprints, lap events, final-lap order, computed results, category split, record flags pending sign-off.
-2. Corrections with reason; every change audited.
+2. Corrections with reason; every change audited. While a race is `corrected`, the server requires the reason from every role on every screen (400 `correction_reason_required`, #482).
 3. Sign off (provisional → official), confirm record flags.
 4. Reopen official → corrected.
 5. Override any race-day role action; adjust officials/QR on the day.

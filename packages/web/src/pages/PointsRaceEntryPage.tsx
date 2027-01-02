@@ -20,6 +20,11 @@ import {
   updateRaceStatus,
   voidLapEvent,
 } from "../api";
+import {
+  CORRECTION_REASON_MISSING,
+  CorrectionReasonField,
+  focusCorrectionReason,
+} from "../components/CorrectionReasonField";
 import { PointsRaceList } from "../components/PointsRaceList";
 import { OfflineNotice } from "../components/OfflineNotice";
 import { useLiveStatus, useLiveUpdates } from "../live/liveContext";
@@ -81,7 +86,7 @@ function errorText(error: unknown, fallback: string): string {
   return isApiError(error) ? error.message : fallback;
 }
 
-type PendingLap = { entryId: string; delta: 1 | -1; key: string };
+type PendingLap = { entryId: string; delta: 1 | -1; key: string; reason?: string };
 
 /**
  * Judge / Judge Referee / PC phone screen for Points Race entry (SPEC.md 6.5 B, 4.2):
@@ -105,6 +110,7 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
   const [conflictMessage, setConflictMessage] = useState<string | null>(null);
   /** A lap gain or loss sent but not confirmed; kept across a reload with its key (issue #463). */
   const [pendingLap, setPendingLap] = useState<PendingLap | null>(null);
+  const [reason, setReason] = useState("");
   const { writesBlocked } = useLiveStatus();
   /** One idempotency key per distinct payload, so a retry after a dropped reply is safe. */
   const keys = useRef(new Map<string, string>());
@@ -234,6 +240,16 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
     orderDirty && orderDraft !== null && (orderBase ?? 0) !== points.finalLapOrder.version;
   const missing = onTrack.filter((r) => !finalOrder.includes(r.entryId));
 
+  /** Goes into every change while the race is reopened; the server refuses it otherwise. */
+  const needsReason = race.status === "corrected";
+  const correction: { reason?: string } = needsReason ? { reason: reason.trim() } : {};
+  const reasonMissing = (): boolean => {
+    if (!needsReason || reason.trim()) return false;
+    setNotice({ kind: "error", text: CORRECTION_REASON_MISSING });
+    focusCorrectionReason();
+    return true;
+  };
+
   const moveToProvisional = async (acknowledge: boolean) => {
     if (writesBlocked) return;
     setBusy(true);
@@ -303,6 +319,14 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
         return false;
       }
       onFailed?.();
+      const reopened = isApiError(error) && error.code === "correction_reason_required";
+      if (reopened) {
+        // The race was reopened while this page was open: show the reason field.
+        await refresh().then(
+          (data) => setPage({ kind: "ok", auth, ...data }),
+          () => undefined,
+        );
+      }
       if (isApiError(error) && error.status === 409) {
         try {
           const data = await refresh();
@@ -380,6 +404,7 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
   };
 
   const saveSprint = (sprintNo: number) => {
+    if (reasonMissing()) return;
     const slots = slotsFor(sprintNo);
     const version = points.sprints.find((s) => s.sprintNo === sprintNo)?.version ?? 0;
     const body = {
@@ -388,6 +413,7 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
       thirdEntryId: slots[2],
       fourthEntryId: slots[3],
       version,
+      ...correction,
     };
     void run(
       () => putSprint(raceId, sprintNo, body, keyFor(`sprint-${sprintNo}`, body)),
@@ -397,6 +423,7 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
   };
 
   const saveOrder = () => {
+    if (reasonMissing()) return;
     const version = points.finalLapOrder.version;
     void run(
       () =>
@@ -404,7 +431,8 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
           raceId,
           finalOrder,
           version,
-          keyFor("final-order", { finalOrder, version }),
+          keyFor("final-order", { finalOrder, version, ...correction }),
+          correction.reason,
         ),
       "Final-lap order saved. The final sprint points are now included.",
       dropOrderDraft,
@@ -413,7 +441,16 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
 
   const sendLap = (lap: PendingLap) => {
     void run(
-      () => createLapEvent(raceId, { entryId: lap.entryId, delta: lap.delta }, lap.key),
+      () =>
+        createLapEvent(
+          raceId,
+          {
+            entryId: lap.entryId,
+            delta: lap.delta,
+            ...(lap.reason ? { reason: lap.reason } : {}),
+          },
+          lap.key,
+        ),
       `${lap.delta === 1 ? "Lap gain" : "Lap loss"} recorded for ${label(lap.entryId)}.`,
       clearPendingLap,
       clearPendingLap,
@@ -426,9 +463,14 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
   };
 
   const addLap = (delta: 1 | -1) => {
-    if (!lapRider || pendingLap || writesBlocked) return;
+    if (!lapRider || pendingLap || writesBlocked || reasonMissing()) return;
     // Stored before sending: after a reload the retry reuses this key, so it cannot save twice.
-    const lap: PendingLap = { entryId: lapRider, delta, key: newIdempotencyKey() };
+    const lap: PendingLap = {
+      entryId: lapRider,
+      delta,
+      key: newIdempotencyKey(),
+      ...correction,
+    };
     saveDraft(draftKey("points-lap-pending", raceId), lap, 0);
     setPendingLap(lap);
     sendLap(lap);
@@ -511,6 +553,9 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
           disabled={writesBlocked}
           onRetry={() => sendLap(pendingLap)}
         />
+      ) : null}
+      {needsReason && (canEnter || canLap) ? (
+        <CorrectionReasonField value={reason} onChange={setReason} disabled={busy} />
       ) : null}
       {!open ? (
         <p className="status__body status__body--error" data-testid="points-closed">
@@ -857,12 +902,20 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
                         type="button"
                         className="button button--secondary"
                         disabled={busy || writesBlocked}
-                        onClick={() =>
+                        onClick={() => {
+                          if (reasonMissing()) return;
+                          const body = { id: event.id, ...correction };
                           void run(
-                            () => voidLapEvent(raceId, event.id, keyFor("void", event.id)),
+                            () =>
+                              voidLapEvent(
+                                raceId,
+                                event.id,
+                                keyFor("void", body),
+                                correction.reason,
+                              ),
                             "Lap event voided.",
-                          )
-                        }
+                          );
+                        }}
                       >
                         Void
                       </button>

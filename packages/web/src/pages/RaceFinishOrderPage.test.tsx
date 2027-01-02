@@ -135,6 +135,33 @@ describe("RaceFinishOrderPage", () => {
     expect(call[3]).toBe(0);
   });
 
+  it("asks for the reason once the race turns out to be reopened (#482)", async () => {
+    mockLoad(judge, { ...raceOf("scratch"), status: "provisional" });
+    const user = userEvent.setup();
+    render(<RaceFinishOrderPage meetingId={meetingId} raceId={raceId} />);
+    await user.click(await screen.findByTestId(`finish-order-add-${ids[0]}`));
+    expect(screen.queryByTestId("correction-reason")).toBeNull();
+
+    // Reopened meanwhile: the server refuses, and the page then shows the field.
+    vi.mocked(api.putFinishOrder).mockRejectedValueOnce({
+      status: 400,
+      code: "correction_reason_required",
+      message: "This race was reopened. Give the reason for the correction.",
+    });
+    vi.mocked(api.fetchRace).mockResolvedValue({ ...raceOf("scratch"), status: "corrected" });
+    await user.click(screen.getByTestId("finish-order-save"));
+    const field = await screen.findByTestId("correction-reason");
+    await user.click(screen.getByTestId("finish-order-save"));
+    expect(api.putFinishOrder).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(field);
+
+    vi.mocked(api.putFinishOrder).mockResolvedValue(serverState({ finishOrderVersion: 1 }));
+    await user.type(field, "Photo finish");
+    await user.click(screen.getByTestId("finish-order-save"));
+    await waitFor(() => expect(api.putFinishOrder).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(api.putFinishOrder).mock.calls[1]![1].reason).toBe("Photo finish");
+  });
+
   it("requires a valid winner's time and sends integer milliseconds", async () => {
     mockLoad(judge, raceOf("1500m"));
     vi.mocked(api.putWinnerTime).mockResolvedValue(
