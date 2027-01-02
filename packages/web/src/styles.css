@@ -1858,6 +1858,32 @@ body {
     font-size: 2rem;
   }
 
+  /* Long results: the next races that fit on one line, so none is cut off below the screen. */
+  .live__panel--line {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-4);
+    margin-bottom: 0;
+    /* Clear of the connection indicator in the corner. */
+    padding-right: 11rem;
+  }
+
+  .live__panel--line .live__heading {
+    flex: none;
+    margin: 0;
+  }
+
+  .live__panel--line .live__next {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: var(--space-6);
+    /* One line of text; a race that does not fit wraps out of sight. */
+    height: calc(1lh + 2 * var(--space-1));
+    padding: 0;
+    overflow: hidden;
+    list-style: none;
+  }
+
   /* Always in view under the results, with room kept for it below the page. */
   .live--sponsored {
     padding-bottom: 88px;

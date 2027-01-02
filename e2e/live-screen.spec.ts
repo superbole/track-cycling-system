@@ -7,8 +7,12 @@ import { createDraftMeeting } from "./helpers";
 const { meetingId } = JSON.parse(readFileSync(SEED_PATH, "utf8")) as SeedData;
 
 /** A stubbed display response with 25 riders, the record banner, the winner's time and full branding. */
-async function stubLongList(page: Page, race: Record<string, unknown> = {}) {
-  const overall = Array.from({ length: 25 }, (_, i) => ({
+async function stubLongList(
+  page: Page,
+  race: Record<string, unknown> = {},
+  { riders = 25, sponsors = true, nextRaces = [] as unknown[] } = {},
+) {
+  const overall = Array.from({ length: riders }, (_, i) => ({
     position: i + 1,
     raceNumber: String(101 + i),
     name: `Synthetic Rider ${101 + i}`,
@@ -35,10 +39,12 @@ async function stubLongList(page: Page, race: Record<string, unknown> = {}) {
           primaryColour: "#102a5c",
           accentColour: "#ffd23f",
           primaryTextColour: "#ffffff",
-          sponsors: [
-            { name: "Sponsor One", imageUrl: "/e2e-logo.svg?1" },
-            { name: "Sponsor Two", imageUrl: "/e2e-logo.svg?2" },
-          ],
+          sponsors: sponsors
+            ? [
+                { name: "Sponsor One", imageUrl: "/e2e-logo.svg?1" },
+                { name: "Sponsor Two", imageUrl: "/e2e-logo.svg?2" },
+              ]
+            : [],
         },
         race: {
           eventNo: 4,
@@ -57,7 +63,7 @@ async function stubLongList(page: Page, race: Record<string, unknown> = {}) {
           recordCheckMessage: null,
           ...race,
         },
-        nextRaces: [],
+        nextRaces,
       },
     }),
   );
@@ -154,6 +160,34 @@ test.describe("combined live screen at phone and big-screen widths (#40)", () =>
       await page.clock.runFor(8_000);
       await expect(indicator).toHaveText("Page 1 of 3");
     }
+  });
+
+  test("keeps the next races on screen under ten riders (#526)", async ({ page }, testInfo) => {
+    const errors = trackConsoleErrors(page);
+    const nextRaces = [5, 6, 7].map((eventNo) => ({
+      eventNo,
+      discipline: "points",
+      round: null,
+      raceGroup: "Elite Women and U23 Women",
+      startTime: "10:30",
+      status: "scheduled",
+    }));
+    await stubLongList(page, {}, { riders: 10, sponsors: false, nextRaces });
+    await page.goto(`/meetings/${meetingId}/live`);
+    await expect(page.getByTestId("live-table").locator("tbody tr")).toHaveCount(10);
+    const panel = page.getByRole("region", { name: "Next races" });
+    await expect(panel).toContainText("Event 5");
+    if (testInfo.project.name !== "phone-375") {
+      const box = (await panel.boundingBox())!;
+      const first = (await page.getByTestId("live-next").locator("li").first().boundingBox())!;
+      expect(box.y + box.height).toBeLessThanOrEqual(1080);
+      expect(first.y + first.height).toBeLessThanOrEqual(box.y + box.height);
+    }
+    await checkPage(page, testInfo, {
+      name: "live-screen-next-races",
+      keyControls: [page.getByTestId("live-next")],
+      errors,
+    });
   });
 
   for (const [what, race] of [
