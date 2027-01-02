@@ -30,7 +30,7 @@ import {
   saveDraft,
   withSaveTimeout,
 } from "../lib/drafts";
-import { disciplineLabel } from "../lib/disciplineLabel";
+import { categoryDisplayName, disciplineLabel } from "../lib/disciplineLabel";
 import { effectiveOfficialRoles } from "../lib/entryPermissions";
 import {
   addRider,
@@ -46,6 +46,7 @@ import {
   type FinishRow,
 } from "../lib/finishOrderDraft";
 import { resolveIdempotencyKey, type IdempotentWriteBinding } from "../lib/idempotentWrite";
+import { isStillInRace } from "../lib/pointsRaceRiders";
 
 export type RaceFinishOrderPageProps = {
   meetingId: string;
@@ -141,7 +142,7 @@ export function RaceFinishOrderPage({ meetingId, raceId }: RaceFinishOrderPagePr
         return;
       }
       const unavailable = new Set(
-        startList.entries.filter((row) => row.status !== null).map((row) => row.entryId),
+        startList.entries.filter((row) => !isStillInRace(row)).map((row) => row.entryId),
       );
       const riders = startList.entries
         .map((row) => row.entry)
@@ -532,7 +533,9 @@ export function RaceFinishOrderPage({ meetingId, raceId }: RaceFinishOrderPagePr
             {combined && is1500
               ? server?.winnerTime.categories.map((category) => (
                   <label key={category.categoryId} className="finish-order__field">
-                    <span>{category.categoryId} winner (optional, information only)</span>
+                    <span>
+                      {categoryDisplayName(category.categoryId)} winner (optional, information only)
+                    </span>
                     <input
                       type="text"
                       inputMode="decimal"

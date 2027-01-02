@@ -64,7 +64,7 @@ Lap gains and losses are not on the Judge screen (Judge Referee / PC).
 - [ ] Enter finishing order (top 3 required; every finisher in a combined race).
 - [ ] Mark draws when riders cannot be separated.
 - [ ] Enter the winner's time for 1500 (required); optional for Scratch in V1.
-- [ ] In a combined 1500, add a time for each category winner if you have one (optional; combined races cannot set records).
+- [ ] In a combined 1500, add a time for each category winner if you have one, shown by category name such as "Elite Men winner" (optional; combined races cannot set records).
 
 How to enter results on your phone:
 
@@ -79,7 +79,7 @@ How to enter results on your phone:
 What the system checks:
 
 - Results can be entered while the race is `racing` or `provisional`, and again when the PC has reopened it (`corrected`). Nothing can be changed while it is `official` or `cancelled`.
-- Riders with DNS, WD, DNQ, DNF, DSQ or WBC cannot be given a place.
+- Riders with DNS, WD, DNQ, DNF, DSQ or WBC cannot be given a place. A relegated rider (REL) can still be placed; the relegation is applied in the final result.
 - Moving a 1500 to `provisional` is blocked until the winner's time is in.
 - Moving a Scratch or 1500 to `provisional` with places missing (top 3, or any finisher in a combined race) shows the warning described above.
 - Two phones saving at once: the second save gets "This was changed by <role>; reload and check" and shows the latest saved order.
