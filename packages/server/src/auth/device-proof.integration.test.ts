@@ -1,4 +1,4 @@
-import { createHash, webcrypto } from "node:crypto";
+import { createHash, randomBytes, webcrypto } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -10,6 +10,7 @@ import {
   IF_MATCH_HEADER,
   MintSlotCodesResponseSchema,
   deviceProofMessage,
+  formatDeviceProof,
   type DevicePublicKey,
 } from "@tcs/shared";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -65,16 +66,24 @@ async function newDevice(): Promise<Device> {
   };
 }
 
-const proofFor = (device: Device, write: Write) =>
-  device.sign(
-    deviceProofMessage({
-      method: write.method,
-      path: write.url,
-      idempotencyKey: write.key ?? "",
-      bodySha256: createHash("sha256")
-        .update(write.body ?? "")
-        .digest("hex"),
-    }),
+const proofFor = async (
+  device: Device,
+  request: Omit<Write, "method"> & { method: Write["method"] | "GET" },
+  nonce = randomBytes(16).toString("base64url"),
+) =>
+  formatDeviceProof(
+    nonce,
+    await device.sign(
+      deviceProofMessage({
+        method: request.method,
+        path: request.url,
+        idempotencyKey: request.key ?? "",
+        bodySha256: createHash("sha256")
+          .update(request.body ?? "")
+          .digest("hex"),
+        nonce,
+      }),
+    ),
   );
 
 describe("device proof on writes (#208, SPEC.md 5.2)", () => {
@@ -108,6 +117,11 @@ describe("device proof on writes (#208, SPEC.md 5.2)", () => {
   const expectRefused = (res: Awaited<ReturnType<typeof send>>) => {
     expect(res.statusCode).toBe(403);
     expect(ApiErrorResponseSchema.parse(res.json()).error.code).toBe("device_proof_failed");
+  };
+  const expectReplayRefused = (res: Awaited<ReturnType<typeof send>>) => {
+    expect(res.statusCode).toBe(403);
+    expect(ApiErrorResponseSchema.parse(res.json()).error.code).toBe("device_proof_replayed");
+    expect(res.body).not.toContain("#t=");
   };
   const tokenCount = () =>
     (db.prepare(`SELECT COUNT(*) AS n FROM QrToken`).get() as { n: number }).n;
@@ -246,14 +260,55 @@ describe("device proof on writes (#208, SPEC.md 5.2)", () => {
     expect(tokenCount()).toBe(before);
   });
 
-  it("only returns the stored reply when a signed write is repeated", async () => {
+  it("returns the stored reply when the device signs the same write again", async () => {
     const mint = mintWrite("repeat");
-    const proof = await proofFor(device, mint);
-    const first = await send(mint, cookie, proof);
+    const first = await send(mint, cookie, await proofFor(device, mint));
     const count = tokenCount();
-    const again = await send(mint, cookie, proof);
+    const again = await send(mint, cookie, await proofFor(device, mint));
+    expect(again.statusCode).toBe(201);
     expect(again.json()).toEqual(first.json());
     expect(tokenCount()).toBe(count);
+  });
+
+  it("refuses a captured write, before and after its stored reply expires (#543)", async () => {
+    const mint = mintWrite("captured");
+    const proof = await proofFor(device, mint);
+    expect((await send(mint, cookie, proof)).statusCode).toBe(201);
+    const count = tokenCount();
+    expectReplayRefused(await send(mint, cookie, proof));
+    db.prepare(`DELETE FROM IdempotencyKey`).run();
+    expectReplayRefused(await send(mint, cookie, proof));
+    expect(tokenCount()).toBe(count);
+    const replays = listAuditEntries(db, { meetingId }).entries.filter(
+      (entry) => entry.action === "auth.device_proof_replayed",
+    );
+    expect(replays).toHaveLength(1);
+  });
+
+  it("refuses a captured list of login links (#543)", async () => {
+    expect((await send(mintWrite("links-2"), secretaryCookie)).statusCode).toBe(201);
+    const url = `/api/v1/meetings/${meetingId}/slot-codes`;
+    const proof = await proofFor(device, { method: "GET", url });
+    const headers = { cookie, [DEVICE_PROOF_HEADER]: proof };
+    expect((await app.inject({ url, headers })).body).toContain("#t=");
+    expectReplayRefused(await app.inject({ url, headers }));
+  });
+
+  it("refuses a changed or badly formed nonce, and a failed try does not use one up", async () => {
+    const mint = mintWrite("nonce");
+    const nonce = randomBytes(16).toString("base64url");
+    const proof = await proofFor(device, mint, nonce);
+    const signature = proof.split(".")[1]!;
+    for (const bad of [
+      signature,
+      formatDeviceProof(randomBytes(16).toString("base64url"), signature),
+      await proofFor(device, mint, "short"),
+      `${proof}.x`,
+    ]) {
+      expectRefused(await send(mint, cookie, bad));
+    }
+    expectRefused(await send(mintWrite("other-key"), cookie, proof));
+    expect((await send(mint, cookie, proof)).statusCode).toBe(201);
   });
 
   it("fails closed when a single-use login has no stored key", async () => {
@@ -273,14 +328,7 @@ describe("device proof on writes (#208, SPEC.md 5.2)", () => {
         expect(copied.body).not.toContain("#t=");
       }
     }
-    const proof = await device.sign(
-      deviceProofMessage({
-        method: "GET",
-        path: url,
-        idempotencyKey: "",
-        bodySha256: createHash("sha256").digest("hex"),
-      }),
-    );
+    const proof = await proofFor(device, { method: "GET", url });
     const own = await app.inject({ url, headers: { cookie, [DEVICE_PROOF_HEADER]: proof } });
     expect(own.statusCode).toBe(200);
     expect(own.body).toContain("#t=");

@@ -413,6 +413,13 @@ One person can hold several roles (several rows). These rows are the authority f
 | response_status, response_body | INTEGER, TEXT | Returned again on a retry |
 | created_at | TEXT | Removed after 24 hours |
 
+**DeviceProofNonce** — numbers already used in a device proof (section 5.2)
+
+| Field | Type | Notes |
+|---|---|---|
+| nonce | TEXT | Primary key |
+| created_at | TEXT | Never removed, except by a laptop wipe |
+
 **AuditLog** — append-only (section 8.3)
 
 | Field | Type | Notes |
@@ -577,8 +584,9 @@ Results appear on the live screen as soon as they are entered, marked **Provisio
 - **The database is the authority for roles (design review).** `roles` and `name` in the token are for display only. On every request the server reads the official's current roles from `OfficialAssignment`, so the PC can change a role on the day without a new QR code.
 - The QR encodes a URL such as `https://<host>/login#t=<token>`. The fragment keeps the token out of server access logs.
 - For a single-use slot code the login request must also carry `devicePublicKey` (JWK, P-256). The server claims the code atomically (`UPDATE ... WHERE claimed_at IS NULL`), so of two simultaneous first scans only one succeeds.
-- **Device proof on writes (#208).** On a login made with a single-use slot code, every request that changes something, and the list of issued codes (`GET .../slot-codes`, which returns unused login links), must carry `X-Device-Proof`: the device key's ECDSA P-256 / SHA-256 signature (raw `r||s`, base64url) over five lines: `tcs-device-proof-v1`, the method, the path with its query, the `Idempotency-Key` (empty if none) and the SHA-256 of the body in lower-case hex. A missing or wrong proof gets `403 device_proof_failed`, and the first one per session is audited as `auth.device_proof_failed`. So a copied session cookie cannot change anything or claim another code.
-  - No clock is involved. A repeated request carries the same idempotency key, so it only returns the stored reply, for as long as that reply is kept.
+- **Device proof on writes (#208).** On a login made with a single-use slot code, every request that changes something, and the list of issued codes (`GET .../slot-codes`, which returns unused login links), must carry `X-Device-Proof: <nonce>.<signature>`. The nonce is at least 128 random bits (base64url), new for every request sent. The signature is the device key's ECDSA P-256 / SHA-256 signature (raw `r||s`, base64url) over six lines: `tcs-device-proof-v2`, the method, the path with its query, the `Idempotency-Key` (empty if none), the SHA-256 of the body in lower-case hex, and the nonce. A missing or wrong proof gets `403 device_proof_failed`, and the first one per session is audited as `auth.device_proof_failed`. So a copied session cookie cannot change anything or claim another code.
+  - **Each proof works once (#543).** The server stores the nonce of every proof it accepts (`DeviceProofNonce`) for as long as the database exists, and refuses it a second time with `403 device_proof_replayed`, audited once per session as `auth.device_proof_replayed`. So a captured write or list of codes cannot be sent again, also after the stored reply has expired.
+  - No clock is involved, because phones and the race laptop may run without internet. A real retry keeps its idempotency key but is signed again with a new nonce, so it gets the stored reply. The app does this by itself, once, when a browser resent a request after a dropped connection.
   - Other reads, the live-update stream and logout need no proof, so a copied cookie can still read until the code is revoked. Named-person codes and the System Admin have no device key and are not affected.
 - The login endpoint verifies the signature, meeting, expiry and revocation list, then sets an HttpOnly, SameSite=Strict session cookie.
 - **Session cookie `Secure`:** cookies require the `Secure` attribute by default, except local plain HTTP. `TCS_COOKIE_SECURE` accepts only `true` / `false` / `1` / `0` (case-insensitive) and fails closed on any other value. Defaults: `true` when `TCS_MODE=cloud` or when `TCS_PUBLIC_URL` is `https://`; otherwise `false` when `TCS_MODE=local` and `TCS_PUBLIC_URL` is unset or `http://`. `TCS_COOKIE_SECURE=false` is **refused** when `TCS_MODE=cloud`. Setting it `false` (or relying on that local-HTTP default) is permitted **only** on an isolated local venue LAN or `localhost` plain-HTTP deployment where local HTTPS (section 2.5) is not configured. Prefer local HTTPS so `Secure` stays on; never disable it on public, internet-facing or cloud hosts. The running code refuses `false` in cloud mode; it does not detect an internet-facing host while `TCS_MODE=local`.

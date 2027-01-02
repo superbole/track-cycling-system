@@ -62,7 +62,7 @@ const V02_TABLES = [
   "SignOff",
 ] as const;
 
-const V03_TABLES = ["FinishOrder", "WinnerTime"] as const;
+const V03_TABLES = ["FinishOrder", "WinnerTime", "DeviceProofNonce"] as const;
 
 const tempDirs: string[] = [];
 
@@ -230,6 +230,7 @@ describe("migrations", () => {
         "019_v03_rel_sequence.sql",
         "021_v03_wbc_sequence.sql",
         "022_v03_branding.sql",
+        "023_v10_device_proof_nonce.sql",
       ]);
       expect(migrateResult.backedUp).toBe(false);
 

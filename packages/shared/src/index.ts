@@ -1,4 +1,11 @@
-export { DEVICE_PROOF_HEADER, deviceProofMessage, methodNeedsDeviceProof } from "./device-proof.js";
+export {
+  DEVICE_PROOF_HEADER,
+  DEVICE_PROOF_REPLAYED,
+  deviceProofMessage,
+  formatDeviceProof,
+  methodNeedsDeviceProof,
+  parseDeviceProof,
+} from "./device-proof.js";
 
 export { APP_VERSION } from "./version.js";
 export { ROLE_LABELS, changedByText } from "./roleLabels.js";
