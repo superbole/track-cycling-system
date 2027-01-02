@@ -219,7 +219,7 @@ Until TLS is in front of the app, phones can still reach `http://<lan-ip>:8080` 
 
 One device runs a meeting; there is no two-way sync (SPEC.md 2.6). Do this once, at home, before race day.
 
-1. **Export on the cloud server.** Signed in as System Admin, call `GET /api/v1/meetings/{id}/setup-bundle` and save the JSON. It holds the meeting, categories, officials and roles, riders and entries, programme, start lists and records. It never holds QR tokens, sessions, signing keys or the audit log.
+1. **Export on the cloud server.** Signed in as System Admin, call `GET /api/v1/meetings/{id}/setup-bundle` and save the JSON. It holds the meeting, categories, officials and roles, riders and entries, programme, start lists, records and branding (event name, colours, logo, sponsors). It never holds QR tokens, sessions, signing keys or the audit log.
 2. **Preview on the laptop.** Sign in as System Admin on the laptop and `POST` the file to `/api/v1/setup-bundle/import?dry_run=true`. The answer lists, for each section, how many rows would be added, changed, removed or left alone. Nothing is written. Leaving out `dry_run` is also a preview.
 3. **Apply.** Once the preview looks right, send the same file with `dry_run=false`. The reply shows what changed, and the import is written to the audit log.
 4. **Generate QR codes on the laptop, after the import.** Each QR contains the laptop's address and is signed with the laptop's key, so cloud QR codes will not work there.
