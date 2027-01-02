@@ -128,10 +128,11 @@ function setup(
   role: string,
   status = "racing",
   live?: { blocked?: boolean; listeners?: Set<(u: LiveUpdate) => void> },
+  list = startList,
 ) {
   vi.mocked(api.fetchAuthMe).mockResolvedValue(auth(role));
   vi.mocked(api.fetchRace).mockResolvedValue(race(status));
-  vi.mocked(api.fetchStartList).mockResolvedValue(startList);
+  vi.mocked(api.fetchStartList).mockResolvedValue(list);
   vi.mocked(api.fetchPointsRace).mockResolvedValue(points());
   vi.mocked(api.fetchRaceResults).mockResolvedValue(emptyResults);
   const page = <PointsRaceEntryPage meetingId={meetingId} raceId={raceId} />;
@@ -276,6 +277,27 @@ describe("PointsRaceEntryPage", () => {
     expect(within(picker).getByRole("link").getAttribute("href")).toContain(
       "/races/00000000-0000-4000-8000-0000000000cc/points-entry",
     );
+  });
+
+  it("offers only riders still in the race on every pad (#488)", async () => {
+    const withStatus = (["DNF", "REL", "WBC"] as const).reduce(
+      (list, status, i) => ({
+        ...list,
+        entries: list.entries.map((row, k) => (k === i ? { ...row, status } : row)),
+      }),
+      startList,
+    );
+    setup("pc", "racing", undefined, withStatus);
+    for (const testId of ["final-pad", "lap-pad"]) {
+      const pad = await screen.findByTestId(testId);
+      const numbers = within(pad)
+        .getAllByRole("button")
+        .map((b) => b.textContent);
+      expect(numbers).toEqual(["2", "4", "5"]);
+    }
+    // The relegated rider still needs a place in the final-lap order.
+    expect(screen.getByTestId("final-missing").textContent).toContain("#2");
+    expect(screen.getByTestId("final-missing").textContent).not.toContain("#1");
   });
 
   it("keeps a sprint draft as Not saved through a reload", async () => {
