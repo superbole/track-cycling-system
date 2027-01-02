@@ -226,6 +226,7 @@ describe("migrations", () => {
         "016_v03_finish_order.sql",
         "017_v03_sign_off.sql",
         "019_v03_rel_sequence.sql",
+        "021_v03_wbc_sequence.sql",
       ]);
       expect(migrateResult.backedUp).toBe(false);
 

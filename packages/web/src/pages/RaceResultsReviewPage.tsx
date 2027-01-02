@@ -1,23 +1,55 @@
 import {
   type AuthMeResponse,
+  type CategoryResponse,
+  type FinishOrderResponse,
+  type PointsRaceEntryResponse,
+  type Role,
   type RaceResponse,
   type RaceResultRow,
   type RaceResultsResponse,
+  type StartListResponse,
 } from "@tcs/shared";
-import { useCallback, useEffect, useState } from "react";
-import { fetchAuthMe, fetchRace, fetchRaceResults, isApiError } from "../api";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  fetchAuthMe,
+  fetchMeetingCategories,
+  fetchFinishOrder,
+  fetchPointsRace,
+  fetchRace,
+  fetchRaceResults,
+  fetchStartList,
+  isApiError,
+} from "../api";
+import { OfflineNotice } from "../components/OfflineNotice";
+import { ReviewSections } from "../components/review/ReviewSections";
+import { SignOffPanel } from "../components/SignOffPanel";
 import { TableScroll } from "../components/TableScroll";
+import { effectiveOfficialRoles } from "../lib/entryPermissions";
 import { formatWinnerTime, recordCell } from "../lib/recordLabels";
 import { disciplineLabel } from "../lib/disciplineLabel";
+import { useLiveStatus, useLiveUpdates } from "../live/liveContext";
 
 export type RaceResultsReviewPageProps = {
   meetingId: string;
   raceId: string;
 };
 
+type ReviewData = {
+  race: RaceResponse;
+  results: RaceResultsResponse;
+  startList: StartListResponse;
+  points: PointsRaceEntryResponse | null;
+  finish: FinishOrderResponse | null;
+};
+
 type PageState =
   | { kind: "loading" }
-  | { kind: "ok"; race: RaceResponse; results: RaceResultsResponse }
+  | (ReviewData & {
+      kind: "ok";
+      roles: Role[];
+      categories: CategoryResponse[];
+      notice: string | null;
+    })
   | { kind: "denied"; message: string }
   | { kind: "error"; message: string };
 
@@ -82,26 +114,50 @@ function ResultsTable({ testId, rows, showPoints, showRecords, placeColumn }: Re
 export function RaceResultsReviewPage({ meetingId, raceId }: RaceResultsReviewPageProps) {
   const [page, setPage] = useState<PageState>({ kind: "loading" });
 
+  const { writesBlocked } = useLiveStatus();
+  /** Only the newest reload may update the page. */
+  const requestNo = useRef(0);
+  const saving = useRef(false);
+
+  const fetchData = useCallback(async (): Promise<ReviewData> => {
+    const race = await fetchRace(raceId);
+    const isPoints = race.discipline === "points";
+    const [results, startList, points, finish] = await Promise.all([
+      fetchRaceResults(raceId),
+      fetchStartList(raceId),
+      isPoints ? fetchPointsRace(raceId) : null,
+      isPoints ? null : fetchFinishOrder(raceId),
+    ]);
+    return { race, results, startList, points, finish };
+  }, [raceId]);
+
   const load = useCallback(async () => {
+    const request = ++requestNo.current;
     try {
       const auth = await fetchAuthMe();
       if (!inScope(auth, meetingId)) {
         setPage({ kind: "denied", message: "This meeting is outside your session scope." });
         return;
       }
-      const [race, results] = await Promise.all([fetchRace(raceId), fetchRaceResults(raceId)]);
-      if (race.meetingId !== meetingId) {
+      const [data, categories] = await Promise.all([
+        fetchData(),
+        fetchMeetingCategories(meetingId),
+      ]);
+      if (request !== requestNo.current) return;
+      if (data.race.meetingId !== meetingId) {
         setPage({ kind: "denied", message: "This race is outside your meeting scope." });
         return;
       }
-      setPage({ kind: "ok", race, results });
+      const roles = effectiveOfficialRoles(auth);
+      setPage({ kind: "ok", ...data, roles, categories: categories.categories, notice: null });
     } catch (error) {
+      if (request !== requestNo.current) return;
       setPage({
         kind: "error",
         message: isApiError(error) ? error.message : "Unable to load results",
       });
     }
-  }, [meetingId, raceId]);
+  }, [meetingId, fetchData]);
 
   useEffect(() => {
     const run = async () => {
@@ -109,6 +165,37 @@ export function RaceResultsReviewPage({ meetingId, raceId }: RaceResultsReviewPa
     };
     void run();
   }, [load]);
+
+  /** Reload the server copy in place; correction drafts keep their own state (SPEC.md 6.4). */
+  const refresh = useCallback(
+    async (own: boolean) => {
+      const request = ++requestNo.current;
+      try {
+        const data = await fetchData();
+        if (request !== requestNo.current) return;
+        setPage((current) => {
+          if (current.kind !== "ok") return current;
+          const changed = data.results.resultsVersion !== current.results.resultsVersion;
+          const notice = own
+            ? null
+            : changed
+              ? "Another official changed this race. The page shows the new results; check them before signing off."
+              : current.notice;
+          return { ...current, ...data, notice };
+        });
+      } catch {
+        // Keep the current view: the connection indicator shows the problem, and sign-off
+        // still checks the results version.
+      }
+    },
+    [fetchData],
+  );
+
+  useLiveUpdates(() => {
+    if (page.kind === "ok" && !saving.current) {
+      void refresh(false);
+    }
+  });
 
   if (page.kind === "loading") {
     return (
@@ -129,7 +216,10 @@ export function RaceResultsReviewPage({ meetingId, raceId }: RaceResultsReviewPa
     );
   }
 
-  const { race, results } = page;
+  const { race, results, startList, points, finish, roles, categories, notice } = page;
+  const categoryName = (id: string): string => categories.find((c) => c.id === id)?.name ?? id;
+  const canCorrect =
+    roles.includes("pc") && ["racing", "provisional", "corrected"].includes(race.status);
   const showPoints = race.discipline === "points";
   const showRecords = race.discipline === "1500m";
   const { recordCheck } = results;
@@ -147,6 +237,31 @@ export function RaceResultsReviewPage({ meetingId, raceId }: RaceResultsReviewPa
           <a href={`/meetings/${meetingId}/races/${raceId}/start-list`}>Start list</a>
         </p>
       </header>
+
+      {notice ? (
+        <p className="status__body status__body--error" role="alert" data-testid="results-notice">
+          {notice}
+        </p>
+      ) : null}
+
+      <OfflineNotice />
+
+      <SignOffPanel
+        // New results clear any ticked confirmation: it was given for the old ones.
+        key={results.resultsVersion}
+        race={race}
+        results={results}
+        roles={roles}
+        onChanged={(next) => {
+          if (next) {
+            setPage({ ...page, results: next.results, notice: next.notice });
+            // The entries, sprints and orders changed too, not only the results.
+            void refresh(false);
+          } else {
+            void load();
+          }
+        }}
+      />
 
       {recordCheck.message ? (
         <p className="status__body" role="note" data-testid="record-check-note">
@@ -215,6 +330,21 @@ export function RaceResultsReviewPage({ meetingId, raceId }: RaceResultsReviewPa
           ))}
         </>
       )}
+
+      <ReviewSections
+        raceId={raceId}
+        race={race}
+        startList={startList}
+        points={points}
+        finish={finish}
+        categoryName={categoryName}
+        canCorrect={canCorrect}
+        writesBlocked={writesBlocked}
+        onSaving={(next) => {
+          saving.current = next;
+        }}
+        onSaved={() => refresh(true)}
+      />
     </div>
   );
 }

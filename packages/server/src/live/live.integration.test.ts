@@ -275,6 +275,39 @@ describe("live snapshot and events (SPEC.md 6.3)", () => {
     expect(text).toMatch(/id: [^-\n]+-2\nevent: status\.updated\ndata: \{"eventNo":1\}/);
   });
 
+  it("tells screens to reload after a records import, but not after a dry run (#470)", async () => {
+    const { db, keys, base } = await setup();
+    const meeting = seedMeeting(db);
+    const { cookie } = await login(db, keys, meeting.id, ["race_secretary"]);
+    const stream = await openStream(`${base}/api/v1/live/${meeting.id}/events`, { cookie });
+    const csv = [
+      "Men's 1500m (Rolling Start)",
+      "Category,Time,Competitor,Province,Location,Date",
+      "Elite,1:50.00,Synthetic Holder,WC,Velodrome A,2020-01-15",
+    ].join("\n");
+    for (const query of ["?dry_run=true", ""]) {
+      const response = await fetch(`${base}/api/v1/meetings/${meeting.id}/records/import${query}`, {
+        method: "POST",
+        headers: {
+          cookie,
+          [IDEMPOTENCY_KEY_HEADER]: `rec${query.length}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          fileName: "synthetic.csv",
+          fileBase64: Buffer.from(csv, "utf8").toString("base64"),
+          scope: "national",
+          sheetGender: "M",
+        }),
+      });
+      expect(response.status).toBe(200);
+    }
+    // The first event of the stream is the commit: the dry run sent nothing.
+    const text = await stream.until("event: results.updated");
+    expect(text).toMatch(/id: [^-\n]+-1\nevent: results\.updated/);
+    await stream.cancel();
+  });
+
   it("sends a heartbeat on the configured interval", async () => {
     const { db, keys, base } = await setup({ heartbeatMs: 40 });
     const meeting = seedMeeting(db);

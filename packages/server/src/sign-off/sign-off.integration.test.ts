@@ -582,4 +582,111 @@ describe("Sign-off, reopen and race state rules (issue #38, server slice)", () =
       db.close();
     }
   });
+
+  it("keeps the reason of every correction in the audit log, and refuses a blank one", async () => {
+    const ctx = await setup();
+    const { app, db, race, pc, riders: r } = ctx;
+    try {
+      await provisionalRace(ctx);
+      const write = (
+        method: "PUT" | "POST" | "PATCH",
+        url: string,
+        payload: object,
+        version?: number,
+      ) =>
+        app.inject({
+          method,
+          url: `/api/v1/races/${race.id}/${url}`,
+          headers: {
+            cookie: pc,
+            [IDEMPOTENCY_KEY_HEADER]: key(),
+            ...(version === undefined ? {} : { [IF_MATCH_HEADER]: String(version) }),
+          },
+          payload,
+        });
+      const places = {
+        firstEntryId: r["11"],
+        secondEntryId: r["12"],
+        thirdEntryId: null,
+        fourthEntryId: null,
+      };
+      expect((await write("PUT", "sprints/1", { ...places, reason: "  " }, 0)).statusCode).toBe(
+        400,
+      );
+      expect(
+        (await write("PUT", "sprints/1", { ...places, reason: "Sprint sheet" }, 0)).statusCode,
+      ).toBe(200);
+      const lap = await write("POST", "lap-events", {
+        entryId: r["13"],
+        delta: 1,
+        reason: "Missed lap",
+      });
+      expect(lap.statusCode).toBe(201);
+      const lapId = (lap.json() as { id: string }).id;
+      expect((await write("POST", `lap-events/${lapId}/void`, { reason: "" })).statusCode).toBe(
+        400,
+      );
+      expect(
+        (await write("POST", `lap-events/${lapId}/void`, { reason: "Wrong rider" })).statusCode,
+      ).toBe(200);
+      const order = ["12", "11", "13", "14"].map((n) => r[n]!);
+      expect(
+        (await write("PUT", "final-lap-order", { entryIds: order, reason: "Photo finish" }, 1))
+          .statusCode,
+      ).toBe(200);
+      expect(
+        (await write("PATCH", `riders/${r["14"]}/status`, { status: "DSQ", reason: "Jury" }, 0))
+          .statusCode,
+      ).toBe(200);
+
+      const reasons = db
+        .prepare(
+          `SELECT action, reason FROM AuditLog WHERE race_id = ? AND reason IS NOT NULL ORDER BY id`,
+        )
+        .all(race.id);
+      expect(reasons).toEqual([
+        { action: "sprint.put", reason: "Sprint sheet" },
+        { action: "lap_event.create", reason: "Missed lap" },
+        { action: "lap_event.void", reason: "Wrong rider" },
+        { action: "final_lap_order.put", reason: "Photo finish" },
+        { action: "start_list.rider_status", reason: "Jury" },
+      ]);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("rescores a Points Race when a rider status changes, raising results_version once", async () => {
+    const ctx = await setup();
+    const { app, db, race, referee, riders: r } = ctx;
+    try {
+      await provisionalRace(ctx);
+      const places = () =>
+        Object.fromEntries(
+          (
+            db
+              .prepare(
+                `SELECT entry_id AS id, overall_place AS place, status FROM RaceResult WHERE race_id = ?`,
+              )
+              .all(race.id) as Array<{ id: string; place: number | null; status: string | null }>
+          ).map((row) => [row.id, [row.place, row.status]]),
+        );
+      expect(places()[r["11"]!]).toEqual([1, null]);
+      const before = resultsVersion(db, race.id);
+      const res = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/races/${race.id}/riders/${r["11"]}/status`,
+        headers: { cookie: referee, [IDEMPOTENCY_KEY_HEADER]: key(), [IF_MATCH_HEADER]: "0" },
+        payload: { status: "DSQ" },
+      });
+      expect(res.statusCode).toBe(200);
+      expect(places()[r["11"]!]).toEqual([null, "DSQ"]);
+      expect(places()[r["12"]!]).toEqual([1, null]);
+      expect(resultsVersion(db, race.id)).toBe(before + 1);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
 });

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { UuidSchema } from "./common.js";
+import { ChangedByRoleSchema, CorrectionReasonSchema, UuidSchema } from "./common.js";
 import { CategoryIdSchema } from "./categories.js";
 
 /** Longest winner's time accepted: 24 hours, as integer milliseconds. */
@@ -21,6 +21,7 @@ export const PutFinishOrderInputSchema = z
   .object({
     entries: z.array(FinishOrderRowInputSchema),
     version: z.number().int().nonnegative().optional(),
+    reason: CorrectionReasonSchema.optional(),
   })
   .superRefine((value, ctx) => {
     const seen = new Set<string>();
@@ -69,6 +70,7 @@ export const PutWinnerTimeInputSchema = z
     overallMs: WinnerTimeMsSchema.nullable(),
     categoryWinners: z.array(CategoryWinnerTimeInputSchema).optional(),
     version: z.number().int().nonnegative().optional(),
+    reason: CorrectionReasonSchema.optional(),
   })
   .superRefine((value, ctx) => {
     const ids = (value.categoryWinners ?? []).map((row) => row.categoryId);
@@ -109,6 +111,9 @@ export const FinishOrderResponseSchema = z.object({
   finishOrderVersion: z.number().int().nonnegative(),
   winnerTimeVersion: z.number().int().nonnegative(),
   resultsVersion: z.number().int().nonnegative(),
+  /** Sent on reads and on a 409, not in the answer to a save. */
+  finishOrderChangedByRole: ChangedByRoleSchema.optional(),
+  winnerTimeChangedByRole: ChangedByRoleSchema.optional(),
   entries: z.array(FinishOrderRowSchema),
   winnerTime: z.object({
     overall: WinnerTimeEntrySchema,

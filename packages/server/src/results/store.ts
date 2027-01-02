@@ -53,6 +53,7 @@ export function replaceRaceResults(
   db: SqliteDatabase,
   raceId: string,
   results: ComputedRaceResult[],
+  options: { bumpVersion?: boolean } = {},
 ): void {
   if (!getRaceById(db, raceId)) {
     throw new RaceWriteError("not_found", 404, "Race not found");
@@ -126,9 +127,11 @@ export function replaceRaceResults(
         now,
       );
     });
-    db.prepare(
-      `UPDATE Race SET results_version = results_version + 1, updated_at = ? WHERE id = ?`,
-    ).run(now, raceId);
+    if (options.bumpVersion !== false) {
+      db.prepare(
+        `UPDATE Race SET results_version = results_version + 1, updated_at = ? WHERE id = ?`,
+      ).run(now, raceId);
+    }
   })();
 }
 

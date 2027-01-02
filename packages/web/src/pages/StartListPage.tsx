@@ -8,6 +8,8 @@ import {
   type StartListEntryOfficial,
   type StartListResponse,
 } from "@tcs/shared";
+import { OfflineNotice } from "../components/OfflineNotice";
+import { useLiveStatus } from "../live/liveContext";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import {
   closeStartList,
@@ -116,6 +118,7 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
   const [rowError, setRowError] = useState<{ entryId: string; message: string } | null>(null);
   const [focusTick, setFocusTick] = useState(0);
   const [pending, setPending] = useState(false);
+  const { writesBlocked } = useLiveStatus();
   const [draggingEntryId, setDraggingEntryId] = useState<string | null>(null);
   const [dropPreview, setDropPreview] = useState<PointerDropHit | null>(null);
   const idempotencyBindingRef = useRef<IdempotentWriteBinding | null>(null);
@@ -545,6 +548,7 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
         </p>
         {note ? <p className="start-list-note">{note}</p> : null}
       </header>
+      <OfflineNotice />
 
       {canManage ? (
         <div className="start-list-toolbar">
@@ -552,7 +556,7 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
             <button
               type="button"
               className="button button--small"
-              disabled={pending}
+              disabled={pending || writesBlocked}
               onClick={() => void saveList(true)}
             >
               Add {missingCount} rider{missingCount === 1 ? "" : "s"}
@@ -562,7 +566,7 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
             <button
               type="button"
               className="button button--small"
-              disabled={pending || !dirty}
+              disabled={pending || writesBlocked || !dirty}
               onClick={() => void saveList(false)}
             >
               Save
@@ -572,7 +576,7 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
             <button
               type="button"
               className="button button--small button--secondary"
-              disabled={pending}
+              disabled={pending || writesBlocked}
               onClick={() => void toggleClose(!closed)}
             >
               {closed ? "Reopen" : "Close"}

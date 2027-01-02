@@ -28,6 +28,7 @@ import {
   readIdempotencyKey,
   sendSafeWriteOutcome,
 } from "../safe-write/index.js";
+import { rescoreRacesAfterRecordsChange } from "../results/recompute.js";
 import { listCategories } from "../entries/store.js";
 import { RecordWriteError } from "./errors.js";
 import {
@@ -377,6 +378,7 @@ export async function registerRecordRoutes(
           );
         }
 
+        let rescoredEvents: number[] = [];
         const outcome = executeIdempotentWrite({
           db,
           sessionId: auth.sessionId,
@@ -384,14 +386,17 @@ export async function registerRecordRoutes(
           method: "POST",
           path: importPath,
           body: importBody,
-          apply: () =>
-            commitParsedRecordsImport(db, {
+          apply: () => {
+            const committed = commitParsedRecordsImport(db, {
               meetingId: importArgs.meetingId,
               fileName: importArgs.fileName,
               scope: importArgs.scope,
               province: importArgs.province,
               records: parsed.records,
-            }),
+            });
+            rescoredEvents = rescoreRacesAfterRecordsChange(db, meeting.id);
+            return committed;
+          },
           buildAudit: (after) => ({
             meetingId: meeting.id,
             actor: auditActorFromOfficialRequest(request, "import_entries_or_records"),
@@ -402,6 +407,7 @@ export async function registerRecordRoutes(
               importedCount: after.importedCount,
               replacedCount: after.replacedCount,
               scope: parsedBody.data.scope,
+              rescoredEvents,
             },
           }),
           successStatus: 200,
@@ -507,6 +513,7 @@ export async function registerRecordRoutes(
       const mappingPath = `/api/v1/meetings/${meeting.id}/records/mapping`;
 
       try {
+        let rescoredEvents: number[] = [];
         const outcome = executeIdempotentWrite({
           db,
           sessionId: auth.sessionId,
@@ -516,6 +523,7 @@ export async function registerRecordRoutes(
           body: request.body ?? {},
           apply: () => {
             saveMeetingRecordMappings(db, meeting.id, parsed.data.mappings, parsed.data.version);
+            rescoredEvents = rescoreRacesAfterRecordsChange(db, meeting.id);
             return RecordsMappingPutResponseSchema.parse(
               buildRecordsMappingResponse(db, meeting.id, categories),
             );
@@ -526,7 +534,7 @@ export async function registerRecordRoutes(
             action: "records.mapping.update",
             entity: "meeting",
             entityId: meeting.id,
-            after: { mappingCount: after.mappings.length },
+            after: { mappingCount: after.mappings.length, rescoredEvents },
           }),
           successStatus: 200,
         });

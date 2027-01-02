@@ -21,9 +21,12 @@ import {
   voidLapEvent,
 } from "../api";
 import { PointsRaceList } from "../components/PointsRaceList";
+import { OfflineNotice } from "../components/OfflineNotice";
+import { useLiveStatus, useLiveUpdates } from "../live/liveContext";
 import { DraftConflictPanel, NotConfirmedPanel, NotSavedBadge } from "../components/DraftPanels";
 import { TableScroll } from "../components/TableScroll";
 import {
+  changedByMessage,
   deleteDraft,
   draftKey,
   isNoAnswerError,
@@ -34,6 +37,7 @@ import {
 import { disciplineLabel } from "../lib/disciplineLabel";
 import { effectiveOfficialRoles } from "../lib/entryPermissions";
 import { newIdempotencyKey } from "../lib/idempotency";
+import { canTakeSprintOrLap } from "../lib/pointsRaceRiders";
 import {
   appendToOrder,
   canEnterSprintsAndFinalLap,
@@ -77,6 +81,8 @@ function errorText(error: unknown, fallback: string): string {
   return isApiError(error) ? error.message : fallback;
 }
 
+type PendingLap = { entryId: string; delta: 1 | -1; key: string };
+
 /**
  * Judge / Judge Referee / PC phone screen for Points Race entry (SPEC.md 6.5 B, 4.2):
  * intermediate sprints, lap gains and losses, and the full final-lap order.
@@ -97,6 +103,9 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
   /** A save that got no answer: shown as "Not confirmed" with a retry on the same key. */
   const [notConfirmed, setNotConfirmed] = useState<{ retry: () => void } | null>(null);
   const [conflictMessage, setConflictMessage] = useState<string | null>(null);
+  /** A lap gain or loss sent but not confirmed; kept across a reload with its key (issue #463). */
+  const [pendingLap, setPendingLap] = useState<PendingLap | null>(null);
+  const { writesBlocked } = useLiveStatus();
   /** One idempotency key per distinct payload, so a retry after a dropped reply is safe. */
   const keys = useRef(new Map<string, string>());
 
@@ -152,6 +161,7 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
       const storedOrder = loadDraft<string[]>(draftKey("points-order", raceId));
       setOrderDraft(storedOrder ? storedOrder.values : null);
       setOrderBase(storedOrder ? storedOrder.baseVersion : null);
+      setPendingLap(loadDraft<PendingLap>(draftKey("points-lap-pending", raceId))?.values ?? null);
     } catch (error) {
       setPage({ kind: "error", message: errorText(error, "Unable to load Points Race entry") });
     }
@@ -163,6 +173,16 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
     };
     void run();
   }, [load]);
+
+  // A live update reloads the server copy only. Drafts live in their own state and storage, so
+  // they are never overwritten; a moved server copy shows beside the draft (SPEC.md 6.4).
+  useLiveUpdates(() => {
+    if (page.kind !== "ok" || busy) return;
+    void refresh().then(
+      (data) => setPage((current) => (current.kind === "ok" ? { ...current, ...data } : current)),
+      () => undefined,
+    );
+  });
 
   const riders = useMemo(() => {
     if (page.kind !== "ok") return [];
@@ -209,7 +229,7 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
   const intermediateLaps = points.sprintLaps.slice(0, -1);
   const finalOrder = orderDraft ?? points.finalLapOrder.entryIds;
   const orderDirty = !sameList(finalOrder, points.finalLapOrder.entryIds);
-  const onTrack = riders.filter((r) => r.status === null);
+  const onTrack = riders.filter(canTakeSprintOrLap);
   const orderConflict =
     orderDirty && orderDraft !== null && (orderBase ?? 0) !== points.finalLapOrder.version;
   const missing = onTrack.filter((r) => !finalOrder.includes(r.entryId));
@@ -246,7 +266,12 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
     action: () => Promise<unknown>,
     success: string,
     onSaved?: () => void,
+    onFailed?: () => void,
   ): Promise<boolean> => {
+    if (writesBlocked) {
+      setNotice({ kind: "error", text: "Offline — not saved. Nothing was sent." });
+      return false;
+    }
     setBusy(true);
     setNotice(null);
     setNotConfirmed(null);
@@ -261,9 +286,10 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
     } catch (error) {
       if (isNoAnswerError(error)) {
         // Drafts stay; the retry reuses the same idempotency key (keyFor is payload-keyed).
-        setNotConfirmed({ retry: () => void run(action, success, onSaved) });
+        setNotConfirmed({ retry: () => void run(action, success, onSaved, onFailed) });
         return false;
       }
+      onFailed?.();
       if (isApiError(error) && error.status === 409) {
         try {
           const data = await refresh();
@@ -372,14 +398,27 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
     );
   };
 
-  const addLap = (delta: 1 | -1) => {
-    if (!lapRider) return;
-    const body = { entryId: lapRider, delta } as const;
-    const count = points.lapEvents.length;
+  const sendLap = (lap: PendingLap) => {
     void run(
-      () => createLapEvent(raceId, body, keyFor("lap", { ...body, count })),
-      `${delta === 1 ? "Lap gain" : "Lap loss"} recorded for ${label(lapRider)}.`,
+      () => createLapEvent(raceId, { entryId: lap.entryId, delta: lap.delta }, lap.key),
+      `${lap.delta === 1 ? "Lap gain" : "Lap loss"} recorded for ${label(lap.entryId)}.`,
+      clearPendingLap,
+      clearPendingLap,
     );
+  };
+
+  const clearPendingLap = () => {
+    deleteDraft(draftKey("points-lap-pending", raceId));
+    setPendingLap(null);
+  };
+
+  const addLap = (delta: 1 | -1) => {
+    if (!lapRider || pendingLap || writesBlocked) return;
+    // Stored before sending: after a reload the retry reuses this key, so it cannot save twice.
+    const lap: PendingLap = { entryId: lapRider, delta, key: newIdempotencyKey() };
+    saveDraft(draftKey("points-lap-pending", raceId), lap, 0);
+    setPendingLap(lap);
+    sendLap(lap);
   };
 
   const riderPad = ({
@@ -434,11 +473,18 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
           </p>
         ) : null}
       </div>
+      <OfflineNotice />
       {notConfirmed ? (
         <NotConfirmedPanel
           testId="points-not-confirmed"
-          disabled={busy}
+          disabled={busy || writesBlocked}
           onRetry={notConfirmed.retry}
+        />
+      ) : pendingLap && !busy ? (
+        <NotConfirmedPanel
+          testId="points-not-confirmed"
+          disabled={writesBlocked}
+          onRetry={() => sendLap(pendingLap)}
         />
       ) : null}
       {!open ? (
@@ -528,9 +574,7 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
             {conflict ? (
               <DraftConflictPanel
                 testId={`sprint-${sprintNo}-conflict`}
-                message={
-                  conflictMessage ?? "This was changed by another official; reload and check"
-                }
+                message={changedByMessage(saved?.changedByRole, conflictMessage)}
                 disabled={busy}
                 draft={<p>{slots.map((id, k) => `${PLACE_LABELS[k]} ${label(id)}`).join(" · ")}</p>}
                 server={
@@ -559,7 +603,7 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
                   <button
                     type="button"
                     className="button"
-                    disabled={busy || !dirty || conflict}
+                    disabled={busy || writesBlocked || !dirty || conflict}
                     data-testid={`sprint-${sprintNo}-save`}
                     onClick={() => saveSprint(sprintNo)}
                   >
@@ -675,7 +719,7 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
         {orderConflict ? (
           <DraftConflictPanel
             testId="final-conflict"
-            message={conflictMessage ?? "This was changed by another official; reload and check"}
+            message={changedByMessage(points.finalLapOrder.changedByRole, conflictMessage)}
             disabled={busy}
             draft={<OrderList ids={finalOrder} label={label} />}
             server={<OrderList ids={points.finalLapOrder.entryIds} label={label} />}
@@ -698,7 +742,7 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
               <button
                 type="button"
                 className="button"
-                disabled={busy || !orderDirty || orderConflict}
+                disabled={busy || writesBlocked || !orderDirty || orderConflict}
                 data-testid="final-save"
                 onClick={saveOrder}
               >
@@ -757,7 +801,7 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
             <button
               type="button"
               className="button"
-              disabled={busy || !lapRider || !open}
+              disabled={busy || writesBlocked || Boolean(pendingLap) || !lapRider || !open}
               data-testid="lap-gain"
               onClick={() => addLap(1)}
             >
@@ -766,7 +810,7 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
             <button
               type="button"
               className="button button--secondary"
-              disabled={busy || !lapRider || !open}
+              disabled={busy || writesBlocked || Boolean(pendingLap) || !lapRider || !open}
               data-testid="lap-loss"
               onClick={() => addLap(-1)}
             >
@@ -785,7 +829,7 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
                       <button
                         type="button"
                         className="button button--secondary"
-                        disabled={busy}
+                        disabled={busy || writesBlocked}
                         onClick={() =>
                           void run(
                             () => voidLapEvent(raceId, event.id, keyFor("void", event.id)),
