@@ -1,6 +1,7 @@
 import type { RaceResponse } from "@tcs/shared";
 import { useEffect, useState } from "react";
 import { fetchRaces } from "../api";
+import { raceStatusLabel } from "../lib/disciplineLabel";
 
 /**
  * Race picker (SPEC.md 6.5 B): the meeting's Points races with their state,
@@ -40,14 +41,14 @@ export function PointsRaceList({
           <li key={race.id}>
             {race.id === currentRaceId ? (
               <strong aria-current="page">
-                Event {race.eventNo} {race.raceGroup} — {race.status}
+                Event {race.eventNo} {race.raceGroup} — {raceStatusLabel(race.status)}
               </strong>
             ) : (
               <a
                 className="button button--secondary"
                 href={`/meetings/${meetingId}/races/${race.id}/points-entry`}
               >
-                Event {race.eventNo} {race.raceGroup} — {race.status}
+                Event {race.eventNo} {race.raceGroup} — {raceStatusLabel(race.status)}
               </a>
             )}
           </li>

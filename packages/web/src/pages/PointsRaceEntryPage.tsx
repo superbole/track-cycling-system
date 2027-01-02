@@ -235,26 +235,39 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
   const missing = onTrack.filter((r) => !finalOrder.includes(r.entryId));
 
   const moveToProvisional = async (acknowledge: boolean) => {
+    if (writesBlocked) return;
     setBusy(true);
     setNotice(null);
+    setNotConfirmed(null);
     try {
       const payload = {
         status: "provisional" as const,
         ...(acknowledge ? { acknowledgeWarnings: true } : {}),
       };
-      await updateRaceStatus(
-        raceId,
-        payload,
-        keyFor(`provisional-${race.version}`, payload),
-        race.version,
+      await withSaveTimeout(
+        updateRaceStatus(
+          raceId,
+          payload,
+          keyFor(`provisional-${race.version}`, payload),
+          race.version,
+        ),
       );
       setOfferAcknowledge(false);
       const data = await refresh();
       setPage({ kind: "ok", auth, ...data });
       setNotice({ kind: "ok", text: "Race moved to provisional." });
     } catch (error) {
-      if (isApiError(error) && error.code === "results_incomplete") {
-        setOfferAcknowledge(true);
+      setOfferAcknowledge(isApiError(error) && error.code === "results_incomplete");
+      if (isNoAnswerError(error)) {
+        setNotConfirmed({ retry: () => void moveToProvisional(acknowledge) });
+        return;
+      }
+      if (isApiError(error) && error.status === 409) {
+        // Someone else may have changed the race: show its state now.
+        await refresh().then(
+          (data) => setPage({ kind: "ok", auth, ...data }),
+          () => undefined,
+        );
       }
       setNotice({ kind: "error", text: errorText(error, "Could not change the race status.") });
     } finally {
@@ -420,6 +433,18 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
     setPendingLap(lap);
     sendLap(lap);
   };
+
+  /** Work kept only on this phone would be missing from the provisional result. */
+  const unsaved =
+    orderDirty ||
+    pendingLap !== null ||
+    Object.entries(drafts).some(([sprintNo, slots]) => {
+      const saved = points.sprints.find((s) => s.sprintNo === Number(sprintNo));
+      const places = saved
+        ? [saved.firstEntryId, saved.secondEntryId, saved.thirdEntryId, saved.fourthEntryId]
+        : EMPTY_SLOTS;
+      return !sameList(slots, places);
+    });
 
   const riderPad = ({
     onPick,
@@ -652,7 +677,7 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
               onDrop={(event) => {
                 event.preventDefault();
                 if (dragId && dragId !== id) {
-                  setOrderDraft(placeInOrder(finalOrder, dragId, index + 1));
+                  setOrder(placeInOrder(finalOrder, dragId, index + 1));
                 }
                 setDragId(null);
               }}
@@ -765,20 +790,22 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
             <button
               type="button"
               className="button"
-              disabled={busy || orderDirty}
+              disabled={busy || writesBlocked || unsaved}
               data-testid="points-provisional"
               onClick={() => void moveToProvisional(false)}
             >
               Move to provisional
             </button>
           </p>
-          {orderDirty ? <p className="status__body">Save the final-lap order first.</p> : null}
+          {unsaved ? (
+            <p className="status__body">Save or clear your unsaved changes first.</p>
+          ) : null}
           {offerAcknowledge ? (
             <p>
               <button
                 type="button"
                 className="button button--secondary"
-                disabled={busy}
+                disabled={busy || writesBlocked || unsaved}
                 data-testid="points-provisional-anyway"
                 onClick={() => void moveToProvisional(true)}
               >
