@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { SEED_PATH, type SeedData } from "./global-setup";
-import { checkPage, trackConsoleErrors } from "./checks";
+import { checkPage, expectWithinViewportWidth, trackConsoleErrors } from "./checks";
 
 const { meetingId, pointsRaceId } = JSON.parse(readFileSync(SEED_PATH, "utf8")) as SeedData;
 
@@ -51,9 +51,41 @@ test.describe("Rider status panel (#35)", () => {
 
       await checkPage(page, testInfo, {
         name: "rider-status",
-        keyControls: [panel.getByRole("button", { name: "Apply" })],
+        keyControls: [
+          panel.getByRole("button", { name: "Apply" }),
+          panel.getByRole("combobox"),
+          panel.getByRole("textbox"),
+          panel.getByRole("spinbutton"),
+        ],
         errors,
       });
+
+      // Layout (#437): nothing in a row overlaps or sticks out, and all seven codes are readable.
+      const overlaps = await panel.locator("li").evaluateAll((rows) =>
+        rows.flatMap((item) => {
+          const outer = item.getBoundingClientRect();
+          const boxes = Array.from(item.children).map((child) => child.getBoundingClientRect());
+          return boxes.flatMap((a, i) => [
+            ...(a.left < outer.left + 8 || a.right > outer.right - 8 ? ["edge"] : []),
+            ...boxes
+              .slice(i + 1)
+              .filter(
+                (b) =>
+                  a.left < b.right - 1 &&
+                  b.left < a.right - 1 &&
+                  a.top < b.bottom - 1 &&
+                  b.top < a.bottom - 1,
+              )
+              .map(() => "overlap"),
+          ]);
+        }),
+      );
+      expect(overlaps).toEqual([]);
+      const legend = page.getByTestId("status-legend").locator("dl > div");
+      await expect(legend).toHaveCount(7);
+      // SPEC.md 4.5: DNS is for the Judge Referee, not the Race Secretary.
+      await expect(page.getByTestId("status-legend-DNS")).toContainText("Judge Referee before");
+      for (const item of await legend.all()) await expectWithinViewportWidth(page, item);
 
       // Change WBC to DNF, then clear both.
       await page.getByLabel(`Status for rider ${first}`).selectOption("DNF");
