@@ -935,6 +935,11 @@ body {
   vertical-align: top;
 }
 
+/* Long record texts wrap in a column wide enough to read. */
+.data-table__record {
+  min-width: 11rem;
+}
+
 .data-table th {
   color: var(--muted);
   font-size: 0.75rem;

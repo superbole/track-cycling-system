@@ -100,7 +100,14 @@ function ResultsTable({ testId, rows, showPoints, showRecords, placeColumn }: Re
               </td>
               {showPoints ? <td data-label="Points">{row.totalPoints ?? "–"}</td> : null}
               {showRecords ? <td data-label="Time">{formatWinnerTime(row.winnerTimeMs)}</td> : null}
-              {showRecords ? <td data-label="Record">{recordCell(row)}</td> : null}
+              {showRecords ? (
+                <td
+                  data-label="Record"
+                  className={row.recordFlag ? "data-table__record" : undefined}
+                >
+                  {recordCell(row)}
+                </td>
+              ) : null}
               <td data-label="Status">{row.status ?? ""}</td>
             </tr>
           ))}
