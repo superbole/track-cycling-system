@@ -95,6 +95,10 @@ COPY --from=build --chown=tcs:tcs /app/packages/web/dist ./packages/web/dist
 COPY --from=build --chown=tcs:tcs /app/packages/server/migrations ./packages/server/migrations
 COPY docs/sample-entries.csv ./docs/sample-entries.csv
 
+# Shown on /api/v1/health, so the staging tests know the new build is running.
+ARG TCS_REVISION=""
+ENV TCS_REVISION=$TCS_REVISION
+
 # Links the published package to this repository on GHCR.
 LABEL org.opencontainers.image.source="https://github.com/superbole/track-cycling-system"
 
