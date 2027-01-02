@@ -320,6 +320,7 @@ describe("RaceResultsReviewPage", () => {
     expect(table.getByText("1:49.80")).toBeTruthy();
     expect(table.getByText(/Record\? — awaiting sign-off \(National record broken\)/)).toBeTruthy();
     expect(screen.queryByTestId("record-check-note")).toBeNull();
+    expect(screen.queryByTestId("record-province-note")).toBeNull();
   });
 
   it("shows why a 1500m was not checked against records", async () => {
@@ -339,6 +340,21 @@ describe("RaceResultsReviewPage", () => {
     });
     render(<RaceResultsReviewPage meetingId={meetingId} raceId={raceId} />);
     await waitFor(() => expect(screen.getByTestId("record-check-note").textContent).toBe(message));
+  });
+
+  it("shows officials when the provincial record was not checked (#524)", async () => {
+    const note = "Provincial record not checked: no province entered for #101";
+    vi.mocked(api.fetchRaceResults).mockResolvedValue({
+      ...results,
+      recordCheck: {
+        status: "checked",
+        message: null,
+        provincialMessage: note,
+        pendingSignOff: false,
+      },
+    });
+    render(<RaceResultsReviewPage meetingId={meetingId} raceId={raceId} />);
+    expect((await screen.findByTestId("record-province-note")).textContent).toBe(note);
     expect(screen.queryByTestId("record-pending")).toBeNull();
   });
 

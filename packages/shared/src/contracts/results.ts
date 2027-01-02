@@ -66,6 +66,8 @@ export const RECORD_CHECK_STATUSES = [
 export const RecordCheckSchema = z.object({
   status: z.enum(RECORD_CHECK_STATUSES),
   message: z.string().nullable(),
+  /** Officials only: why the winner's provincial record was not checked (SPEC.md 4.4, #524). */
+  provincialMessage: z.string().optional(),
   /** True while any flagged row is still awaiting commissaire sign-off. */
   pendingSignOff: z.boolean(),
 });

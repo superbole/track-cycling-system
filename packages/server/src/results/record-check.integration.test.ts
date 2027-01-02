@@ -436,6 +436,41 @@ describe("1500m record check wired into results (issue #37)", () => {
       await putTime(ctx, rs, race.id, { overallMs: NATIONAL_MS - 1000 }, 0);
       const body = await results(ctx, rs, race.id);
       expect(body.overall.find((r) => r.overallPlace === 1)!.recordFlag, provinceOrClub).toBe(flag);
+      // Officials see when the provincial check was skipped (#524).
+      expect(body.recordCheck.message).toBeNull();
+      expect(body.recordCheck.provincialMessage).toBe(
+        flag !== "none"
+          ? undefined
+          : provinceOrClub === ""
+            ? "Provincial record not checked: no province entered for #31"
+            : `Provincial record not checked: “${provinceOrClub}” is not a province with loaded records`,
+      );
+    }
+  });
+
+  it("says nothing about the province when no provincial check was missed (#524)", async () => {
+    const provincial = {
+      scope: "provincial",
+      province: "Province A",
+      timeMs: NATIONAL_MS,
+    } as const;
+    for (const [what, records, timeMs] of [
+      ["no provincial records", [], NATIONAL_MS + 1000],
+      ["only another category", [{ ...provincial, recordCategory: "U17" }], NATIONAL_MS + 1000],
+      [
+        "a national record anyway",
+        [{ ...provincial, recordCategory: "Elite" }],
+        NATIONAL_MS - 1000,
+      ],
+    ] as const) {
+      const ctx = await setup();
+      addRecord(ctx, { scope: "national", recordCategory: "Elite", timeMs: NATIONAL_MS });
+      for (const record of records) addRecord(ctx, record);
+      const { rs, judge, race, riders } = await racing1500(ctx, {}, "Club A");
+      await enterFinish(ctx, judge, race.id, riders);
+      expect((await results(ctx, rs, race.id)).recordCheck.provincialMessage, what).toBeUndefined();
+      await putTime(ctx, rs, race.id, { overallMs: timeMs }, 0);
+      expect((await results(ctx, rs, race.id)).recordCheck.provincialMessage, what).toBeUndefined();
     }
   });
 

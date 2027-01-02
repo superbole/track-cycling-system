@@ -14,6 +14,7 @@ import type { SqliteDatabase } from "../db/open.js";
 import { utcNowIso } from "../db/time.js";
 import { RaceWriteError } from "../races/errors.js";
 import { getRaceById, toRaceResponse } from "../races/store.js";
+import { provincialCheckNote } from "./scoring-records.js";
 
 type ResultDbRow = {
   id: string;
@@ -322,10 +323,15 @@ export function buildRaceResultsResponse(db: SqliteDatabase, raceId: string): Ra
     (g) => g.entryIds.length > 0,
   );
 
+  const provincialMessage =
+    recordCheck.status === "checked"
+      ? provincialCheckNote(db, race.meetingId, overall, categories)
+      : null;
+
   return {
     raceId,
     resultsVersion: versionRow?.v ?? 0,
-    recordCheck,
+    recordCheck: provincialMessage ? { ...recordCheck, provincialMessage } : recordCheck,
     overall,
     categories: groups.map((g) => ({
       categoryId: g.categoryId,
