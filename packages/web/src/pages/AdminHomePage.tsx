@@ -1,6 +1,18 @@
-import type { BackupStatusResponse, OfficialRole, WipeResponse } from "@tcs/shared";
+import type {
+  BackupStatusResponse,
+  MeetingResponse,
+  OfficialRole,
+  WipeResponse,
+} from "@tcs/shared";
 import { useEffect, useState } from "react";
-import { fetchAuthMe, fetchBackupStatus, fetchSetupStatus, isApiError, logout } from "../api";
+import {
+  fetchAuthMe,
+  fetchBackupStatus,
+  fetchMeetings,
+  fetchSetupStatus,
+  isApiError,
+  logout,
+} from "../api";
 import { BackupPanel } from "../components/BackupPanel";
 import { DemoRoleBanner } from "../components/DemoRoleBanner";
 import { WipePanel, WipeResult } from "../components/WipePanel";
@@ -12,6 +24,7 @@ type State =
       demoMode: boolean;
       demoRole: OfficialRole | null;
       empty: boolean;
+      meetings: Pick<MeetingResponse, "id" | "name">[];
       backup: BackupStatusResponse;
     }
   | { kind: "wiped"; result: WipeResponse }
@@ -46,9 +59,12 @@ export function AdminHomePage() {
           lastBackupAt: null,
           lastSecondaryCopyAt: null,
         }));
+        // Only for the branding links; the page works without them.
+        const meetings = await fetchMeetings().catch(() => []);
         if (!cancelled) {
           setState({
             kind: "ok",
+            meetings,
             demoMode: me.demoMode,
             demoRole: me.demoRole,
             empty: status.empty,
@@ -141,6 +157,11 @@ export function AdminHomePage() {
             <li>
               <a href="/admin/audit">Audit log</a>
             </li>
+            {state.meetings.map((meeting) => (
+              <li key={meeting.id}>
+                <a href={`/meetings/${meeting.id}/branding`}>Branding: {meeting.name}</a>
+              </li>
+            ))}
           </ul>
           <button
             className="button button--secondary"

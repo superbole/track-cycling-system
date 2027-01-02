@@ -147,7 +147,7 @@ Secrets never go in the image, the repo or logs.
 ### 2.4 Data persistence, backup and restore (decided 24 Dec 2026)
 
 - The SQLite file lives on a named Docker volume (for example `tcs-data`) mounted at `/data`, so restarts and upgrades keep data.
-- **Automatic backups:** a snapshot every 15 minutes during a meeting, after every sign-off (**design review**) and before every upgrade, kept as timestamped files in `/data/backups`, last 48 kept. Snapshots use SQLite's online backup API, so they are consistent in WAL mode.
+- **Automatic backups:** a snapshot every 15 minutes during a meeting, after every sign-off (**design review**) and before every upgrade, kept as timestamped files in `/data/backups`, last 48 kept. The newest backup from just before an update is kept as well, outside that count, until the next update (#529). Snapshots use SQLite's online backup API, so they are consistent in WAL mode.
 - **Second location (design review):** each backup is also copied to `TCS_BACKUP_DIR`, on a different disk. A backup kept only on the laptop's own disk is lost with the laptop. If the copy fails, the app keeps running and shows the System Admin a warning.
 - **Backup contents (design review):** a backup is a bundle of the SQLite snapshot, the QR signing key and the session secret. The keys are separate files, so a database snapshot alone does not include them. Bundles are written with file mode 600, and the USB drive should be encrypted.
 - **Restore:** `docker compose exec tcs npm run restore -- <backup-file>` (System Admin on the laptop). Restore stops writes, takes a backup of the current state, swaps the database, ends all sessions, then restarts. It is logged in the audit log of the restored database.
@@ -166,7 +166,7 @@ Secrets never go in the image, the repo or logs.
 ### 2.6 Which device owns a meeting (design review)
 
 - **One device runs a meeting and is the only authority for it.** For a race at the track that is the laptop; for a cloud pilot it is the cloud server. There is no two-way sync.
-- If a meeting is prepared in the cloud, it moves to the laptop once, at home, as a **setup bundle**: meeting, categories, officials and roles, riders and entries, programme, start lists and records. The bundle never contains tokens, sessions, signing keys or the audit log.
+- If a meeting is prepared in the cloud, it moves to the laptop once, at home, as a **setup bundle**: meeting, categories, officials and roles, riders and entries, programme, start lists, records and branding (#499). The bundle never contains tokens, sessions, signing keys or the audit log.
 - "Manual refresh of laptop cached server data" (section 5.6) means importing a newer setup bundle. It shows the changes before applying them, and is refused once any race in the meeting has gone past `start_list`.
 - **QR codes are generated on the device that will run the meeting**, after the import, because each QR contains that device's address and is signed with its key.
 
@@ -246,7 +246,7 @@ U23-within-Elite is a South African national-level-only sub-classification (not 
 | id | TEXT UUID | |
 | meeting_id | TEXT FK | |
 | event_no | INTEGER | Programme event number, global per meeting |
-| day | INTEGER nullable | |
+| day | INTEGER nullable | Day of the meeting, 1 for the first; at most the number of days in the meeting (400 `day_outside_meeting`, #516) |
 | discipline | TEXT enum | `points` \| `scratch` \| `1500m` |
 | round | TEXT nullable | e.g. "Final" |
 | race_group | TEXT | Display name of the group, e.g. "Elite & U23 Men" |
@@ -413,6 +413,13 @@ One person can hold several roles (several rows). These rows are the authority f
 | response_status, response_body | INTEGER, TEXT | Returned again on a retry |
 | created_at | TEXT | Removed after 24 hours |
 
+**DeviceProofNonce** — numbers already used in a device proof (section 5.2)
+
+| Field | Type | Notes |
+|---|---|---|
+| nonce | TEXT | Primary key |
+| created_at | TEXT | Never removed, except by a laptop wipe |
+
 **AuditLog** — append-only (section 8.3)
 
 | Field | Type | Notes |
@@ -498,7 +505,7 @@ The scoring engine is a pure TypeScript module with no I/O, fully unit-tested wi
   - **The commissaire must still sign off** before an equalled or broken record is officially marked. Until then the flag is shown as pending (e.g. "Record? — awaiting sign-off").
   - **Personal bests are not tracked in V1.**
   - **Only a full 1500 m counts (design review).** The check runs only when `Race.ridden_distance_m` is within 1 m of 1500. On a 457 m track, 1500 m rounds to 3 laps, which is 1371 m, and a time over that distance must never be flagged. The screen shows "Not checked against records: distance ridden 1371 m".
-- Which record applies: the record for the rider's mapped record category and gender. At a national meeting the national record is checked; the rider's provincial record is checked too when provincial records are loaded. At a provincial meeting both apply. Missing records never block a race. `province_or_club` may hold a club, so at a national meeting it counts as the rider's province only when it names a province whose records are loaded (case and spacing ignored); otherwise only the national record is checked (#423).
+- Which record applies: the record for the rider's mapped record category and gender. At a national meeting the national record is checked; the rider's provincial record is checked too when provincial records are loaded. At a provincial meeting both apply. Missing records never block a race. `province_or_club` may hold a club, so at a national meeting it counts as the rider's province only when it names a province whose records are loaded (case and spacing ignored); otherwise only the national record is checked (#423), and the results review (not the live screen) says "Provincial record not checked: “Club A” is not a province with loaded records" when a provincial record is loaded for the winner's category (#524).
 - **If a time matches or beats both a national and a provincial record, the national flag is stored and shown (decided 25 Dec 2026).**
 - **No records in a combined 1500m (decided 24 Dec 2026).** When a race has more than one category, no rider in it can set or equal a record, whatever their category. The screen shows "Not checked against records: combined race".
 - In a combined 1500m the judge may also enter a time for the winner of each category. These times are optional, for information only, and never raise a record flag.
@@ -577,8 +584,9 @@ Results appear on the live screen as soon as they are entered, marked **Provisio
 - **The database is the authority for roles (design review).** `roles` and `name` in the token are for display only. On every request the server reads the official's current roles from `OfficialAssignment`, so the PC can change a role on the day without a new QR code.
 - The QR encodes a URL such as `https://<host>/login#t=<token>`. The fragment keeps the token out of server access logs.
 - For a single-use slot code the login request must also carry `devicePublicKey` (JWK, P-256). The server claims the code atomically (`UPDATE ... WHERE claimed_at IS NULL`), so of two simultaneous first scans only one succeeds.
-- **Device proof on writes (#208).** On a login made with a single-use slot code, every request that changes something, and the list of issued codes (`GET .../slot-codes`, which returns unused login links), must carry `X-Device-Proof`: the device key's ECDSA P-256 / SHA-256 signature (raw `r||s`, base64url) over five lines: `tcs-device-proof-v1`, the method, the path with its query, the `Idempotency-Key` (empty if none) and the SHA-256 of the body in lower-case hex. A missing or wrong proof gets `403 device_proof_failed`, and the first one per session is audited as `auth.device_proof_failed`. So a copied session cookie cannot change anything or claim another code.
-  - No clock is involved. A repeated request carries the same idempotency key, so it only returns the stored reply, for as long as that reply is kept.
+- **Device proof on writes (#208).** On a login made with a single-use slot code, every request that changes something, and the list of issued codes (`GET .../slot-codes`, which returns unused login links), must carry `X-Device-Proof: <nonce>.<signature>`. The nonce is at least 128 random bits (base64url), new for every request sent. The signature is the device key's ECDSA P-256 / SHA-256 signature (raw `r||s`, base64url) over six lines: `tcs-device-proof-v2`, the method, the path with its query, the `Idempotency-Key` (empty if none), the SHA-256 of the body in lower-case hex, and the nonce. A missing or wrong proof gets `403 device_proof_failed`, and the first one per session is audited as `auth.device_proof_failed`. So a copied session cookie cannot change anything or claim another code.
+  - **Each proof works once (#543).** The server stores the nonce of every proof it accepts (`DeviceProofNonce`) for as long as the database exists, and refuses it a second time with `403 device_proof_replayed`, audited once per session as `auth.device_proof_replayed`. So a captured write or list of codes cannot be sent again, also after the stored reply has expired.
+  - No clock is involved, because phones and the race laptop may run without internet. A real retry keeps its idempotency key but is signed again with a new nonce, so it gets the stored reply. The app does this by itself, once, when a browser resent a request after a dropped connection.
   - Other reads, the live-update stream and logout need no proof, so a copied cookie can still read until the code is revoked. Named-person codes and the System Admin have no device key and are not affected.
 - The login endpoint verifies the signature, meeting, expiry and revocation list, then sets an HttpOnly, SameSite=Strict session cookie.
 - **Session cookie `Secure`:** cookies require the `Secure` attribute by default, except local plain HTTP. `TCS_COOKIE_SECURE` accepts only `true` / `false` / `1` / `0` (case-insensitive) and fails closed on any other value. Defaults: `true` when `TCS_MODE=cloud` or when `TCS_PUBLIC_URL` is `https://`; otherwise `false` when `TCS_MODE=local` and `TCS_PUBLIC_URL` is unset or `http://`. `TCS_COOKIE_SECURE=false` is **refused** when `TCS_MODE=cloud`. Setting it `false` (or relying on that local-HTTP default) is permitted **only** on an isolated local venue LAN or `localhost` plain-HTTP deployment where local HTTPS (section 2.5) is not configured. Prefer local HTTPS so `Secure` stays on; never disable it on public, internet-facing or cloud hosts. The running code refuses `false` in cloud mode; it does not detect an internet-facing host while `TCS_MODE=local`.
@@ -739,7 +747,7 @@ Pending TD notes:
 | GET/PUT | `/api/v1/meetings/{id}/records/mapping` | `import_entries_or_records` | Map event categories to record categories |
 | POST | `/api/v1/meetings/{id}/records/lock` | `review_and_lock_records` | PC locks records |
 | GET | `/api/v1/meetings/{id}/branding`, `.../branding/images/{imageId}` | `view_races` | Meeting branding and its images (#272) |
-| PUT | `/api/v1/meetings/{id}/branding`, `.../branding/logo` (`DELETE` removes the logo) | `manage_meeting_branding` | Event name, colours and logo. PNG, JPEG or WebP, max 256 KiB; no SVG. One version covers all branding |
+| PUT | `/api/v1/meetings/{id}/branding`, `.../branding/logo` (`DELETE` removes the logo) | `manage_meeting_branding` | Event name, colours and logo. PNG, JPEG or WebP, max 256 KiB and 4096 x 4096 pixels; no SVG. One version covers all branding |
 | POST/PATCH/DELETE | `/api/v1/meetings/{id}/branding/sponsors`, `.../sponsors/{sponsorId}` | `manage_meeting_branding` | Up to 8 sponsor logos, in order |
 | GET/POST/PATCH | `/api/v1/meetings/{id}/officials` | `manage_officials_and_qr` | Officials list and role assignments (anonymous live-screen row created with the meeting) |
 | GET/POST | `/api/v1/meetings/{id}/slot-codes` | `manage_officials_and_qr` | List issued slot codes and the live-screen code, or mint slot codes (section 5.1). Each read that shows a live login link is audited |
@@ -889,7 +897,7 @@ race_number,first_name,last_name,gender,category,province_or_club,csa_id,events
 ### 7.3 Programme import (V1, proposed default)
 
 - Races can be bulk-added from an `.xlsx` (first sheet) or `.csv` file on the draft Programme page (**Import programme**). Same people and rule as building the programme by hand: `build_programme_before_publication`, refused with **409** `programme_locked` once the programme is published.
-- Columns (header row, case-insensitive): `event_no`, `discipline` (`points`, `scratch`, `1500m`), `group_name` (optional), `categories` (one or more category ids or names, separated by `;`), `distance`, `unit` (`m`, `km`, `laps`), `sprint_interval` (optional, Points Race only). An empty `group_name` is built with the shared naming rule of issue #293: one category keeps its name ("Elite Men"); categories ending in the same word merge ("Elite & U23 Men"); anything else is joined with " / ". The Programme form uses the same rule as an editable suggestion.
+- Columns (header row, case-insensitive): `event_no`, `discipline` (`points`, `scratch`, `1500m`), `group_name` (optional), `categories` (one or more category ids or names, separated by `;`), `distance`, `unit` (`m`, `km`, `laps`), `sprint_interval` (optional, Points Race only), `day` (optional; 1 is the first day, and it may not be past the last day of the meeting). An empty `group_name` is built with the shared naming rule of issue #293: one category keeps its name ("Elite Men"); categories ending in the same word merge ("Elite & U23 Men"); anything else is joined with " / ". The Programme form uses the same rule as an editable suggestion.
 - Dry run first: previews every race with computed laps and ridden distance, and lists every row/column error (invalid values, unknown categories for the meeting level, duplicate event numbers in the file or against the existing programme). Nothing is saved until the official confirms.
 - Commit re-validates against the current programme and creates all races in one transaction (all-or-nothing). It needs an `Idempotency-Key` (**400** `idempotency_key_required` when missing) and writes one `programme.import` audit row. Import only adds races; it never edits or replaces existing ones.
 - Limits: 4 MiB upload (base64 JSON body), 16 MiB uncompressed `.xlsx` (counted while unpacking, not taken from the sizes the file declares), `PROGRAMME_IMPORT_MAX_ROWS` = 500 races per file.
@@ -923,7 +931,7 @@ race_number,first_name,last_name,gender,category,province_or_club,csa_id,events
 - **CSA ID is never shown publicly.**
 - The public live screen shows race number, full name, category and province/club for all riders, including youth (decided 24 Dec).
 - Retention (proposed): keep meeting data until results are published and archived, then export and wipe from the laptop; System Admin performs wipes.
-- **Wipe confirmation (decided 31 Dec):** besides the typed phrase, the System Admin re-enters their password, so an unattended unlocked admin session cannot wipe the laptop. A wrong password is rejected with 403, written to the audit log (`admin.wipe_failed`, no password stored), counts toward the admin-login failure limit (section 5.4), and nothing is removed.
+- **Wipe confirmation (decided 31 Dec):** besides the typed phrase, the System Admin re-enters their password, so an unattended unlocked admin session cannot wipe the laptop. A wrong password is rejected with 403, written to the audit log (`admin.wipe_failed`, no password stored), counts toward the admin-login failure limit (section 5.4), and nothing is removed. Once that limit is reached the check is slowed down, as for admin login: a wrong password gets 429 without another audit row, and the correct password still wipes (#542).
 - **What a wipe covers (design review):** the database including the audit log, `/data/backups`, sessions and signing keys. The app then lists what it cannot reach: the copies in `TCS_BACKUP_DIR` and any cloud copy, which are wiped separately.
 - **Test, demo and CI data is synthetic only — never real rider names.** Older templates contain real rider names and must not be used as test data.
 

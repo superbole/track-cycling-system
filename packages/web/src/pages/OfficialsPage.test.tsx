@@ -168,9 +168,14 @@ describe("OfficialsPage confirmations", () => {
     render(<OfficialsPage meetingId={meetingId} />);
     await screen.findByTestId("officials-list");
 
-    fireEvent.click(screen.getByTestId(`official-reissue-${judge.id}`));
+    const qrButton = screen.getByTestId(`official-reissue-${judge.id}`);
+    expect(qrButton).not.toHaveAttribute("aria-describedby");
+    fireEvent.click(qrButton);
 
     const error = await screen.findByTestId(`official-error-${judge.id}`);
+    expect(screen.getByTestId(`official-reissue-${judge.id}`)).toHaveAccessibleDescription(
+      "Token service down",
+    );
     expect(error).toHaveTextContent("Token service down");
     expect(screen.getByTestId("officials-list")).toContainElement(error);
   });
@@ -181,11 +186,30 @@ describe("OfficialsPage confirmations", () => {
     await screen.findByTestId("officials-list");
 
     fireEvent.click(screen.getByTestId(`official-revoke-${judge.id}`));
-    fireEvent.click(screen.getByTestId("officials-confirm-accept"));
+    const accept = screen.getByTestId("officials-confirm-accept");
+    expect(accept).not.toHaveAttribute("aria-describedby");
+    fireEvent.click(accept);
 
     const error = await screen.findByTestId("officials-confirm-error");
+    expect(accept).toHaveAccessibleDescription("Revoke failed upstream");
     expect(error).toHaveTextContent("Revoke failed upstream");
     expect(screen.getByTestId("officials-confirm")).toContainElement(error);
+  });
+
+  it("describes Save by a failed save, and no longer once it is retried (#435)", async () => {
+    vi.mocked(api.createOfficial).mockRejectedValueOnce({ message: "Save refused" });
+    render(<OfficialsPage meetingId={meetingId} />);
+    await screen.findByTestId("officials-list");
+    fireEvent.click(screen.getByRole("button", { name: "Add official" }));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Synthetic Clerk" } });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Race Secretary" }));
+    const save = screen.getByRole("button", { name: "Save" });
+    expect(save).not.toHaveAttribute("aria-describedby");
+    fireEvent.click(save);
+    await waitFor(() => expect(save).toHaveAccessibleDescription("Save refused"));
+    vi.mocked(api.createOfficial).mockReturnValueOnce(new Promise(() => undefined));
+    fireEvent.click(save);
+    await waitFor(() => expect(save).not.toHaveAttribute("aria-describedby"));
   });
 
   it("shows the new code after a re-issue, even when it ends your own login", async () => {

@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  renameSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -13,6 +14,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { createMeeting } from "../auth/index.js";
 import {
   createBackup,
   defaultMigrationsDir,
@@ -62,7 +64,7 @@ const V02_TABLES = [
   "SignOff",
 ] as const;
 
-const V03_TABLES = ["FinishOrder", "WinnerTime"] as const;
+const V03_TABLES = ["FinishOrder", "WinnerTime", "DeviceProofNonce"] as const;
 
 const tempDirs: string[] = [];
 
@@ -230,6 +232,7 @@ describe("migrations", () => {
         "019_v03_rel_sequence.sql",
         "021_v03_wbc_sequence.sql",
         "022_v03_branding.sql",
+        "023_v10_device_proof_nonce.sql",
       ]);
       expect(migrateResult.backedUp).toBe(false);
 
@@ -1132,6 +1135,73 @@ describe("backup and restore", () => {
     expect(paths.mode).toBe("cloud");
     expect(paths.secondaryBackupDir).toBe("/mnt/usb");
     expect(paths.dbPath).toBe(path.join(path.resolve(root), "tcs.sqlite"));
+  });
+
+  it("keeps the newest backup from before an update outside the rotation (#529)", async () => {
+    const root = makeTempDir();
+    const secondary = makeTempDir();
+    const paths = makePaths(root, secondary);
+    const { db } = await initDatabase({ paths });
+    const start = Date.now();
+    const backup = (minute: number, beforeUpdate = false) =>
+      createBackup({
+        paths,
+        db,
+        retain: 2,
+        now: new Date(start + minute * 60_000),
+        beforeUpdate,
+      }).then((result) => path.basename(result.bundlePath));
+
+    try {
+      const first = await backup(0, true);
+      await backup(1);
+      const kept = [await backup(2), await backup(3)];
+      for (const dir of [paths.backupsDir, secondary]) {
+        expect(readdirSync(dir).sort()).toEqual([first, ...kept]);
+      }
+      // The next update replaces it; the old one then rotates like any other.
+      const second = await backup(4, true);
+      const last = [await backup(5), await backup(6)];
+      for (const dir of [paths.backupsDir, secondary]) {
+        expect(readdirSync(dir).sort()).toEqual([second, ...last]);
+      }
+    } finally {
+      db.close();
+    }
+  });
+
+  it("warns when an interrupted restore left an empty database (#106)", async () => {
+    const root = makeTempDir();
+    const paths = makePaths(root);
+    const first = await initDatabase({ paths });
+    expect(first.restoreWarning).toBeUndefined();
+    createMeeting(first.db, {
+      name: "Synthetic Meeting",
+      startDate: "2001-01-01",
+      endDate: "2001-01-01",
+      venue: "Synthetic Velodrome",
+      trackLengthM: 250,
+      level: "national",
+    });
+    const before = await createBackup({ paths, db: first.db });
+    first.db.close();
+
+    // The power goes between the two renames in restore.
+    const replaced = `${paths.dbPath}.replaced-${path.basename(before.bundlePath)}`;
+    renameSync(paths.dbPath, replaced);
+
+    // Also on a later start, when the empty database already exists.
+    for (let start = 0; start < 2; start += 1) {
+      const { db, restoreWarning } = await initDatabase({ paths });
+      db.close();
+      expect(restoreWarning).toContain(replaced);
+      expect(restoreWarning).toContain(`npm run restore -- ${before.bundlePath}`);
+    }
+
+    await restoreFromBackup({ paths, bundlePath: before.bundlePath });
+    const { db, restoreWarning } = await initDatabase({ paths });
+    expect(restoreWarning).toBeUndefined();
+    db.close();
   });
 
   it("prunes the second backup location to the same retention", async () => {

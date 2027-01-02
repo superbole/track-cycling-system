@@ -265,25 +265,33 @@ describe("POST /api/v1/admin/wipe password re-entry", () => {
     }
   });
 
-  it("slows repeated wrong passwords with 429 and still wipes nothing", async () => {
+  it("slows down after the failure budget, refuses a wrong password and accepts the right one", async () => {
     const { db, app, keys, onWiped } = await setup();
     try {
       await seed(db, keys);
       const admin = createSystemAdminSession(db);
-      const codes: number[] = [];
-      for (let i = 0; i < 11; i += 1) {
-        const response = await app.inject({
+      const wipe = (password: string) =>
+        app.inject({
           method: "POST",
           url: "/api/v1/admin/wipe",
           headers: { cookie: cookie(admin.id) },
-          payload: { confirm: WIPE_CONFIRMATION_PHRASE, password: `wrong-${i}` },
+          payload: { confirm: WIPE_CONFIRMATION_PHRASE, password },
         });
-        codes.push(response.statusCode);
+      const codes: number[] = [];
+      for (let i = 0; i < 11; i += 1) {
+        codes.push((await wipe(`wrong-${i}`)).statusCode);
       }
       expect(codes.slice(0, 10).every((c) => c === 403)).toBe(true);
       expect(codes[10]).toBe(429);
       expect(db.prepare("SELECT COUNT(*) AS n FROM Meeting").get()).toEqual({ n: 1 });
       expect(onWiped).not.toHaveBeenCalled();
+      expect(listAuditEntries(db, { action: "admin.wipe_failed" }).total).toBe(10);
+
+      const startedAt = performance.now();
+      const ok = await wipe(ADMIN_PASSWORD);
+      expect(ok.statusCode, ok.body).toBe(200);
+      expect(performance.now() - startedAt).toBeGreaterThan(900);
+      expect(db.prepare("SELECT COUNT(*) AS n FROM Meeting").get()).toEqual({ n: 0 });
     } finally {
       await app.close();
       db.close();
@@ -298,6 +306,7 @@ describe("POST /api/v1/admin/wipe", () => {
       const { token, officialSession } = await seed(db, keys);
       await createBackup({ paths, db });
       writeFileSync(path.join(paths.dataDir, "tcs.sqlite.damaged-20260101T000000Z"), "old");
+      writeFileSync(path.join(paths.dataDir, "tcs.sqlite.replaced-20260101T000000Z"), "old");
       mkdirSync(path.join(paths.dataDir, ".restore-staging-x"));
       expect(readdirSync(paths.backupsDir).length).toBeGreaterThan(0);
       const secondaryBefore = readdirSync(secondary!);
@@ -346,6 +355,9 @@ describe("POST /api/v1/admin/wipe", () => {
       expect(existsSync(paths.qrSigningKeyPath)).toBe(false);
       expect(existsSync(paths.sessionSecretPath)).toBe(false);
       expect(existsSync(path.join(paths.dataDir, "tcs.sqlite.damaged-20260101T000000Z"))).toBe(
+        false,
+      );
+      expect(existsSync(path.join(paths.dataDir, "tcs.sqlite.replaced-20260101T000000Z"))).toBe(
         false,
       );
       expect(existsSync(path.join(paths.dataDir, ".restore-staging-x"))).toBe(false);

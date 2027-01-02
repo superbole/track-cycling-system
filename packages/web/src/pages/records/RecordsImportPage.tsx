@@ -183,6 +183,7 @@ export function RecordsImportPage({ meetingId }: RecordsImportPageProps) {
               key={fileInputKey}
               className="form-field__input"
               type="file"
+              aria-describedby={errorMessage ? "records-import-error" : undefined}
               accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
               onChange={(event) => void onFile(event)}
             />
@@ -193,7 +194,11 @@ export function RecordsImportPage({ meetingId }: RecordsImportPageProps) {
               {message}
             </p>
           ) : null}
-          <FormError message={errorMessage} testId="records-import-error" />
+          <FormError
+            id="records-import-error"
+            message={errorMessage}
+            testId="records-import-error"
+          />
           {preview ? (
             <>
               <p className="status__body">
@@ -223,6 +228,7 @@ export function RecordsImportPage({ meetingId }: RecordsImportPageProps) {
                     type="button"
                     className="button button--primary"
                     disabled={pending}
+                    aria-describedby={errorMessage ? "records-import-error" : undefined}
                     onClick={() => void onCommit()}
                   >
                     Import records

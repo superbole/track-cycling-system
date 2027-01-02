@@ -117,6 +117,15 @@ function fillValidRace(editor: HTMLElement) {
   fireEvent.change(within(editor).getByLabelText("Distance"), { target: { value: "10" } });
 }
 
+describe("publish time (#486)", () => {
+  it("shows the publish time as a local date and time", async () => {
+    mockReorderLoads("2001-02-03T21:46:44.901Z");
+    render(<ProgrammePage meetingId={meetingId} />);
+    const line = await screen.findByText(/Distances are locked\.$/);
+    expect(line).toHaveTextContent(/^Published \d{1,2} Feb 2001,? \d{2}:\d{2}\. Distances/);
+  });
+});
+
 describe("nextFreeEventNo", () => {
   it("is one above the highest event number, or 1 for an empty programme", () => {
     expect(nextFreeEventNo([])).toBe(1);
@@ -517,8 +526,16 @@ describe("ProgrammePage reorder (#297)", () => {
         ({ top: i * 100, bottom: i * 100 + 100 }) as unknown as DOMRect;
     });
     handle.setPointerCapture = vi.fn();
+    const lines = () => [...rows].map((row) => row.getAttribute("data-drop-line"));
+    fireEvent.pointerMove(handle, { pointerId: 1, clientY: 290 });
+    expect(lines()).toEqual([null, null, null]);
     fireEvent.pointerDown(handle, { pointerId: 1 });
+    fireEvent.pointerMove(handle, { pointerId: 1, clientY: 160 });
+    expect(lines()).toEqual([null, "after", null]);
+    fireEvent.pointerMove(handle, { pointerId: 1, clientY: 290 });
+    expect(lines()).toEqual([null, null, "after"]);
     fireEvent.pointerUp(handle, { pointerId: 1, clientY: 290 });
+    expect(lines()).toEqual([null, null, null]);
     await waitFor(() => expect(api.reorderRaces).toHaveBeenCalledTimes(1));
     expect(vi.mocked(api.reorderRaces).mock.calls[0]![1].map((r) => r.id)).toEqual([
       reorderList[1]!.id,

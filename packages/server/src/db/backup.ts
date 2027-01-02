@@ -3,6 +3,7 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
+  readFileSync,
   readdirSync,
   rmSync,
   statSync,
@@ -31,6 +32,8 @@ export type BackupManifest = {
   dbFilename: string;
   includesQrSigningKey: boolean;
   includesSessionSecret: boolean;
+  /** Taken by `./tcs update`. The newest one is kept outside the rotation (#529). */
+  beforeUpdate?: boolean;
 };
 
 /** Machine-readable reason behind a secondary (second-disk) backup warning. */
@@ -54,6 +57,8 @@ export type CreateBackupOptions = {
   now?: Date;
   /** Bundle directories that prune must not delete (e.g. the bundle being restored). */
   keepPaths?: string[];
+  /** Mark it as the backup to go back to after an update; replaces the earlier mark. */
+  beforeUpdate?: boolean;
 };
 
 function listBundleDirs(backupsDir: string): string[] {
@@ -72,8 +77,20 @@ function listBundleDirs(backupsDir: string): string[] {
     .sort();
 }
 
+function isBeforeUpdate(bundle: string): boolean {
+  try {
+    const manifest = JSON.parse(
+      readFileSync(path.join(bundle, MANIFEST_FILENAME), "utf8"),
+    ) as Partial<BackupManifest>;
+    return manifest.beforeUpdate === true;
+  } catch {
+    return false;
+  }
+}
+
 /**
- * Remove older backup bundles, keeping the newest `retain` ones.
+ * Remove older backup bundles, keeping the newest `retain` ones. The newest backup taken before
+ * an update does not count and is never removed, so `./tcs rollback --restore-data` can use it.
  * `keepPaths` are never deleted (used so restore cannot prune the bundle it needs).
  */
 export function pruneBackups(
@@ -82,7 +99,9 @@ export function pruneBackups(
   keepPaths: string[] = [],
 ): void {
   const keep = new Set(keepPaths.map((entry) => path.resolve(entry)));
-  const bundles = listBundleDirs(backupsDir);
+  const all = listBundleDirs(backupsDir);
+  const beforeUpdate = all.filter(isBeforeUpdate).at(-1);
+  const bundles = all.filter((bundle) => bundle !== beforeUpdate);
   let excess = bundles.length - retain;
   if (excess <= 0) {
     return;
@@ -209,6 +228,7 @@ export async function createBackup(options: CreateBackupOptions): Promise<Backup
     dbFilename: DB_FILENAME,
     includesQrSigningKey,
     includesSessionSecret,
+    ...(options.beforeUpdate ? { beforeUpdate: true } : {}),
   };
   writeFileSync(
     path.join(bundlePath, MANIFEST_FILENAME),

@@ -6,6 +6,8 @@ import {
   computeLaps,
   defaultSprintIntervalLaps,
   generateRaceGroupName,
+  meetingDayCount,
+  meetingDayLabel,
   suggestCombinedDistance,
   type AuthMeResponse,
   type CategoryResponse,
@@ -15,6 +17,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { FieldHelp } from "../components/FieldHelp";
 import { InlineError } from "../components/InlineError";
+import { RaceDayField } from "../components/RaceDayField";
 import { ProgrammeBatchCreate } from "../components/ProgrammeBatchCreate";
 import { describedBy, focusFirstError, nextFreeEventNo } from "../lib/formErrors";
 import {
@@ -40,7 +43,8 @@ import {
   canSelectRaceStatusTarget,
   canShortenPublishedRace,
 } from "../lib/racePermissions";
-import { dropIndexFromPointer, moveItem } from "../lib/programmeReorder";
+import { dropIndexFromPointer, dropLineForRow, moveItem } from "../lib/programmeReorder";
+import { formatLocalDateTime } from "../lib/formatTime";
 import { effectiveOfficialRoles } from "../lib/entryPermissions";
 import { officialRolesEyebrow } from "../lib/officialRoleLabels.js";
 import { loadWorkflowExtras } from "../lib/meetingWorkflowData";
@@ -100,6 +104,7 @@ type RaceFormState = {
   distanceValue: string;
   distanceUnit: "m" | "km" | "laps";
   sprintIntervalLaps: string;
+  day: number | null;
 };
 
 function resolveMeetingId(auth: AuthMeResponse, routeMeetingId: string): string | null {
@@ -119,6 +124,7 @@ function emptyForm(): RaceFormState {
     distanceValue: "",
     distanceUnit: "km",
     sprintIntervalLaps: "",
+    day: null,
   };
 }
 
@@ -132,6 +138,7 @@ function formFromRace(race: RaceResponse): RaceFormState {
     distanceValue: String(race.distanceValue),
     distanceUnit: race.distanceUnit,
     sprintIntervalLaps: race.sprintIntervalLaps != null ? String(race.sprintIntervalLaps) : "",
+    day: race.day,
   };
 }
 
@@ -191,6 +198,8 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
   const [bulk, setBulk] = useState<BulkState>({ kind: "idle" });
   const idempotencyBindingRef = useRef<IdempotentWriteBinding | null>(null);
   const [dragRaceId, setDragRaceId] = useState<string | null>(null);
+  /** Where the held race would land now, for the drop line (#439). */
+  const [dropTarget, setDropTarget] = useState<{ from: number; to: number } | null>(null);
   const tbodyRef = useRef<HTMLTableSectionElement | null>(null);
   const [focusHandleRaceId, setFocusHandleRaceId] = useState<string | null>(null);
 
@@ -410,6 +419,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
       distanceValue,
       distanceUnit: form.distanceUnit,
       sprintIntervalLaps,
+      day: form.day,
     };
 
     const fingerprint = JSON.stringify(payload);
@@ -538,18 +548,31 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
     }
   };
 
-  const finishDrag = (raceId: string, clientY: number) => {
-    setDragRaceId(null);
+  /** One calculation for the drop line and the drop, so they cannot disagree. */
+  const dropAt = (raceId: string, clientY: number): { from: number; to: number } | null => {
     if (page.kind !== "ok") {
-      return;
+      return null;
     }
     const from = page.races.findIndex((race) => race.id === raceId);
     const rows = tbodyRef.current?.querySelectorAll("tr[data-race-id]");
     if (from < 0 || !rows || rows.length !== page.races.length) {
-      return;
+      return null;
     }
     const rects = Array.from(rows).map((row) => row.getBoundingClientRect());
-    void reorderProgramme(from, dropIndexFromPointer(rects, from, clientY));
+    return { from, to: dropIndexFromPointer(rects, from, clientY) };
+  };
+
+  const endDrag = () => {
+    setDragRaceId(null);
+    setDropTarget(null);
+  };
+
+  const finishDrag = (raceId: string, clientY: number) => {
+    const drop = dragRaceId === raceId ? dropAt(raceId, clientY) : null;
+    endDrag();
+    if (drop) {
+      void reorderProgramme(drop.from, drop.to);
+    }
   };
 
   const onHandleKeyDown = (event: KeyboardEvent, index: number) => {
@@ -718,6 +741,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
     );
   }
 
+  const showDay = meetingDayCount(page.meeting) > 1;
   const roles = effectiveOfficialRoles(page.auth);
   const canEdit = canBuildProgramme(roles) && !page.meeting.publishedAt;
   const canPublish = canBuildProgramme(roles) && !page.meeting.publishedAt;
@@ -767,7 +791,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
         </p>
         {page.meeting.publishedAt ? (
           <p className="status__body">
-            Published {page.meeting.publishedAt}. Distances are locked.
+            Published {formatLocalDateTime(page.meeting.publishedAt)}. Distances are locked.
           </p>
         ) : (
           <p className="status__body">Draft programme — publish to lock distances.</p>
@@ -977,6 +1001,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                 <tr>
                   {canEdit ? <th className="programme-col-order">Order</th> : null}
                   <th>Event</th>
+                  {showDay ? <th>Day</th> : null}
                   <th className="programme-col-start-list">Start list</th>
                   <th>Group</th>
                   <th>Discipline</th>
@@ -991,6 +1016,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                     key={race.id}
                     data-race-id={race.id}
                     className={dragRaceId === race.id ? "programme-row--dragging" : undefined}
+                    data-drop-line={dropLineForRow(dropTarget, index) ?? undefined}
                   >
                     {canEdit ? (
                       <td className="programme-col-order" data-label="Order">
@@ -1007,8 +1033,13 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                             event.currentTarget.setPointerCapture(event.pointerId);
                             setDragRaceId(race.id);
                           }}
+                          onPointerMove={(event) => {
+                            if (dragRaceId === race.id) {
+                              setDropTarget(dropAt(race.id, event.clientY));
+                            }
+                          }}
                           onPointerUp={(event) => finishDrag(race.id, event.clientY)}
-                          onPointerCancel={() => setDragRaceId(null)}
+                          onPointerCancel={endDrag}
                           onKeyDown={(event) => onHandleKeyDown(event, index)}
                         >
                           ⠿
@@ -1036,6 +1067,11 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                       </td>
                     ) : null}
                     <td data-label="Event">{race.eventNo}</td>
+                    {showDay ? (
+                      <td data-label="Day" data-testid={`race-day-${race.eventNo}`}>
+                        {race.day === null ? "Not set" : meetingDayLabel(page.meeting, race.day)}
+                      </td>
+                    ) : null}
                     <td className="programme-col-start-list" data-label="Start list">
                       {canPerform(roles, "view_races") ? (
                         <a
@@ -1214,7 +1250,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
 
       {batchOpen && canEdit ? (
         <ProgrammeBatchCreate
-          meetingId={page.meeting.id}
+          meeting={page.meeting}
           categories={page.categories}
           races={page.races}
           onClose={() => setBatchOpen(false)}
@@ -1250,6 +1286,11 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
             id="race-event-no-error"
             message={fieldErrors.eventNo}
             testId="race-event-no-error"
+          />
+          <RaceDayField
+            meeting={page.meeting}
+            value={form.day}
+            onChange={(day) => setForm({ ...form, day })}
           />
           <label className="field">
             <span>Discipline</span>

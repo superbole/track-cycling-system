@@ -2,6 +2,7 @@ import {
   PROGRAMME_IMPORT_MAX_FILE_BYTES,
   PROGRAMME_IMPORT_XLSX_MAX_UNCOMPRESSED_BYTES,
   parseCsvRows,
+  meetingDayCount,
   parseProgrammeRows,
   type ProgrammeImportCommitResponse,
   type ProgrammeImportParseResult,
@@ -101,6 +102,7 @@ export function validateProgrammeSheet(
   return parseProgrammeRows(sheet, {
     categories: listCategories(db, { meetingLevel: meeting.level }),
     trackLengthM: meeting.trackLengthM,
+    dayCount: meetingDayCount(meeting),
     existingEventNos: new Set(listRacesForMeeting(db, meeting.id).map((race) => race.eventNo)),
   });
 }

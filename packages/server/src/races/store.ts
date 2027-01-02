@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  meetingDayCount,
   type CreateRaceInput,
   type RaceResponse,
   type RaceStatus,
@@ -114,6 +115,18 @@ function assertCategories(db: SqliteDatabase, categoryIds: string[], meeting: Me
   }
 }
 
+/** The day must be one of the meeting's dates (#516). */
+function assertDayInMeeting(day: number | null | undefined, meeting: MeetingRow): void {
+  const days = meetingDayCount(meeting);
+  if (day != null && day > days) {
+    throw new RaceWriteError(
+      "day_outside_meeting",
+      400,
+      `Day ${day} is outside the meeting, which has ${days} day${days === 1 ? "" : "s"}`,
+    );
+  }
+}
+
 function assertProgrammeEditable(meeting: MeetingRow): void {
   if (meeting.publishedAt) {
     throw new RaceWriteError(
@@ -214,6 +227,7 @@ export function createRace(
   }
   assertProgrammeEditable(meeting);
   assertCategories(db, input.categories, meeting);
+  assertDayInMeeting(input.day, meeting);
 
   const distance = resolveDistanceFields(
     input.distanceValue,
@@ -336,6 +350,10 @@ export function applyRaceUpdate(
   }
   const changingDistance = distanceFieldsChanged(current, distancePatch);
   assertDistancesEditable(meeting, changingDistance);
+
+  if (patch.day !== current.day) {
+    assertDayInMeeting(patch.day, meeting);
+  }
 
   const nextCategories = patch.categories ?? parseCategories(current.categories);
   if (patch.categories) {

@@ -11,11 +11,14 @@ import {
   SetupBundleRecordSchema,
   SetupBundleRiderSchema,
   SetupBundleStartListEntrySchema,
+  checkBrandContrast,
   type SetupBundle,
   type SetupBundleImportResponse,
   type SetupBundleSection,
   type SetupBundleSectionChanges,
 } from "@tcs/shared";
+import { validateImageUpload } from "../branding/image.js";
+import { exportBranding, replaceBranding } from "../branding/store.js";
 import type { z } from "zod";
 import type { SqliteDatabase } from "../db/open.js";
 import { utcNowIso } from "../db/time.js";
@@ -95,6 +98,7 @@ function loadRows(db: SqliteDatabase, meetingId: string): Rows | null {
       SetupBundleRecordMappingSchema,
       all("SELECT * FROM MeetingCategoryRecordMapping WHERE meeting_id = ? ORDER BY category_id"),
     ),
+    branding: exportBranding(db, meetingId),
   };
 }
 
@@ -171,6 +175,7 @@ function computeChanges(
     startListEntries: [],
     records: [],
     recordCategoryMappings: [],
+    branding: null,
   };
   const base = local ?? empty;
   const meetingChange: SetupBundleSectionChanges = local
@@ -191,7 +196,47 @@ function computeChanges(
       base.recordCategoryMappings,
       "category_id",
     ),
+    // One row for all branding; a bundle without branding changes nothing.
+    branding: diffRows(
+      bundle.branding ? [{ id: "branding", ...bundle.branding }] : [],
+      base.branding ? [{ id: "branding", ...base.branding }] : [],
+      "id",
+      [],
+      false,
+    ),
   };
+}
+
+/** The same checks as an upload, so a bundle cannot bring in what the branding screen refuses. */
+function assertBranding(db: SqliteDatabase, bundle: SetupBundle): void {
+  const branding = bundle.branding;
+  if (!branding) {
+    return;
+  }
+  const bad = (message: string): never => {
+    throw new SetupBundleError("invalid_bundle", 400, `Branding: ${message}`);
+  };
+  if (branding.primary_colour && branding.accent_colour) {
+    const contrast = checkBrandContrast(branding.primary_colour, branding.accent_colour);
+    if (!contrast.ok) bad(contrast.message);
+  }
+  const images = [
+    ...(branding.logo ? [{ name: "logo", image: branding.logo }] : []),
+    ...branding.sponsors,
+  ];
+  for (const { name, image } of images) {
+    const check = validateImageUpload(Buffer.from(image.dataBase64, "base64"));
+    if (!check.ok) {
+      bad(`${name}: ${check.message}`);
+    } else if (check.mime !== image.mime) {
+      bad(`${name}: the image is not ${image.mime}`);
+    }
+  }
+  const owner = db.prepare("SELECT 1 FROM MeetingSponsor WHERE id = ? AND meeting_id <> ?");
+  const ids = branding.sponsors.map((s) => s.id);
+  if (new Set(ids).size !== ids.length || ids.some((id) => owner.get(id, bundle.meeting.id))) {
+    bad("a sponsor id is used twice");
+  }
 }
 
 function assertConsistent(db: SqliteDatabase, bundle: SetupBundle): void {
@@ -305,6 +350,7 @@ export function importSetupBundle(
 ): SetupBundleImportResponse {
   const run = db.transaction((): SetupBundleImportResponse => {
     assertConsistent(db, bundle);
+    assertBranding(db, bundle);
     assertNotStarted(db, bundle);
     const local = loadRows(db, bundle.meeting.id);
     const changes = computeChanges(bundle, local);
@@ -317,6 +363,10 @@ export function importSetupBundle(
           `${keep.length} official(s) on this device are not in the bundle and were left unchanged`,
         );
       }
+    }
+
+    if (local?.branding && !bundle.branding) {
+      warnings.push("The bundle has no branding; the branding on this device was left unchanged");
     }
 
     if (options.apply) {
@@ -352,6 +402,7 @@ export function importSetupBundle(
       for (const m of bundle.recordCategoryMappings) {
         insertRow(db, "MeetingCategoryRecordMapping", m, { meeting_id: id });
       }
+      if (bundle.branding) replaceBranding(db, id, bundle.branding);
     }
 
     return {

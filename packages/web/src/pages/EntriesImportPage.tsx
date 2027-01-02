@@ -215,6 +215,8 @@ export function EntriesImportPage({ meetingId }: EntriesImportPageProps) {
     }
   };
 
+  const describedByError = message && messageTone === "error" ? "entries-import-error" : undefined;
+
   return (
     <div className="shell shell--wide">
       <header className="shell__header">
@@ -289,6 +291,7 @@ export function EntriesImportPage({ meetingId }: EntriesImportPageProps) {
               className="button button--secondary"
               type="button"
               disabled={pending || !csvText}
+              aria-describedby={describedByError}
               data-testid="dry-run-import"
               onClick={() => void onDryRun()}
             >
@@ -298,6 +301,7 @@ export function EntriesImportPage({ meetingId }: EntriesImportPageProps) {
               className="button"
               type="button"
               disabled={pending || writesBlocked || !preview?.valid}
+              aria-describedby={describedByError}
               data-testid="commit-import"
               onClick={() => void onCommit()}
             >
@@ -306,7 +310,7 @@ export function EntriesImportPage({ meetingId }: EntriesImportPageProps) {
           </div>
 
           {message && messageTone === "error" ? (
-            <FormError message={message} testId="import-message" />
+            <FormError id="entries-import-error" message={message} testId="import-message" />
           ) : message ? (
             <p
               className={

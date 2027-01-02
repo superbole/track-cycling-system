@@ -32,6 +32,7 @@ test.describe("home page at phone and big-screen widths", () => {
     await page.clock.install();
     await page.goto("/");
     await expect(page.getByText("Signed in to")).toBeVisible();
+    await expect(page.getByText("race_secretary")).toHaveCount(0);
     await expect(page.getByTestId("session-unconfirmed")).toHaveCount(0);
 
     failRecheck = true;

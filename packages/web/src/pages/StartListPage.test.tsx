@@ -7,6 +7,7 @@ import {
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { LiveContext } from "../live/liveContext";
 import { StartListPage } from "./StartListPage";
 
 const meetingId = "00000000-0000-4000-8000-0000000000aa";
@@ -332,6 +333,23 @@ describe("StartListPage", () => {
     expect(error).toHaveTextContent("Status change not allowed");
     expect(error.closest("li")).toHaveAttribute("data-entry-id");
     expect(screen.queryByTestId("start-list-error")).not.toBeInTheDocument();
+  });
+
+  it("refuses a status change while offline and says so (#509)", async () => {
+    mockPage(["race_secretary"], "2030-01-01T12:00:00.000Z");
+    vi.mocked(api.updateStartListRiderStatus).mockClear();
+    render(
+      <LiveContext.Provider
+        value={{ status: "offline", writesBlocked: true, subscribe: () => () => undefined }}
+      >
+        <StartListPage meetingId={meetingId} raceId={raceId} />
+      </LiveContext.Provider>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Withdrawn" }));
+    expect(await screen.findByTestId("start-list-row-error")).toHaveTextContent(
+      "Offline — not saved. Nothing was sent.",
+    );
+    expect(api.updateStartListRiderStatus).not.toHaveBeenCalled();
   });
 
   it("sends the reason with a status change in a reopened race (#482)", async () => {

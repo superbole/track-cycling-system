@@ -30,7 +30,7 @@ case "$1 $2" in
   "compose up") id="$(cat "$(tagfile track-cycling-system:local)")"; [[ ! -f "$S/broken-$id" ]] ;;
   "compose exec"|"compose run")
     case "$*" in
-      *"run backup") [[ -f "$S/no-backup" ]] && exit 1; echo "Backup written to /data/backups/B1" ;;
+      *"run backup -- before-update") [[ -f "$S/no-backup" ]] && exit 1; echo "Backup written to /data/backups/B1" ;;
       *"run restore"*) [[ ! -f "$S/no-restore" ]] ;;
       *"test -f"*) [[ ! -f "$S/bundle-gone" ]] ;;
     esac ;;
@@ -116,7 +116,7 @@ describe("./tcs update", () => {
   it("backs up a stopped app too, and refuses an odd version name", () => {
     set("stopped");
     expect(tcs("update", "--build").code).toBe(0);
-    expect(log()).toContain("compose run --rm -T tcs npm run backup");
+    expect(log()).toContain("compose run --rm -T tcs npm run backup -- before-update");
     expect(image("local")).toBe("built");
     expect(tcs("update", "latest; rm").code).toBe(1);
   });

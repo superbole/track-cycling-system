@@ -7,6 +7,8 @@ export const BIG_SCREEN_QUERY = "(min-width: 1200px)";
 export const BIG_SCREEN_PAGE_SIZE = 10;
 /** Fewest rows per page, however little room there is. */
 export const BIG_SCREEN_MIN_PAGE_SIZE = 3;
+/** From this many rows on a page, the next races share one line so they stay on a 1080p screen (#526). */
+export const NEXT_RACES_LINE_FROM_ROWS = 7;
 /** Room kept under the rows for the page number, in px (it takes 42 in styles.css). */
 const PAGE_NUMBER_ROOM_PX = 44;
 /** How long each page stays up before rotating. */

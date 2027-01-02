@@ -64,6 +64,7 @@ const previewRace = {
   laps: 40,
   riddenDistanceM: 10000,
   sprintIntervalLaps: null,
+  day: null,
 };
 
 afterEach(() => {

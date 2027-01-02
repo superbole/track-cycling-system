@@ -64,6 +64,7 @@ export const ProgrammeImportPreviewRaceSchema = z.object({
   laps: z.number().int().positive(),
   riddenDistanceM: z.number().positive(),
   sprintIntervalLaps: z.number().int().positive().nullable(),
+  day: z.number().int().positive().nullable(),
 });
 
 export type ProgrammeImportPreviewRace = z.infer<typeof ProgrammeImportPreviewRaceSchema>;

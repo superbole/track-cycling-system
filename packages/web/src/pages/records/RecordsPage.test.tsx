@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { RecordsPage } from "./RecordsPage";
 
@@ -76,5 +76,31 @@ describe("RecordsPage", () => {
     expect(within(rows[0]!).getByText("National")).toBeInTheDocument();
     expect(within(rows[1]!).getByText("Women")).toBeInTheDocument();
     expect(within(rows[1]!).getByText("Provincial")).toBeInTheDocument();
+  });
+
+  it("describes the lock button by a failed lock (#435)", async () => {
+    vi.mocked(api.fetchAuthMe).mockResolvedValue({
+      kind: "official",
+      sessionId: "s",
+      meetingId,
+      officialId: "o",
+      tokenId: "t",
+      name: "Official",
+      roles: ["pc"],
+      tokenRoles: ["pc"],
+    } as never);
+    vi.mocked(api.fetchMeeting).mockResolvedValue({ name: "Test meeting" } as never);
+    vi.mocked(recordsApi.fetchRecords).mockResolvedValue({
+      allLocked: false,
+      records: [record("1", "M", "national")],
+    });
+    vi.mocked(recordsApi.lockMeetingRecords).mockRejectedValue(new Error("down"));
+    vi.stubGlobal("confirm", () => true);
+
+    render(<RecordsPage meetingId={meetingId} />);
+    const lock = await screen.findByRole("button", { name: "Lock all records (PC)" });
+    expect(lock).not.toHaveAttribute("aria-describedby");
+    fireEvent.click(lock);
+    await waitFor(() => expect(lock).toHaveAccessibleDescription("Lock failed"));
   });
 });

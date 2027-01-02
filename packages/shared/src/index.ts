@@ -1,4 +1,11 @@
-export { DEVICE_PROOF_HEADER, deviceProofMessage, methodNeedsDeviceProof } from "./device-proof.js";
+export {
+  DEVICE_PROOF_HEADER,
+  DEVICE_PROOF_REPLAYED,
+  deviceProofMessage,
+  formatDeviceProof,
+  methodNeedsDeviceProof,
+  parseDeviceProof,
+} from "./device-proof.js";
 
 export { APP_VERSION } from "./version.js";
 export { ROLE_LABELS, changedByText } from "./roleLabels.js";
@@ -291,6 +298,8 @@ export {
   SetupBundleEntrySchema,
   SetupBundleRaceSchema,
   SetupBundleStartListEntrySchema,
+  SetupBundleBrandingSchema,
+  type SetupBundleBranding,
   SetupBundleRecordSchema,
   SetupBundleRecordMappingSchema,
   SetupBundleImportQuerySchema,
@@ -353,6 +362,7 @@ export {
   type DistanceFields,
   type RaceDistanceSource,
 } from "./programme/distance.js";
+export { meetingDayCount, meetingDayLabel, type MeetingDates } from "./programme/days.js";
 export {
   BLOCK_TITLE_MEN_1500M,
   BLOCK_TITLE_WOMEN_1500M,

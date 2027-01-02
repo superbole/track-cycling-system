@@ -2,6 +2,7 @@ export type RaceWriteErrorCode =
   | "not_found"
   | "unknown_category"
   | "event_no_taken"
+  | "day_outside_meeting"
   | "meeting_published"
   | "distances_locked"
   | "race_locked"

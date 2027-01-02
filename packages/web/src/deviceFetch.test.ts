@@ -1,5 +1,5 @@
 import { webcrypto } from "node:crypto";
-import { deviceProofMessage } from "@tcs/shared";
+import { deviceProofMessage, parseDeviceProof } from "@tcs/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /** Just enough IndexedDB for one store; `data` outlives a module reload like the real one. */
@@ -82,16 +82,18 @@ describe("device key and signed writes (#208)", () => {
       false,
       ["verify"],
     );
+    const { nonce, signature } = parseDeviceProof(sentProof()!)!;
     const valid = await webcrypto.subtle.verify(
       { name: "ECDSA", hash: "SHA-256" },
       publicKey,
-      Buffer.from(sentProof()!, "base64url"),
+      Buffer.from(signature, "base64url"),
       new TextEncoder().encode(
         deviceProofMessage({
           method: "POST",
           path: "/api/v1/things?a=b%20c",
           idempotencyKey: "k1",
           bodySha256: Buffer.from(digest).toString("hex"),
+          nonce,
         }),
       ),
     );
@@ -99,6 +101,34 @@ describe("device key and signed writes (#208)", () => {
     expect(new Headers(fetchMock.mock.lastCall![1]!.headers).get("accept")).toBe(
       "application/json",
     );
+  });
+
+  it("signs again once when the server already had the request (#543)", async () => {
+    const { getDevicePublicKey, deviceFetch } = await load();
+    await getDevicePublicKey();
+    const refusal = (code: string) => async () =>
+      Response.json({ error: { code, message: "x" } }, { status: 403 });
+    const proofs = () =>
+      fetchMock.mock.calls.map((call) => new Headers(call[1]?.headers).get("x-device-proof"));
+    const write = { method: "POST", body: "{}", headers: { "Idempotency-Key": "k1" } };
+
+    fetchMock.mockImplementationOnce(refusal("device_proof_replayed"));
+    expect((await deviceFetch("/api/v1/things", write)).status).toBe(200);
+    expect(new Set(proofs()).size).toBe(2);
+
+    // Never in a loop, and never for a write that could then run twice.
+    fetchMock.mockClear().mockImplementation(refusal("device_proof_replayed"));
+    expect((await deviceFetch("/api/v1/things", write)).status).toBe(403);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    fetchMock.mockClear();
+    await deviceFetch("/api/v1/things", { method: "POST" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // Another refusal is passed on, with its body still readable.
+    fetchMock.mockClear().mockImplementation(refusal("forbidden"));
+    const refused = await deviceFetch("/api/v1/things", write);
+    expect(await refused.json()).toMatchObject({ error: { code: "forbidden" } });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it("sends reads, and writes from a browser without a key, unsigned", async () => {

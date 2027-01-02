@@ -320,6 +320,7 @@ describe("RaceResultsReviewPage", () => {
     expect(table.getByText("1:49.80")).toBeTruthy();
     expect(table.getByText(/Record\? — awaiting sign-off \(National record broken\)/)).toBeTruthy();
     expect(screen.queryByTestId("record-check-note")).toBeNull();
+    expect(screen.queryByTestId("record-province-note")).toBeNull();
   });
 
   it("shows why a 1500m was not checked against records", async () => {
@@ -339,6 +340,21 @@ describe("RaceResultsReviewPage", () => {
     });
     render(<RaceResultsReviewPage meetingId={meetingId} raceId={raceId} />);
     await waitFor(() => expect(screen.getByTestId("record-check-note").textContent).toBe(message));
+  });
+
+  it("shows officials when the provincial record was not checked (#524)", async () => {
+    const note = "Provincial record not checked: no province entered for #101";
+    vi.mocked(api.fetchRaceResults).mockResolvedValue({
+      ...results,
+      recordCheck: {
+        status: "checked",
+        message: null,
+        provincialMessage: note,
+        pendingSignOff: false,
+      },
+    });
+    render(<RaceResultsReviewPage meetingId={meetingId} raceId={raceId} />);
+    expect((await screen.findByTestId("record-province-note")).textContent).toBe(note);
     expect(screen.queryByTestId("record-pending")).toBeNull();
   });
 
@@ -555,6 +571,28 @@ describe("RaceResultsReviewPage", () => {
       expect(call[1]).toBe(e1.entryId);
       expect(call[2]).toEqual({ status: "DSQ", statusNote: null, reason: "Jury decision" });
       expect(call[4]).toBe(4);
+    });
+
+    it("names the role on a status conflict restored after a reload (#485)", async () => {
+      await open();
+      fireEvent.click(button("correct-status"));
+      change("correction-status-rider", e1.entryId);
+      change("correction-status-code", "DSQ");
+      cleanup();
+
+      // While the page was closed the Judge Referee changed the same rider.
+      vi.mocked(api.fetchStartList).mockResolvedValue({
+        ...startList,
+        entries: startList.entries.map((row) =>
+          row.entryId === e1.entryId
+            ? { ...row, status: "DNF", version: row.version + 1, changedByRole: "judge_referee" }
+            : row,
+        ),
+      } as typeof startList);
+      await open();
+      expect((await screen.findByTestId("correction-status-conflict")).textContent).toContain(
+        "Judge Referee",
+      );
     });
 
     it("voids a lap event with a reason", async () => {

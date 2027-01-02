@@ -17,6 +17,7 @@ describe("generateBatchDrafts", () => {
       existingRaces: [],
       distances,
       sprintIntervalLaps: "10",
+      day: null,
     });
     expect(drafts.map((d) => [d.eventNo, d.discipline, d.categoryId])).toEqual([
       ["1", "points", CANONICAL_CATEGORIES[0]!.id],
@@ -38,6 +39,7 @@ describe("validateBatchDrafts", () => {
     existingRaces: [],
     distances,
     sprintIntervalLaps: "",
+    day: null,
   });
 
   it("accepts a valid draft", () => {

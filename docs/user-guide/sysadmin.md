@@ -66,7 +66,7 @@ The Docker image defines a `HEALTHCHECK` against the same path. Compose publishe
 - The database uses SQLite **WAL** mode via `better-sqlite3` (SPEC.md 2.2). Foreign keys are on.
 - Data lives on the named volume `tcs-data` at `/data` in Docker, or under `TCS_DATA_DIR` for bare Node.
 - Numbered migrations run on start. Upgrades take an automatic pre-migration backup first.
-- Automatic snapshots: every 15 minutes while a meeting is open, after every sign-off, and before upgrades; kept under `$TCS_DATA_DIR/backups` (last 48). Snapshots use SQLite's online backup API so they stay consistent in WAL mode.
+- Automatic snapshots: every 15 minutes while a meeting is open, after every sign-off, and before upgrades; kept under `$TCS_DATA_DIR/backups` (last 48, plus the one `./tcs update` took before the last update). Snapshots use SQLite's online backup API so they stay consistent in WAL mode.
 - Each backup bundle includes the SQLite snapshot, the QR signing key and the session secret (file mode 600). Prefer an encrypted USB for the second copy.
 
 ### Manual backup / restore
@@ -84,6 +84,8 @@ docker compose exec tcs npm run restore -- /data/backups/<timestamp>
 If the server is running, restore leaves a request in the data directory and the server applies it (so `docker compose exec` does not need to stop the container). If the server is stopped, restore runs immediately.
 
 The current restore CLI always prints the active tokens (id, official name and roles) after restore, so you can check them before officials log in. SPEC.md 2.4 requires that list when the replaced database is unavailable; printing it on every restore is the extra behaviour in the running code and in README.md.
+
+**If a restore was interrupted** (for example a power cut), the app may start with an empty database. It then writes `WARNING: a restore was interrupted and the database is empty` to the log on every start (`docker compose logs tcs`). Enter nothing yet. The warning names the backup taken just before the restore: run the restore command with that backup to get everything back, then restore the backup you wanted in the first place. The old data is also in the `tcs.sqlite.replaced-…` file in the data directory. Once all is well, delete that file, because it holds rider names; a laptop wipe deletes it too.
 
 Revocations from the database being replaced are carried over so revoked tokens stay revoked.
 
@@ -179,6 +181,8 @@ Use `restore --new-key`. It restores the bundle, then replaces `qr_signing_key` 
 
 **Warning:** "Open on this device" signs this browser in as that official. Use a private window if you want to stay signed in as System Admin. The same two buttons appear next to every login code on the Officials page; they do not print.
 
+Admin home also links to the **Branding** screen of each meeting, where you can set the event name, logo, colours and sponsors if the Race Secretary has not.
+
 ### When something fails
 
 Errors on forms (admin sign-in, the officials editor, QR actions, entries and records import, record lock and mapping) appear **inline next to the button or form that caused them**, not at the top of the page. A failed QR action shows under that official's card.
@@ -219,7 +223,7 @@ Until TLS is in front of the app, phones can still reach `http://<lan-ip>:8080` 
 
 One device runs a meeting; there is no two-way sync (SPEC.md 2.6). Do this once, at home, before race day.
 
-1. **Export on the cloud server.** Signed in as System Admin, call `GET /api/v1/meetings/{id}/setup-bundle` and save the JSON. It holds the meeting, categories, officials and roles, riders and entries, programme, start lists and records. It never holds QR tokens, sessions, signing keys or the audit log.
+1. **Export on the cloud server.** Signed in as System Admin, call `GET /api/v1/meetings/{id}/setup-bundle` and save the JSON. It holds the meeting, categories, officials and roles, riders and entries, programme, start lists, records and branding (event name, colours, logo, sponsors). It never holds QR tokens, sessions, signing keys or the audit log.
 2. **Preview on the laptop.** Sign in as System Admin on the laptop and `POST` the file to `/api/v1/setup-bundle/import?dry_run=true`. The answer lists, for each section, how many rows would be added, changed, removed or left alone. Nothing is written. Leaving out `dry_run` is also a preview.
 3. **Apply.** Once the preview looks right, send the same file with `dry_run=false`. The reply shows what changed, and the import is written to the audit log.
 4. **Generate QR codes on the laptop, after the import.** Each QR contains the laptop's address and is signed with the laptop's key, so cloud QR codes will not work there.
@@ -241,7 +245,7 @@ Things to know:
 Laptop wipe (**Wipe this laptop** at the bottom of Admin home):
 
 - [x] Select **Wipe this laptop…**, type `WIPE THIS LAPTOP`, enter the System Admin password again, then select **Wipe everything**. You re-enter the password even though you are signed in, so an unattended laptop cannot be wiped by someone passing by.
-- [x] A wrong phrase or password removes nothing and says so. Wrong passwords are written to the audit log and count toward the login limit (10 in a minute). No other role can see or use the wipe.
+- [x] A wrong phrase or password removes nothing and says so. Wrong passwords are written to the audit log and count toward the login limit (10 in a minute). After that each try is slower, but the correct password still works. No other role can see or use the wipe.
 - [x] If the screen says the wipe was not confirmed, reload it and check what is left before trying again.
 - [x] The wipe removes the database including the audit log, `/data/backups`, all sessions and the signing keys (QR signing key and session secret). Every QR code issued before the wipe stops working and everyone, including you, is signed out.
 - [x] The new audit log starts with one `admin.wipe` entry.

@@ -387,6 +387,9 @@ export function OfficialsPage({ meetingId }: OfficialsPageProps) {
                     className="button"
                     type="button"
                     disabled={pending || writesBlocked}
+                    aria-describedby={
+                      rowError?.target === official.id ? `official-error-${official.id}` : undefined
+                    }
                     data-testid={`official-reissue-${official.id}`}
                     onClick={() => {
                       if (official.token && !official.token.revokedAt) {
@@ -420,6 +423,7 @@ export function OfficialsPage({ meetingId }: OfficialsPageProps) {
                   ) : null}
                 </div>
                 <FormError
+                  id={`official-error-${official.id}`}
                   message={rowError?.target === official.id ? rowError.message : null}
                   testId={`official-error-${official.id}`}
                 />
@@ -449,6 +453,7 @@ export function OfficialsPage({ meetingId }: OfficialsPageProps) {
               className="button"
               type="button"
               disabled={pending || writesBlocked}
+              aria-describedby={formError ? "officials-confirm-error" : undefined}
               data-testid="officials-confirm-accept"
               onClick={() => void onConfirmAction()}
             >
@@ -464,7 +469,11 @@ export function OfficialsPage({ meetingId }: OfficialsPageProps) {
               Cancel
             </button>
           </div>
-          <FormError message={formError} testId="officials-confirm-error" />
+          <FormError
+            id="officials-confirm-error"
+            message={formError}
+            testId="officials-confirm-error"
+          />
         </section>
       ) : null}
 
@@ -503,6 +512,7 @@ export function OfficialsPage({ meetingId }: OfficialsPageProps) {
                 className="button"
                 type="submit"
                 disabled={pending || writesBlocked || roles.length === 0}
+                aria-describedby={formError ? "officials-form-error" : undefined}
               >
                 {pending ? "Saving…" : "Save"}
               </button>
@@ -515,7 +525,11 @@ export function OfficialsPage({ meetingId }: OfficialsPageProps) {
                 Cancel
               </button>
             </div>
-            <FormError message={formError} testId="officials-form-error" />
+            <FormError
+              id="officials-form-error"
+              message={formError}
+              testId="officials-form-error"
+            />
           </form>
         </section>
       ) : null}

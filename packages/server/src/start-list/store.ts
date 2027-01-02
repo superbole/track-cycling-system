@@ -6,6 +6,7 @@ import {
   type RiderStatusCode,
   type StartListResponse,
   type UpdateStartListRiderStatusInput,
+  ROLES,
   canPerform,
   permissionForRiderStatus,
   type Role,
@@ -162,6 +163,33 @@ export function getStartListRow(
     .get(raceId, entryId) as StartListRow | undefined;
 }
 
+/**
+ * Role that last changed each row, from the audit log. Saving the whole list raises the version
+ * of every row, so the newest of that save and the row's own status change counts.
+ */
+function rowWriterRoles(db: SqliteDatabase, raceId: string): (rowId: string) => Role | null {
+  const writes = db
+    .prepare(
+      `SELECT entity, entity_id AS entityId, actor_role AS role FROM AuditLog
+       WHERE (entity = 'start_list' AND entity_id = ?)
+          OR (entity = 'start_list_entry'
+              AND entity_id IN (SELECT id FROM StartListEntry WHERE race_id = ?))
+       ORDER BY id ASC`,
+    )
+    .all(raceId, raceId) as { entity: string; entityId: string; role: string }[];
+  let listRole: string | undefined;
+  const rowRoles = new Map<string, string>();
+  for (const write of writes) {
+    if (write.entity === "start_list") {
+      listRole = write.role;
+      rowRoles.clear();
+    } else {
+      rowRoles.set(write.entityId, write.role);
+    }
+  }
+  return (rowId) => ROLES.find((role) => role === (rowRoles.get(rowId) ?? listRole)) ?? null;
+}
+
 export function toStartListResponse(
   db: SqliteDatabase,
   raceId: string,
@@ -173,6 +201,7 @@ export function toStartListResponse(
   }
   const eligible = listEligibleEntries(db, raceId).entries;
   const rows = listStartListRows(db, raceId);
+  const changedBy = rowWriterRoles(db, raceId);
   const entries = rows.map((row) => {
     const entryJoin = getEntryJoin(db, race.meetingId, row.entryId);
     if (!entryJoin) {
@@ -188,6 +217,7 @@ export function toStartListResponse(
       statusNote: row.statusNote,
       relToPlace: row.relToPlace,
       version: row.version,
+      changedByRole: changedBy(row.id),
       entry,
     };
   });
