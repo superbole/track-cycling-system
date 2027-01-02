@@ -1142,8 +1142,8 @@ body {
 }
 
 .programme-drag-handle {
-  min-width: 2.75rem;
-  min-height: 2.75rem;
+  min-width: 3rem;
+  min-height: 3rem;
   border: none;
   border-radius: 6px;
   background: transparent;
