@@ -12,6 +12,7 @@ import {
   winnerTimeMs,
 } from "../lib/liveDisplay";
 import {
+  NEXT_RACES_LINE_FROM_ROWS,
   PAGE_ROTATE_MS,
   paginateTables,
   useBigScreen,
@@ -166,6 +167,10 @@ export function LiveScreenPage({ meetingId, eventNo }: LiveScreenPageProps) {
   const paged = bigScreen && pages.length > 1;
   const visible = paged ? [pages[pageIndex]!] : pages;
 
+  // Long results leave room for one line of next races on a 1080p screen (#526).
+  const nextOnOneLine =
+    bigScreen && pages.some((page) => page.rows.length >= NEXT_RACES_LINE_FROM_ROWS);
+
   const sponsors = data?.branding.sponsors ?? [];
 
   return (
@@ -261,7 +266,10 @@ export function LiveScreenPage({ meetingId, eventNo }: LiveScreenPageProps) {
         </section>
       ) : null}
 
-      <section className="live__panel" aria-label="Next races">
+      <section
+        className={`live__panel${nextOnOneLine ? " live__panel--line" : ""}`}
+        aria-label="Next races"
+      >
         <h2 className="live__heading">Next races</h2>
         {data && data.nextRaces.length > 0 ? (
           <ol className="live__next" data-testid="live-next">
