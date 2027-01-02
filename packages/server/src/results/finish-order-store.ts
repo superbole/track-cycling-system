@@ -7,6 +7,7 @@ import {
 import type { SqliteDatabase } from "../db/open.js";
 import { utcNowIso } from "../db/time.js";
 import { RaceWriteError } from "../races/errors.js";
+import { recomputeFinishOrderRaceResults } from "./recompute.js";
 
 /** Scratch / 1500m result entry: FinishOrder, WinnerTime and the versions (SPEC.md 3.2, 6.1). */
 export type ResultsRaceState = {
@@ -201,10 +202,12 @@ export function assertReadyForProvisional(
 }
 
 function assertEditable(race: ResultsRaceState): void {
-  if (race.status === "official" || race.status === "corrected" || race.status === "cancelled") {
+  // SPEC.md 4.7 rule 4: only official and cancelled lock the result. A race the PC reopened
+  // (`corrected`) takes corrections, as for the Points Race.
+  if (race.status === "official" || race.status === "cancelled") {
     throw new RaceWriteError("race_locked", 409, "Race is locked");
   }
-  if (race.status !== "racing" && race.status !== "provisional") {
+  if (race.status !== "racing" && race.status !== "provisional" && race.status !== "corrected") {
     throw new RaceWriteError(
       "race_not_started",
       409,
@@ -293,6 +296,7 @@ export function applyFinishOrderPut(
   if (!bumpResults(db, raceId, "finish_order_version", expectedVersion)) {
     return null;
   }
+  recomputeFinishOrderRaceResults(db, raceId, { bumpVersion: false });
   return toFinishOrderResponse(db, raceId);
 }
 
@@ -344,5 +348,6 @@ export function applyWinnerTimePut(
   if (!bumpResults(db, raceId, "winner_time_version", expectedVersion)) {
     return null;
   }
+  recomputeFinishOrderRaceResults(db, raceId, { bumpVersion: false });
   return toFinishOrderResponse(db, raceId);
 }

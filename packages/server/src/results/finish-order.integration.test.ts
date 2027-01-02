@@ -308,6 +308,37 @@ describe("Scratch and 1500m results (issue #34, server slice)", () => {
     expect(stale.statusCode).toBe(409);
     const conflict = FinishOrderVersionConflictResponseSchema.parse(stale.json());
     expect(conflict.current.finishOrderVersion).toBe(1);
+    expect(conflict.current.finishOrderChangedByRole).toBe("judge");
+  });
+
+  it("names the role that last saved each part when the page is read again (#462)", async () => {
+    const ctx = await setup();
+    const rs = await ctx.cookie("race_secretary");
+    const judge = await ctx.cookie("judge");
+    const pc = await ctx.cookie("pc");
+    const race = await createRace(ctx, rs);
+    const a = await createEntry(ctx, rs, "33", "elite-men");
+    putStartList(ctx.db, race.id, [a.id]);
+    startRacing(ctx.db, race.id);
+    const read = async () => {
+      const response = await ctx.app.inject({
+        method: "GET",
+        url: `/api/v1/races/${race.id}/finish-order`,
+        headers: { cookie: judge },
+      });
+      return FinishOrderResponseSchema.parse(response.json());
+    };
+    expect(await read()).toMatchObject({
+      finishOrderChangedByRole: null,
+      winnerTimeChangedByRole: null,
+    });
+    const order = [{ entryId: a.id, position: 1 }];
+    expect((await putOrder(ctx, judge, race.id, order, 0)).statusCode).toBe(200);
+    expect((await putTime(ctx, pc, race.id, { overallMs: 109_800 }, 0)).statusCode).toBe(200);
+    expect(await read()).toMatchObject({
+      finishOrderChangedByRole: "judge",
+      winnerTimeChangedByRole: "pc",
+    });
   });
 
   it("applies the permission matrix and blocks locked or unstarted races", async () => {
@@ -522,5 +553,120 @@ describe("Scratch and 1500m results (issue #34, server slice)", () => {
       { acknowledgeWarnings: true },
     );
     expect(acknowledged.statusCode).toBe(200);
+  });
+
+  it("takes corrections with an audited reason once the PC has reopened the race", async () => {
+    const ctx = await setup();
+    const rs = await ctx.cookie("race_secretary");
+    const pc = await ctx.cookie("pc");
+    const race = await createRace(ctx, rs);
+    const a = await createEntry(ctx, rs, "71", "elite-men");
+    const b = await createEntry(ctx, rs, "72", "elite-men");
+    putStartList(ctx.db, race.id, [a.id, b.id]);
+    startRacing(ctx.db, race.id);
+    const order = [
+      { entryId: a.id, position: 1 },
+      { entryId: b.id, position: 2 },
+    ];
+    expect((await putOrder(ctx, pc, race.id, order, 0)).statusCode).toBe(200);
+
+    const correct = (url: string, payload: object, version: number) =>
+      ctx.app.inject({
+        method: "PUT",
+        url: `/api/v1/races/${race.id}/${url}`,
+        headers: {
+          cookie: pc,
+          [IDEMPOTENCY_KEY_HEADER]: key(),
+          [IF_MATCH_HEADER]: String(version),
+        },
+        payload,
+      });
+    const swapped = {
+      entries: [
+        { entryId: b.id, position: 1 },
+        { entryId: a.id, position: 2 },
+      ],
+      reason: "Judges' sheet",
+    };
+    // SPEC.md 4.7 rule 4: official locks every result write; corrected does not.
+    ctx.db.prepare(`UPDATE Race SET status = 'official' WHERE id = ?`).run(race.id);
+    const locked = await correct("finish-order", swapped, 1);
+    expect(locked.statusCode).toBe(409);
+    expect(ApiErrorResponseSchema.parse(locked.json()).error.code).toBe("race_locked");
+
+    ctx.db.prepare(`UPDATE Race SET status = 'corrected' WHERE id = ?`).run(race.id);
+    expect((await correct("finish-order", swapped, 1)).statusCode).toBe(200);
+    expect(
+      (await correct("winner-time", { overallMs: 700_000, reason: "Second watch" }, 0)).statusCode,
+    ).toBe(200);
+    const winner = ctx.db
+      .prepare(`SELECT entry_id AS id FROM RaceResult WHERE race_id = ? AND overall_place = 1`)
+      .get(race.id);
+    expect(winner).toEqual({ id: b.id });
+    const reasons = listAuditEntries(ctx.db, { meetingId: ctx.meeting.id })
+      .entries.filter((row) => row.reason !== null)
+      .map((row) => [row.action, row.reason]);
+    expect(reasons).toEqual(
+      expect.arrayContaining([
+        ["finish_order.put", "Judges' sheet"],
+        ["winner_time.put", "Second watch"],
+      ]),
+    );
+    expect(reasons).toHaveLength(2);
+  });
+
+  it("places WBC riders last, the rider withdrawn first lowest (#471)", async () => {
+    const ctx = await setup();
+    const rs = await ctx.cookie("race_secretary");
+    const jr = await ctx.cookie("judge_referee");
+    const race = await createRace(ctx, rs);
+    const ids: string[] = [];
+    for (const n of ["81", "82", "83", "84"]) {
+      ids.push((await createEntry(ctx, rs, n, "elite-men")).id);
+    }
+    putStartList(ctx.db, race.id, ids);
+    startRacing(ctx.db, race.id);
+    const [first, second, a, b] = ids as [string, string, string, string];
+    const order = [
+      { entryId: first, position: 1 },
+      { entryId: second, position: 2 },
+    ];
+    expect((await putOrder(ctx, jr, race.id, order, 0)).statusCode).toBe(200);
+
+    const setRiderStatus = async (entryId: string, status: "WBC" | null) => {
+      const { version } = ctx.db
+        .prepare(`SELECT version FROM StartListEntry WHERE race_id = ? AND entry_id = ?`)
+        .get(race.id, entryId) as { version: number };
+      const response = await ctx.app.inject({
+        method: "PATCH",
+        url: `/api/v1/races/${race.id}/riders/${entryId}/status`,
+        headers: {
+          cookie: jr,
+          [IDEMPOTENCY_KEY_HEADER]: key(),
+          [IF_MATCH_HEADER]: String(version),
+        },
+        payload: { status },
+      });
+      expect(response.statusCode).toBe(200);
+    };
+    const placed = () =>
+      (
+        ctx.db
+          .prepare(
+            `SELECT entry_id AS id FROM RaceResult
+             WHERE race_id = ? AND overall_place IS NOT NULL ORDER BY overall_place`,
+          )
+          .all(race.id) as Array<{ id: string }>
+      ).map((row) => row.id);
+
+    await setRiderStatus(b, "WBC");
+    await setRiderStatus(a, "WBC");
+    expect(placed()).toEqual([first, second, a, b]);
+
+    // Withdrawn again after a correction: now last to be withdrawn, so placed higher. Entry ids
+    // do not change, so only the stored order can give both results.
+    await setRiderStatus(b, null);
+    await setRiderStatus(b, "WBC");
+    expect(placed()).toEqual([first, second, b, a]);
   });
 });

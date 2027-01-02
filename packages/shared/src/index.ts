@@ -1,4 +1,5 @@
 export { APP_VERSION } from "./version.js";
+export { ROLE_LABELS, changedByText } from "./roleLabels.js";
 export {
   ALLOWED_TRACK_LENGTHS_M,
   AdminLoginRequestSchema,
@@ -459,6 +460,7 @@ export {
   SprintNoParamsSchema,
   SprintResultSchema,
   SprintWriteResponseSchema,
+  VoidLapEventInputSchema,
   type CreateLapEventInput,
   type FinalLapOrder,
   type FinalLapOrderWriteResponse,

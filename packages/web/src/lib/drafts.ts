@@ -1,3 +1,5 @@
+import { changedByText, type Role } from "@tcs/shared";
+
 /**
  * Phone drafts (SPEC.md 6.4). A draft is a half-entered form kept in localStorage,
  * marked "Not saved" in the UI. Drafts are the only race data kept on the phone:
@@ -123,4 +125,15 @@ export function withSaveTimeout<T>(promise: Promise<T>, ms: number = SAVE_TIMEOU
       },
     );
   });
+}
+
+/**
+ * Conflict wording (SPEC.md 6.4). The role read with the server copy wins, so it is right after a
+ * reload too; the 409's own message is the fallback, then the generic wording.
+ */
+export function changedByMessage(
+  role: Role | null | undefined,
+  conflictMessage: string | null,
+): string {
+  return role ? changedByText(role) : (conflictMessage ?? changedByText());
 }

@@ -7,6 +7,7 @@ import {
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { nextFreeEventNo } from "../lib/formErrors";
+import { LiveContext } from "../live/liveContext";
 import { ProgrammePage } from "./ProgrammePage";
 
 const meetingId = "00000000-0000-4000-8000-0000000000aa";
@@ -573,5 +574,64 @@ describe("ProgrammePage reorder (#297)", () => {
     expect(document.activeElement?.closest("tr")?.getAttribute("data-race-id")).toBe(
       reorderList[2]!.id,
     );
+  });
+});
+
+describe("ProgrammePage while offline (#472)", () => {
+  const page = (offline: boolean) => (
+    <LiveContext.Provider
+      value={{
+        status: offline ? "offline" : "connected",
+        writesBlocked: offline,
+        subscribe: () => () => undefined,
+      }}
+    >
+      <ProgrammePage meetingId={meetingId} />
+    </LiveContext.Provider>
+  );
+  const enabled = (element: HTMLElement) => !(element as HTMLButtonElement).disabled;
+
+  it("blocks every save, keeps what was typed, and saves again after reconnect", async () => {
+    vi.mocked(api.createRace).mockResolvedValue({} as never);
+    const view = render(page(false));
+    await screen.findByTestId("programme-page");
+    fireEvent.click(screen.getByRole("button", { name: "Add race" }));
+    const editor = screen.getByTestId("race-editor");
+    fillValidRace(editor);
+
+    view.rerender(page(true));
+    expect(screen.getByTestId("offline-not-saved").textContent).toContain("Offline — not saved");
+    for (const blocked of [
+      within(editor).getByRole("button", { name: "Save race" }),
+      screen.getByRole("button", { name: "Publish programme" }),
+      screen.getByLabelText("Status for event 1"),
+      screen.getByLabelText("Use rail and blue band on start lists"),
+      screen.getByTestId("drag-handle-1"),
+      screen.getByTestId("move-down-1"),
+    ]) {
+      expect(enabled(blocked)).toBe(false);
+    }
+    // A key press on the handle (or a drag already under way) sends nothing either.
+    fireEvent.keyDown(screen.getByTestId("drag-handle-1"), { key: "ArrowDown" });
+    fireEvent.click(within(editor).getByRole("button", { name: "Save race" }));
+    expect(api.reorderRaces).not.toHaveBeenCalled();
+    expect(api.createRace).not.toHaveBeenCalled();
+
+    view.rerender(page(false));
+    expect(screen.queryByTestId("offline-not-saved")).toBeNull();
+    expect((within(editor).getByLabelText("Group name") as HTMLInputElement).value).toBe("Open");
+    fireEvent.click(within(editor).getByRole("button", { name: "Save race" }));
+    await waitFor(() => expect(api.createRace).toHaveBeenCalledTimes(1));
+  });
+
+  it("blocks confirming a race cancellation", async () => {
+    const view = render(page(false));
+    await screen.findByTestId("programme-page");
+    fireEvent.change(screen.getByLabelText("Status for event 1"), {
+      target: { value: "cancelled" },
+    });
+    const dialog = screen.getByTestId("cancel-dialog");
+    view.rerender(page(true));
+    expect(enabled(within(dialog).getByRole("button", { name: "Confirm cancel" }))).toBe(false);
   });
 });
