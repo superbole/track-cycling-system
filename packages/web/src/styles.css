@@ -1246,14 +1246,15 @@ body {
 }
 
 .field-help__button {
-  min-width: 2rem;
-  min-height: 2rem;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
   padding: 0 var(--space-2);
   border-radius: 999px;
 }
 
 .field-help__text {
   flex-basis: 100%;
+  margin-bottom: var(--space-3);
 }
 
 /* Points Race entry (issue #33) */

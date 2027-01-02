@@ -165,6 +165,18 @@ describe("generateRaceGroupName", () => {
   it("joins unrelated categories with a slash", () => {
     expect(generateRaceGroupName(["Elite Men", "U23 Women"])).toBe("Elite Men / U23 Women");
   });
+  it("reads sensibly for category names outside the standard list", () => {
+    expect(generateRaceGroupName(["Masters 40-49 Men", "Masters 50+ Men"])).toBe(
+      "Masters 40-49 & Masters 50+ Men",
+    );
+    expect(generateRaceGroupName(["Para C1-C3 Women", "Tandem Men"])).toBe(
+      "Para C1-C3 Women / Tandem Men",
+    );
+    expect(generateRaceGroupName(["Elite Men", "U23 Men", "Elite Women"])).toBe(
+      "Elite Men / U23 Men / Elite Women",
+    );
+    expect(generateRaceGroupName(["Open", "Novice Open"])).toBe("Open / Novice Open");
+  });
   it("returns an empty string for no categories", () => {
     expect(generateRaceGroupName([])).toBe("");
   });
