@@ -270,6 +270,27 @@ describe("V0.2 programme and races", () => {
     expect((await patch("to-5", { day: 5 })).statusCode).toBe(400);
     const cleared = await patch("clear", { day: null });
     expect(RaceResponseSchema.parse(cleared.json()).day).toBeNull();
+
+    // A race left on a day the shortened meeting no longer has can still be edited.
+    const second = RaceResponseSchema.parse(
+      (
+        await app.inject({
+          method: "POST",
+          url: `/api/v1/meetings/${meeting.id}/races`,
+          headers: headers("second"),
+          payload: sampleRaceBody({ day: 2, eventNo: 2 }),
+        })
+      ).json(),
+    );
+    db.prepare(`UPDATE Meeting SET end_date = start_date WHERE id = ?`).run(meeting.id);
+    const edited = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/races/${second.id}`,
+      headers: headers("edit-second"),
+      payload: { version: second.version, startTime: "10:30" },
+    });
+    expect(edited.statusCode, edited.body).toBe(200);
+    expect(RaceResponseSchema.parse(edited.json()).day).toBe(2);
     await app.close();
     db.close();
   });
