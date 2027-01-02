@@ -10,6 +10,17 @@ export function moveItem<T>(items: readonly T[], from: number, to: number): T[] 
   return next;
 }
 
+/** Where to draw the drop line on the row at `index`; null when the race would not move. */
+export function dropLineForRow(
+  drag: { from: number; to: number } | null,
+  index: number,
+): "before" | "after" | null {
+  if (!drag || drag.from === drag.to || index !== drag.to) {
+    return null;
+  }
+  return drag.to < drag.from ? "before" : "after";
+}
+
 /**
  * Target index for a drop at pointer height `clientY` over rows with the given bounding boxes
  * (in current list order). Returns the index the dragged item should have after the move.

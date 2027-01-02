@@ -517,8 +517,16 @@ describe("ProgrammePage reorder (#297)", () => {
         ({ top: i * 100, bottom: i * 100 + 100 }) as unknown as DOMRect;
     });
     handle.setPointerCapture = vi.fn();
+    const lines = () => [...rows].map((row) => row.getAttribute("data-drop-line"));
+    fireEvent.pointerMove(handle, { pointerId: 1, clientY: 290 });
+    expect(lines()).toEqual([null, null, null]);
     fireEvent.pointerDown(handle, { pointerId: 1 });
+    fireEvent.pointerMove(handle, { pointerId: 1, clientY: 160 });
+    expect(lines()).toEqual([null, "after", null]);
+    fireEvent.pointerMove(handle, { pointerId: 1, clientY: 290 });
+    expect(lines()).toEqual([null, null, "after"]);
     fireEvent.pointerUp(handle, { pointerId: 1, clientY: 290 });
+    expect(lines()).toEqual([null, null, null]);
     await waitFor(() => expect(api.reorderRaces).toHaveBeenCalledTimes(1));
     expect(vi.mocked(api.reorderRaces).mock.calls[0]![1].map((r) => r.id)).toEqual([
       reorderList[1]!.id,
