@@ -3,6 +3,7 @@ import {
   addRider,
   formatWinnerTimeInput,
   moveRider,
+  moveRiderToPlace,
   parseWinnerTime,
   positionsOf,
   removeRider,
@@ -22,6 +23,43 @@ describe("finish order draft", () => {
     const rows = [row("21"), row("22"), row("23", true), row("24")];
     expect(positionsOf(rows)).toEqual([1, 2, 2, 4]);
     expect(toPutEntries(rows).map((r) => r.position)).toEqual([1, 2, 2, 4]);
+  });
+
+  it("moves a rider to a typed place and keeps the draws elsewhere (#487)", () => {
+    const rows = [row("21"), row("22"), row("23", true), row("24"), row("25")];
+    expect(moveRiderToPlace(rows, "25", 1)).toEqual([
+      row("25"),
+      row("21"),
+      row("22"),
+      row("23", true),
+      row("24"),
+    ]);
+    // Landing inside a draw splits it; leaving one frees the rider below.
+    expect(moveRiderToPlace(rows, "25", 3)).toEqual([
+      row("21"),
+      row("22"),
+      row("25"),
+      row("23"),
+      row("24"),
+    ]);
+    expect(moveRiderToPlace(rows, "22", 5).map((r) => r.entryId)).toEqual([
+      "21",
+      "23",
+      "24",
+      "25",
+      "22",
+    ]);
+    expect(positionsOf(moveRiderToPlace(rows, "22", 5))).toEqual([1, 2, 3, 4, 5]);
+    // Typing the next place on a drawn rider ends the draw.
+    expect(positionsOf(moveRiderToPlace(rows, "23", 3))).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  it("clamps a typed place and ignores one that is not a whole number (#487)", () => {
+    const rows = [row("21"), row("22"), row("23")];
+    expect(moveRiderToPlace(rows, "21", 99).map((r) => r.entryId)).toEqual(["22", "23", "21"]);
+    expect(moveRiderToPlace(rows, "23", 0).map((r) => r.entryId)).toEqual(["23", "21", "22"]);
+    expect(moveRiderToPlace(rows, "23", 1.5)).toEqual(rows);
+    expect(moveRiderToPlace(rows, "99", 1)).toEqual(rows);
   });
 
   it("rebuilds draw flags from server positions", () => {

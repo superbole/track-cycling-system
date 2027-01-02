@@ -58,6 +58,35 @@ export function moveRider(rows: readonly FinishRow[], entryId: string, delta: -1
   );
 }
 
+/**
+ * Move a rider to row `place` (1 is the first row, clamped to the list). The rider's own draw is
+ * cleared and a draw the rider lands in the middle of is split; other draws stay as they are.
+ */
+export function moveRiderToPlace(
+  rows: readonly FinishRow[],
+  entryId: string,
+  place: number,
+): FinishRow[] {
+  if (!Number.isInteger(place) || !rows.some((row) => row.entryId === entryId)) {
+    return [...rows];
+  }
+  const next = rows.map((row, index) => {
+    // The rider below the one who leaves now heads what is left of the draw.
+    const above = rows[index - 1];
+    return above?.entryId === entryId && !above.tiedWithPrevious
+      ? { ...row, tiedWithPrevious: false }
+      : row;
+  });
+  const others = next.filter((row) => row.entryId !== entryId);
+  const to = Math.max(0, Math.min(others.length, place - 1));
+  const below = others[to];
+  if (below) {
+    others[to] = { ...below, tiedWithPrevious: false };
+  }
+  others.splice(to, 0, { entryId, tiedWithPrevious: false });
+  return others;
+}
+
 export function toggleDraw(rows: readonly FinishRow[], entryId: string): FinishRow[] {
   return rows.map((row, index) =>
     row.entryId === entryId && index > 0

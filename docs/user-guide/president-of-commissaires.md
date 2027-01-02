@@ -62,7 +62,7 @@ The same legend is shown under the start list on officials' screens. Use the **R
 
 Open **Programme**, then **Results** next to the race (`/meetings/{meetingId}/races/{raceId}/results`). The page shows the **overall** result for the whole field as ridden, then the same order split by each rider's original category. In a combined race (for example Elite and U23 Men) the Elite table counts Elite and U23 riders together, and a **U23 sub-classification** table lists U23 riders only. All places come from the one overall order; nothing is retyped. Riders with a status (DNF, DNS and so on) show a dash instead of a place. Showing U23 places to spectators is a later release.
 
-Below the results the page shows what the officials entered: **Entries and statuses**, and then **Sprints**, **Lap gains and losses** and **Final-lap order** for a Points Race, or **Finishing order** and **Winner's time** for a Scratch Race or 1500. Riders missing from an order are listed. The page updates by itself when another official saves; if the results changed, a notice asks you to check them before signing off.
+Below the results the page shows what the officials entered: **Entries and statuses**, and then **Sprints**, **Lap gains and losses** and **Final-lap order** for a Points Race, or **Finishing order** and **Winner's time** for a Scratch Race or 1500. Riders missing from an order are listed. When you correct an order, type a place in the box beside a rider and press Enter to move them straight there, or use **Up** and **Down**. The page updates by itself when another official saves; if the results changed, a notice asks you to check them before signing off.
 
 ### Correct a result with a reason
 
