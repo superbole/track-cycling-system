@@ -417,6 +417,28 @@ describe("1500m record check wired into results (issue #37)", () => {
     expect(body.overall.every((r) => r.recordFlag === "none")).toBe(true);
   });
 
+  it("matches the province whatever its case or spacing, and never a club name (#423)", async () => {
+    for (const [provinceOrClub, flag] of [
+      ["  province  a ", "provincial_broken"],
+      ["Club A", "none"],
+      ["Province A Wheelers", "none"],
+      ["", "none"],
+    ] as const) {
+      const ctx = await setup();
+      addRecord(ctx, {
+        scope: "provincial",
+        province: "Province A",
+        recordCategory: "Elite",
+        timeMs: NATIONAL_MS,
+      });
+      const { rs, judge, race, riders } = await racing1500(ctx, {}, provinceOrClub);
+      await enterFinish(ctx, judge, race.id, riders);
+      await putTime(ctx, rs, race.id, { overallMs: NATIONAL_MS - 1000 }, 0);
+      const body = await results(ctx, rs, race.id);
+      expect(body.overall.find((r) => r.overallPlace === 1)!.recordFlag, provinceOrClub).toBe(flag);
+    }
+  });
+
   it("follows the meeting's category to record-category mapping", async () => {
     const ctx = await setup();
     addRecord(ctx, { scope: "national", recordCategory: "Elite", timeMs: NATIONAL_MS });
