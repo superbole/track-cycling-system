@@ -1,3 +1,4 @@
+import { closeApp } from "./http/shutdown.js";
 import { buildApp, defaultWebDistPath } from "./app.js";
 import { createResolveAuth, loadQrSigningKey } from "./auth/index.js";
 import { ensureDataDir, loadConfig, type AppConfig } from "./config.js";
@@ -216,7 +217,7 @@ async function shutdown(): Promise<void> {
   }
   backupScheduler?.stop();
   idempotencyPurge?.stop();
-  await app.close();
+  await closeApp(app);
   database?.close();
   database = undefined;
   serverLock.release();

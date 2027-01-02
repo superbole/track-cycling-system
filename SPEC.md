@@ -951,7 +951,7 @@ race_number,first_name,last_name,gender,category,province_or_club,csa_id,events
 
 - **Vitest:** unit tests for the scoring engine (all worked examples below) and integration tests for the API, permissions and imports.
 - **Playwright:** end-to-end tests per role screen (Race Secretary, Judge, Judge Referee, PC, live screen).
-- **k6:** load test with simulated phones (50–100 concurrent).
+- **k6:** load test with simulated phones (50–100 concurrent). Run with `npm run test:load`, not in CI; a small Node script holds the live streams open, which k6 cannot do.
 - Scripted API/UI test runner for staging (replaces the timing simulator in V1).
 
 ### 8.6 Acceptance criteria and worked examples
