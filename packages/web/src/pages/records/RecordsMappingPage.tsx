@@ -248,13 +248,18 @@ export function RecordsMappingPage({ meetingId }: RecordsMappingPageProps) {
               {message}
             </p>
           ) : null}
-          <FormError message={errorMessage} testId="records-mapping-error" />
+          <FormError
+            id="records-mapping-error"
+            message={errorMessage}
+            testId="records-mapping-error"
+          />
           {mappingEditable ? (
             <p className="form-actions">
               <button
                 type="button"
                 className="button button--primary"
                 disabled={pending}
+                aria-describedby={errorMessage ? "records-mapping-error" : undefined}
                 onClick={() => void onSave()}
               >
                 {pending ? "Saving…" : "Save mapping"}
