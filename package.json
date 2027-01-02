@@ -25,7 +25,8 @@
     "format:check": "prettier --check .",
     "backup": "npm run backup -w @tcs/server",
     "restore": "npm run restore -w @tcs/server",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:load": "npm run build && node scripts/load/load-test.mjs"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
