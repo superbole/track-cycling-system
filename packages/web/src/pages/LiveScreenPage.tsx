@@ -70,7 +70,7 @@ function RowsTable({
             <th scope="row" className="live-table__name">
               {row.name}
               <span className="live-table__sub">
-                {row.categoryName} · {row.provinceOrClub}
+                {[row.categoryName, row.provinceOrClub].filter(Boolean).join(" · ")}
               </span>
             </th>
             <td className="live-table__wide">{row.categoryName}</td>
