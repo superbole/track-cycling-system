@@ -43,6 +43,7 @@ import { disciplineLabel } from "../lib/disciplineLabel";
 import { effectiveOfficialRoles } from "../lib/entryPermissions";
 import { newIdempotencyKey } from "../lib/idempotency";
 import { isStillInRace } from "../lib/pointsRaceRiders";
+import { dropIndexFromPointer, dropLineForRow } from "../lib/programmeReorder";
 import {
   appendToOrder,
   canEnterSprintsAndFinalLap,
@@ -100,7 +101,9 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
   const [activeSlot, setActiveSlot] = useState<{ sprintNo: number; index: number } | null>(null);
   const [orderDraft, setOrderDraft] = useState<string[] | null>(null);
   const [lapRider, setLapRider] = useState<string | null>(null);
-  const [dragId, setDragId] = useState<string | null>(null);
+  // The final-lap row being dragged by its handle, and where it would land.
+  const [drag, setDrag] = useState<{ id: string; from: number; to: number } | null>(null);
+  const finalListRef = useRef<HTMLOListElement>(null);
   const [offerAcknowledge, setOfferAcknowledge] = useState(false);
   /** Server version each phone draft was started from (SPEC.md 6.4). */
   const [sprintBase, setSprintBase] = useState<Record<number, number>>({});
@@ -389,6 +392,15 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
     setOrderBase(base);
     setOrderDraft(order);
     setNotConfirmed(null);
+  };
+
+  const finalDropIndex = (from: number, clientY: number): number => {
+    const rows = [...(finalListRef.current?.children ?? [])];
+    return dropIndexFromPointer(
+      rows.map((row) => row.getBoundingClientRect()),
+      from,
+      clientY,
+    );
   };
 
   const dropOrderDraft = () => {
@@ -706,33 +718,55 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
         <h2 id="final-heading">Final-lap order</h2>
         <p className="status__body">
           Tap riders in the order they cross the line on the final lap. The first four also score
-          the final sprint. To fix the order, drag a row (big screens), use ↑ / ↓, or type a place.
+          the final sprint. To fix the order, drag a rider by the ⠿ handle, use ↑ / ↓, or type a
+          place.
         </p>
         {missing.length > 0 ? (
           <p className="status__body status__body--error" role="status" data-testid="final-missing">
             Not in the order yet: {missing.map((r) => `#${r.number}`).join(", ")}
           </p>
         ) : null}
-        <ol className="points-order" data-testid="final-order-list">
+        <ol className="points-order" data-testid="final-order-list" ref={finalListRef}>
           {finalOrder.map((id, index) => (
             <li
               key={id}
-              className="points-order__row"
-              draggable={editable && !busy}
+              className={`points-order__row${drag?.id === id ? " programme-row--dragging" : ""}`}
               data-testid={`final-row-${index + 1}`}
-              onDragStart={() => setDragId(id)}
-              onDragOver={(event) => {
-                if (dragId) event.preventDefault();
-              }}
-              onDrop={(event) => {
-                event.preventDefault();
-                if (dragId && dragId !== id) {
-                  setOrder(placeInOrder(finalOrder, dragId, index + 1));
-                }
-                setDragId(null);
-              }}
-              onDragEnd={() => setDragId(null)}
+              data-drop-line={dropLineForRow(drag, index) ?? undefined}
             >
+              {editable ? (
+                <button
+                  type="button"
+                  className="programme-drag-handle"
+                  aria-label={`Reorder ${label(id)}: drag, or use arrow up and down keys`}
+                  data-testid={`final-drag-${index + 1}`}
+                  disabled={busy}
+                  onPointerDown={(event) => {
+                    if (event.button !== 0) return;
+                    event.currentTarget.setPointerCapture(event.pointerId);
+                    setDrag({ id, from: index, to: index });
+                  }}
+                  onPointerMove={(event) => {
+                    if (drag?.id === id) {
+                      setDrag({ id, from: index, to: finalDropIndex(index, event.clientY) });
+                    }
+                  }}
+                  onPointerUp={(event) => {
+                    if (drag?.id !== id) return;
+                    const to = finalDropIndex(index, event.clientY);
+                    setDrag(null);
+                    if (to !== index) setOrder(placeInOrder(finalOrder, id, to + 1));
+                  }}
+                  onPointerCancel={() => setDrag(null)}
+                  onKeyDown={(event) => {
+                    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+                    event.preventDefault();
+                    setOrder(nudgeInOrder(finalOrder, id, event.key === "ArrowUp" ? -1 : 1));
+                  }}
+                >
+                  ⠿
+                </button>
+              ) : null}
               <span className="points-order__place">{index + 1}.</span>
               <span className="points-order__rider">
                 {label(id)} {byId.get(id)?.name}
