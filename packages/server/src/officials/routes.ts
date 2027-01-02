@@ -207,6 +207,8 @@ export async function registerOfficialRoutes(
   app.get(
     "/api/v1/meetings/:meetingId/slot-codes",
     {
+      // The reply holds unclaimed login links, so a copied cookie must not be able to read it.
+      config: { deviceProof: true },
       preHandler: [
         attachAuth,
         guards.requirePermission("manage_officials_and_qr"),

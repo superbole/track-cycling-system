@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { isApiError, qrLogin } from "../api";
-import { createDevicePublicKey } from "../deviceKey";
+import { getDevicePublicKey } from "../deviceKey";
 
 function readTokenFromFragment(): string | null {
   if (typeof window === "undefined") {
@@ -38,7 +38,7 @@ export function OfficialLoginPage() {
           "",
           `${window.location.pathname}${window.location.search}`,
         );
-        const devicePublicKey = await createDevicePublicKey();
+        const devicePublicKey = await getDevicePublicKey();
         const me = await qrLogin(token, devicePublicKey);
         if (cancelled) {
           return;

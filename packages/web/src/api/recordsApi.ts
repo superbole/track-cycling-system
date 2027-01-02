@@ -17,6 +17,7 @@ import {
   type RecordsMappingPutResponse,
   type RecordsMappingResponse,
 } from "@tcs/shared";
+import { deviceFetch } from "../deviceFetch";
 
 export type RecordsApiError = SharedApiError & { status: number };
 
@@ -38,7 +39,7 @@ async function requestJson<T>(
   init: RequestInit | undefined,
   parse: (data: unknown) => T,
 ): Promise<T> {
-  const response = await fetch(path, {
+  const response = await deviceFetch(path, {
     credentials: "same-origin",
     ...init,
     headers: {
