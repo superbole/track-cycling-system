@@ -1,3 +1,4 @@
+import { registerPrivatePathGuard } from "./http/private-paths.js";
 import { registerSetupBundleRoutes } from "./setup-bundle/index.js";
 import { existsSync } from "node:fs";
 import path from "node:path";
@@ -101,6 +102,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   });
 
   registerSecurityHeaders(app);
+  registerPrivatePathGuard(app);
   await app.register(cookie);
 
   app.get("/api/v1/health", async () => {

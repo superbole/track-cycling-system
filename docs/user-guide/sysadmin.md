@@ -292,6 +292,28 @@ curl -sS http://127.0.0.1:8080/api/v1/health
 
 Point the provider (or Caddy/nginx) TLS termination at the published port. Officials open `TCS_PUBLIC_URL`. Data persists on volume `tcs-data`.
 
+**Hidden and backup files.** The app answers 404 for hidden files (except `/.well-known/`) and for database, backup, archive, log and `.env` files. If you run your own proxy in front of it, add the same rule there, so a mistake in the proxy's own folders cannot expose them either.
+
+nginx:
+
+```nginx
+autoindex off;
+location ~ /\.(?!well-known(/|$)) { return 404; }
+location ~* \.(db|sqlite3?|sql|bak|old|dump|tar|tgz|gz|zip|env|log)$ { return 404; }
+```
+
+Caddy:
+
+```caddyfile
+@private {
+	path_regexp (?i)(/\.|\.(db|sqlite3?|sql|bak|old|dump|tar|tgz|gz|zip|env|log)$)
+	not path /.well-known/*
+}
+respond @private 404
+```
+
+Keep backups out of any folder a web server publishes. The app writes them to `/data/backups` and `TCS_BACKUP_DIR`, readable only by its own user (file mode `0600`). If you copy a backup somewhere by hand, run `chmod 600` on it.
+
 Useful commands:
 
 ```bash
