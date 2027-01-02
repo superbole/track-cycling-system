@@ -181,7 +181,7 @@ describe("GET /api/v1/live/:meetingId/display (issue #40)", () => {
     try {
       const meeting = newMeeting(db, "Branded Meeting");
       const live = await cookieFor(meeting.id, "live_screen");
-      const png = Buffer.from("89504e470d0a1a0a0000000d49484452", "hex");
+      const png = Buffer.from("89504e470d0a1a0a0000000d494844520000000100000001", "hex");
       bumpBranding(db, meeting.id, 0);
       saveBranding(db, meeting.id, {
         eventName: "Synthetic Track Cup",

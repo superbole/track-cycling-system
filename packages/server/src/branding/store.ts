@@ -3,6 +3,7 @@ import {
   pickTextColour,
   type BrandingImageType,
   type BrandingResponse,
+  type SetupBundleBranding,
   type UpdateBrandingInput,
 } from "@tcs/shared";
 import type { SqliteDatabase } from "../db/open.js";
@@ -155,6 +156,55 @@ export function deleteSponsor(db: SqliteDatabase, meetingId: string, sponsorId: 
       .prepare(`DELETE FROM MeetingSponsor WHERE id = ? AND meeting_id = ?`)
       .run(sponsorId, meetingId).changes > 0
   );
+}
+
+/** Branding as the setup bundle carries it (SPEC.md 2.6); null when none was ever saved. */
+export function exportBranding(db: SqliteDatabase, meetingId: string): SetupBundleBranding | null {
+  const branding = getBranding(db, meetingId);
+  if (branding.version === 0) {
+    return null;
+  }
+  const image = (id: string) => {
+    const found = readImage(db, meetingId, id);
+    return (
+      found && { mime: found.mime as BrandingImageType, dataBase64: found.data.toString("base64") }
+    );
+  };
+  return {
+    event_name: branding.eventName,
+    primary_colour: branding.primaryColour,
+    accent_colour: branding.accentColour,
+    logo: image("logo"),
+    sponsors: branding.sponsors.map((s) => ({ id: s.id, name: s.name, image: image(s.id)! })),
+  };
+}
+
+/** Replace all branding with the bundle's. The caller has validated it and holds the transaction. */
+export function replaceBranding(
+  db: SqliteDatabase,
+  meetingId: string,
+  branding: SetupBundleBranding,
+): void {
+  bumpBranding(db, meetingId, getBranding(db, meetingId).version);
+  saveBranding(db, meetingId, {
+    eventName: branding.event_name,
+    primaryColour: branding.primary_colour,
+    accentColour: branding.accent_colour,
+  });
+  const decode = (image: NonNullable<SetupBundleBranding["logo"]>) => ({
+    mime: image.mime,
+    data: Buffer.from(image.dataBase64, "base64"),
+  });
+  setLogo(db, meetingId, branding.logo && decode(branding.logo));
+  db.prepare(`DELETE FROM MeetingSponsor WHERE meeting_id = ?`).run(meetingId);
+  const insert = db.prepare(
+    `INSERT INTO MeetingSponsor (id, meeting_id, name, display_order, image_mime, image_data, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  );
+  branding.sponsors.forEach((sponsor, index) => {
+    const image = decode(sponsor.image);
+    insert.run(sponsor.id, meetingId, sponsor.name, index, image.mime, image.data, utcNowIso());
+  });
 }
 
 export function readImage(
