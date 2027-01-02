@@ -631,6 +631,60 @@ describe("Points Race entry (issue #33, server slice)", () => {
     }
   });
 
+  it("rejects sprint places and laps for riders out of the race, but keeps saved places (#488)", async () => {
+    const { app, db, race, riders: r, pc } = await setup();
+    try {
+      const sprint = (no: number, ids: (string | undefined)[], version: number) =>
+        put(
+          app,
+          `/api/v1/races/${race.id}/sprints/${no}`,
+          pc,
+          {
+            firstEntryId: ids[0] ?? null,
+            secondEntryId: ids[1] ?? null,
+            thirdEntryId: ids[2] ?? null,
+            fourthEntryId: ids[3] ?? null,
+          },
+          version,
+        );
+      const lap = (entryId: string) =>
+        app.inject({
+          method: "POST",
+          url: `/api/v1/races/${race.id}/lap-events`,
+          headers: { cookie: pc, [IDEMPOTENCY_KEY_HEADER]: key() },
+          payload: { entryId, delta: 1 },
+        });
+      const setStatus = (n: string, status: string | null) =>
+        db
+          .prepare(`UPDATE StartListEntry SET status = ? WHERE race_id = ? AND entry_id = ?`)
+          .run(status, race.id, r[n]);
+
+      expect((await sprint(1, [r["11"], r["12"]], 0)).statusCode).toBe(200);
+      for (const status of ["DNS", "WD", "DNQ", "DNF", "DSQ", "WBC"]) {
+        setStatus("11", status);
+        for (const response of [await sprint(2, [r["11"]], 0), await lap(r["11"]!)]) {
+          expect(response.statusCode).toBe(422);
+          const body = ApiErrorResponseSchema.parse(response.json());
+          expect(body.error.code).toBe("rider_out_of_race");
+          expect(body.error.message).toContain(`Rider 11 has status ${status}`);
+        }
+      }
+      const writes = db.prepare(`SELECT COUNT(*) AS n FROM LapEvent`).get() as { n: number };
+      expect(writes.n).toBe(0);
+
+      // 11 scored in sprint 1 before leaving, so its other places can still be corrected.
+      expect((await sprint(1, [r["11"], r["13"]], 1)).statusCode).toBe(200);
+
+      // A relegated rider is still in the race.
+      setStatus("14", "REL");
+      expect((await sprint(2, [r["14"]], 0)).statusCode).toBe(200);
+      expect((await lap(r["14"]!)).statusCode).toBe(201);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
   it("places WBC riders last in the stored results, the rider withdrawn first lowest (#467)", async () => {
     const { app, db, race, riders: r, pc } = await setup();
     try {

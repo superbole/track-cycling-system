@@ -114,6 +114,7 @@ export function CorrectionForm<T>(props: CorrectionFormProps<T>) {
   const problem = props.problem(values);
 
   const submit = async () => {
+    if (writesBlocked) return;
     setBusy(true);
     setError(null);
     setNotConfirmed(false);

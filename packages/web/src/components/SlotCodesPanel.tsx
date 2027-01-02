@@ -50,6 +50,7 @@ export function SlotCodesPanel({ meetingId }: SlotCodesPanelProps) {
 
   const onMint = async (event: FormEvent) => {
     event.preventDefault();
+    if (writesBlocked) return;
     setError(null);
     const trimmed = labels.map((label) => label.trim());
     const body = {
@@ -77,6 +78,7 @@ export function SlotCodesPanel({ meetingId }: SlotCodesPanelProps) {
   };
 
   const onReissue = async (item: MintedCode) => {
+    if (writesBlocked) return;
     setError(null);
     setPending(true);
     try {

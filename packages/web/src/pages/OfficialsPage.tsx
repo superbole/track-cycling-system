@@ -177,7 +177,7 @@ export function OfficialsPage({ meetingId }: OfficialsPageProps) {
 
   const onSave = async (event: FormEvent) => {
     event.preventDefault();
-    if (page.kind !== "ok") {
+    if (page.kind !== "ok" || writesBlocked) {
       return;
     }
     if (roles.length === 0) {

@@ -84,6 +84,27 @@ export function assertOnStartList(db: SqliteDatabase, raceId: string, entryIds: 
   }
 }
 
+/** Statuses that end or prevent a ride: no sprint place or lap event (SPEC.md 4.5, #488). */
+const OUT_OF_RACE = new Set(["DNS", "WD", "DNQ", "DNF", "DSQ", "WBC"]);
+
+function assertStillInRace(db: SqliteDatabase, raceId: string, entryIds: string[]): void {
+  const rows = db
+    .prepare(
+      `SELECT s.entry_id AS entryId, s.status, e.race_number AS raceNumber
+       FROM StartListEntry s JOIN Entry e ON e.id = s.entry_id
+       WHERE s.race_id = ? AND s.status IS NOT NULL`,
+    )
+    .all(raceId) as Array<{ entryId: string; status: string; raceNumber: string }>;
+  const out = rows.find((row) => entryIds.includes(row.entryId) && OUT_OF_RACE.has(row.status));
+  if (out) {
+    throw new PointsRaceError(
+      "rider_out_of_race",
+      422,
+      `Rider ${out.raceNumber} has status ${out.status} and cannot be given a sprint place or a lap`,
+    );
+  }
+}
+
 type SprintRow = {
   sprintNo: number;
   lapNo: number;
@@ -147,10 +168,20 @@ export function applySprintPut(
   places: Pick<SprintResult, "firstEntryId" | "secondEntryId" | "thirdEntryId" | "fourthEntryId">,
 ): SprintResult | null {
   assertOpenForResults(race);
-  assertOnStartList(
+  const placed = Object.values(places).filter((id): id is string => id !== null);
+  assertOnStartList(db, race.id, placed);
+  // A rider who scored here and left the race later keeps the place, so the rest of the
+  // sprint can still be corrected.
+  const alreadyPlaced = [
+    current.firstEntryId,
+    current.secondEntryId,
+    current.thirdEntryId,
+    current.fourthEntryId,
+  ];
+  assertStillInRace(
     db,
     race.id,
-    Object.values(places).filter((id): id is string => id !== null),
+    placed.filter((id) => !alreadyPlaced.includes(id)),
   );
   const now = utcNowIso();
   if (current.version === 0) {
@@ -223,6 +254,7 @@ export function insertLapEvent(
 ): LapEvent {
   assertOpenForResults(race);
   assertOnStartList(db, race.id, [input.entryId]);
+  assertStillInRace(db, race.id, [input.entryId]);
   const id = randomUUID();
   db.prepare(
     `INSERT INTO LapEvent (id, race_id, entry_id, delta, lap_no, recorded_by, voided, created_at)

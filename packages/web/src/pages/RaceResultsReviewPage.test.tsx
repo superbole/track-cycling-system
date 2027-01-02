@@ -419,8 +419,23 @@ describe("RaceResultsReviewPage", () => {
         message: "changed",
         results: { ...results, resultsVersion: 2 },
       });
-      fireEvent.click(await screen.findByTestId("sign-off-button"));
+      const button = await screen.findByTestId("sign-off-button");
+      const final = screen.getByTestId("review-final-lap");
+      expect(final.textContent).toContain("Not in the order");
+      vi.mocked(api.fetchRaceResults).mockResolvedValue({ ...results, resultsVersion: 2 });
+      vi.mocked(api.fetchPointsRace).mockResolvedValue({
+        ...points,
+        finalLapOrder: { ...points.finalLapOrder, missingEntryIds: [] },
+      });
+      fireEvent.click(button);
       await screen.findByTestId("results-notice");
+      // The other sections reload too, and the notice stays (#489).
+      await waitFor(() =>
+        expect(screen.getByTestId("review-final-lap").textContent).not.toContain(
+          "Not in the order",
+        ),
+      );
+      expect(screen.getByTestId("results-notice")).toBeTruthy();
     });
 
     it("hides sign-off from a Judge", async () => {
@@ -509,7 +524,7 @@ describe("RaceResultsReviewPage", () => {
       await open();
       fireEvent.click(button("correct-sprint"));
       expect(button("correction-sprint-save").disabled).toBe(true);
-      change("correction-sprint-place-3", u2.entryId);
+      change("correction-sprint-place-2", "");
       expect(button("correction-sprint-save").disabled).toBe(true);
       change("correction-sprint-reason", " Judge's sheet ");
       vi.mocked(api.putSprint).mockResolvedValue({} as never);
@@ -518,7 +533,8 @@ describe("RaceResultsReviewPage", () => {
       const [, sprintNo, input] = vi.mocked(api.putSprint).mock.calls[0]!;
       expect(sprintNo).toBe(1);
       expect(input).toMatchObject({
-        thirdEntryId: u2.entryId,
+        firstEntryId: e1.entryId,
+        secondEntryId: null,
         version: 2,
         reason: "Judge's sheet",
       });
@@ -625,10 +641,29 @@ describe("RaceResultsReviewPage", () => {
     it("blocks saving a correction while offline and keeps the draft", async () => {
       await open({}, pcAuth, { writesBlocked: true });
       fireEvent.click(button("correct-sprint"));
-      change("correction-sprint-place-1", u2.entryId);
+      change("correction-sprint-place-1", "");
       change("correction-sprint-reason", "Sheet");
       expect(screen.getByTestId("offline-not-saved")).toBeTruthy();
       expect(button("correction-sprint-save").disabled).toBe(true);
+      fireEvent.submit(screen.getByTestId("correction-sprint"));
+      expect(api.putSprint).not.toHaveBeenCalled();
+    });
+
+    it("offers only riders still in the race, plus one already saved in that sprint (#488)", async () => {
+      const offered = (testId: string) =>
+        [...(screen.getByTestId(testId) as HTMLSelectElement).options].map((o) => o.value);
+      vi.mocked(api.fetchPointsRace).mockResolvedValue({
+        ...points,
+        sprints: [{ ...points.sprints[0]!, thirdEntryId: u2.entryId }],
+      });
+      await open();
+      fireEvent.click(button("correct-lap"));
+      expect(offered("correction-lap-rider")).toEqual(["", e1.entryId, u1.entryId]);
+      fireEvent.click(button("correct-sprint"));
+      // u2 is DNF but was saved 3rd in sprint 1.
+      expect(offered("correction-sprint-place-4")).toContain(u2.entryId);
+      change("correction-sprint-no", "2");
+      expect(offered("correction-sprint-place-4")).toEqual(["", e1.entryId, u1.entryId]);
     });
 
     it("warns when another official changes the results, and clears a ticked confirmation", async () => {
