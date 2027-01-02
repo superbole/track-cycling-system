@@ -1,10 +1,73 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { SEED_PATH, type SeedData } from "./global-setup";
 import { checkPage, trackConsoleErrors } from "./checks";
 import { createDraftMeeting } from "./helpers";
 
 const { meetingId } = JSON.parse(readFileSync(SEED_PATH, "utf8")) as SeedData;
+
+/** A stubbed display response with 25 riders, the record banner, the winner's time and full branding. */
+async function stubLongList(page: Page, race: Record<string, unknown> = {}) {
+  const overall = Array.from({ length: 25 }, (_, i) => ({
+    position: i + 1,
+    raceNumber: String(101 + i),
+    name: `Synthetic Rider ${101 + i}`,
+    categoryId: "elite-men",
+    categoryName: "Elite Men",
+    provinceOrClub: "Club A",
+    totalPoints: null,
+    lastSprintPoints: null,
+    winnerTimeMs: i === 0 ? 118_420 : null,
+    status: null,
+    recordFlag: i === 0 ? "national_broken" : "none",
+    recordSignedOff: false,
+  }));
+  // A stubbed display response: 25 riders, with the record banner and winner's time that take
+  // the most room, without seeding a second full race.
+  await page.route(`**/api/v1/live/${meetingId}/display*`, (route) =>
+    route.fulfill({
+      json: {
+        meetingName: "E2E Demo Meeting",
+        // Full branding, because the header band and sponsor strip also take room (#273).
+        branding: {
+          eventName: "Synthetic Track Cup",
+          logoUrl: "/e2e-logo.svg",
+          primaryColour: "#102a5c",
+          accentColour: "#ffd23f",
+          primaryTextColour: "#ffffff",
+          sponsors: [
+            { name: "Sponsor One", imageUrl: "/e2e-logo.svg?1" },
+            { name: "Sponsor Two", imageUrl: "/e2e-logo.svg?2" },
+          ],
+        },
+        race: {
+          eventNo: 4,
+          discipline: "1500m",
+          round: null,
+          raceGroup: "Elite Men",
+          categories: ["elite-men"],
+          distanceValue: 1500,
+          distanceUnit: "m",
+          status: "provisional",
+          cancelReason: null,
+          sprintNo: null,
+          sprintCount: null,
+          overall,
+          categoryGroups: null,
+          recordCheckMessage: null,
+          ...race,
+        },
+        nextRaces: [],
+      },
+    }),
+  );
+  await page.route("**/e2e-logo.svg*", (route) =>
+    route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="240" height="80"><rect width="240" height="80" fill="#7a1f3d"/><text x="120" y="52" text-anchor="middle" font-family="sans-serif" font-size="32" fill="#fff">LOGO</text></svg>',
+    }),
+  );
+}
 
 test.describe("combined live screen at phone and big-screen widths (#40)", () => {
   test("shows the meeting, the current race and the next races list", async ({
@@ -60,64 +123,7 @@ test.describe("combined live screen at phone and big-screen widths (#40)", () =>
     page,
   }, testInfo) => {
     const errors = trackConsoleErrors(page);
-    const overall = Array.from({ length: 25 }, (_, i) => ({
-      position: i + 1,
-      raceNumber: String(101 + i),
-      name: `Synthetic Rider ${101 + i}`,
-      categoryId: "elite-men",
-      categoryName: "Elite Men",
-      provinceOrClub: "Club A",
-      totalPoints: null,
-      lastSprintPoints: null,
-      winnerTimeMs: i === 0 ? 118_420 : null,
-      status: null,
-      recordFlag: i === 0 ? "national_broken" : "none",
-      recordSignedOff: false,
-    }));
-    // A stubbed display response: 25 riders, with the record banner and winner's time that take
-    // the most room, without seeding a second full race.
-    await page.route(`**/api/v1/live/${meetingId}/display*`, (route) =>
-      route.fulfill({
-        json: {
-          meetingName: "E2E Demo Meeting",
-          // Full branding, because the header band and sponsor strip also take room (#273).
-          branding: {
-            eventName: "Synthetic Track Cup",
-            logoUrl: "/e2e-logo.svg",
-            primaryColour: "#102a5c",
-            accentColour: "#ffd23f",
-            primaryTextColour: "#ffffff",
-            sponsors: [
-              { name: "Sponsor One", imageUrl: "/e2e-logo.svg?1" },
-              { name: "Sponsor Two", imageUrl: "/e2e-logo.svg?2" },
-            ],
-          },
-          race: {
-            eventNo: 4,
-            discipline: "1500m",
-            round: null,
-            raceGroup: "Elite Men",
-            categories: ["elite-men"],
-            distanceValue: 1500,
-            distanceUnit: "m",
-            status: "provisional",
-            cancelReason: null,
-            sprintNo: null,
-            sprintCount: null,
-            overall,
-            categoryGroups: null,
-            recordCheckMessage: null,
-          },
-          nextRaces: [],
-        },
-      }),
-    );
-    await page.route("**/e2e-logo.svg*", (route) =>
-      route.fulfill({
-        contentType: "image/svg+xml",
-        body: '<svg xmlns="http://www.w3.org/2000/svg" width="240" height="80"><rect width="240" height="80" fill="#7a1f3d"/><text x="120" y="52" text-anchor="middle" font-family="sans-serif" font-size="32" fill="#fff">LOGO</text></svg>',
-      }),
-    );
+    await stubLongList(page);
     await page.clock.install();
     await page.goto(`/meetings/${meetingId}/live`);
     const riders = page.getByTestId("live-table").locator("tbody tr");
@@ -149,4 +155,35 @@ test.describe("combined live screen at phone and big-screen widths (#40)", () =>
       await expect(indicator).toHaveText("Page 1 of 3");
     }
   });
+
+  for (const [what, race] of [
+    [
+      "the record check note shows",
+      { recordCheckMessage: "Not checked against records: combined race" },
+    ],
+    [
+      "the race title wraps",
+      { raceGroup: "Elite Men, U23 Men, Junior Men and Masters Men 35-39, 40-44 and 45-49" },
+    ],
+  ] as const) {
+    test(`keeps the last rider and page number above the sponsors when ${what} (#502)`, async ({
+      page,
+    }, testInfo) => {
+      test.skip(testInfo.project.name === "phone-375", "Phones scroll and have no pages");
+      await stubLongList(page, race);
+      await page.goto(`/meetings/${meetingId}/live`);
+      const indicator = page.getByTestId("live-page-indicator");
+      await expect(indicator).toContainText("Page 1 of");
+      const strip = (await page.getByTestId("live-sponsors").boundingBox())!;
+      const number = (await indicator.boundingBox())!;
+      const last = (await page.getByTestId("live-table").locator("tbody tr").last().boundingBox())!;
+      expect(number.y + number.height).toBeLessThanOrEqual(strip.y);
+      expect(last.y + last.height).toBeLessThanOrEqual(number.y);
+      // Still a useful page, not a handful of riders.
+      expect(await page.getByTestId("live-table").locator("tbody tr").count()).toBeGreaterThan(6);
+      await page.screenshot({
+        path: `e2e-results/screenshots/live-${race && "raceGroup" in race ? "wrapped-title" : "note"}.png`,
+      });
+    });
+  }
 });

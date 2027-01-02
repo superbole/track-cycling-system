@@ -4,9 +4,10 @@ const LABELS: Record<LiveStatus, string> = {
   connected: "Connected",
   reconnecting: "Reconnecting…",
   offline: "Offline — results are not saved",
+  signed_out: "Signed out — scan your QR code",
 };
 
-/** SPEC.md 6.4 connection indicator: connected / reconnecting / offline. */
+/** SPEC.md 6.4 connection indicator: connected / reconnecting / offline, or signed out. */
 export function ConnectionIndicator({ status }: { status: LiveStatus }) {
   return (
     <div

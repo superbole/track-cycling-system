@@ -1,3 +1,4 @@
+import { closeApp } from "./http/shutdown.js";
 import { buildApp, defaultWebDistPath } from "./app.js";
 import { createResolveAuth, loadQrSigningKey } from "./auth/index.js";
 import { ensureDataDir, loadConfig, type AppConfig } from "./config.js";
@@ -104,7 +105,7 @@ const resolveAuth = createResolveAuth({
 const backupStatus = createBackupStatusTracker(paths);
 
 const app = await buildApp({
-  getBackupStatus: () => backupStatus.get(),
+  backupStatus,
   ...(config.webDistPath === undefined ? {} : { webDistPath: config.webDistPath }),
   db,
   resolveAuth,
@@ -216,7 +217,7 @@ async function shutdown(): Promise<void> {
   }
   backupScheduler?.stop();
   idempotencyPurge?.stop();
-  await app.close();
+  await closeApp(app);
   database?.close();
   database = undefined;
   serverLock.release();

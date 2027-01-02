@@ -88,7 +88,7 @@ API: `GET /api/v1/programme/sample.csv`, `POST /api/v1/meetings/{id}/programme/i
 
 1. Open **Entries** from the home screen after QR login, or go to `/meetings/{meetingId}/entries`.
 2. Tap **Add rider** or **Edit** on an existing row.
-3. Fill in race number, names, gender (Men or Women), category, province/club, optional CSA ID, and events. **Build the programme first:** the form offers only the events (Points Race, Scratch Race, 1500) that have a non-cancelled race for the chosen category, and updates when the category changes. A new rider defaults to Points Race only if the category has one. If no programme exists yet, all three events are shown with a note and a link to **Programme**; entries and CSV imports still work, and riders appear as eligible once matching races are created. When editing, a stored event with no matching race stays selected and is marked "no matching race in the programme". There is no national ID field; a 13-digit lookalike in any text box is rejected.
+3. Fill in race number, names, gender (Men or Women), category, province/club, optional CSA ID, and events. **Build the programme first:** the form offers only the events (Points Race, Scratch Race, 1500) that have a non-cancelled race for the chosen category, and updates when the category changes. A new rider defaults to Points Race only if the category has one. If no programme exists yet, all three events are shown with a note and a link to **Programme**; entries and CSV imports still work, and riders appear as eligible once matching races are created. When editing, a stored event with no matching race stays selected and is marked "no matching race in the programme". There is no national ID field; a 13-digit lookalike in any text box is rejected. At a national meeting, type the province exactly as it was given for the provincial records import (capitals do not matter). A club name there means only the national record is checked for that rider.
    While you type the race number, the form checks it against the meeting: if another rider already has it, a message under the field names that rider and **Add entry** / **Save changes** stays disabled until you change it (typing `12` while `1` is used is fine). On a new rider, **Use next free number** fills in the lowest unused number. If the server still rejects a duplicate (for example two officials saving at once), the message appears under Race number and your other entries are kept.
 4. **Category, gender, and events:** The app loads programme races and locks category, gender, and events when a relevant start list is closed or racing has started (same category and discipline eligibility as the start list). Race Secretary may still fix names, club, race number, and CSA ID after close. Only the PC may add or remove riders, change events, or change category or gender once locked. The province or club of a rider in an **official** 1500 cannot be changed until the PC reopens that race, because the record check uses it. In a reopened 1500 the form asks for a reason, which is kept in the audit log.
 5. Tap **Save**. The app sends an `Idempotency-Key` and the entry `version` (and `If-Match`). The PATCH includes only fields you changed. When a rider field (name, gender, or CSA ID) changes, the request also sends `riderVersion` from the version you last loaded or reloaded from the server.
@@ -108,6 +108,7 @@ A small pill at the bottom right of every meeting screen shows the connection:
 - **Connected** (green): live updates are flowing.
 - **Reconnecting…** (amber): the phone lost the connection or heard nothing for about 40 seconds. It retries by itself with growing pauses and picks up what it missed. It also re-checks when you unlock the phone.
 - **Offline — results are not saved** (red): several retries failed, or the phone has no network.
+- **Signed out — scan your QR code** (red): your QR code was cancelled or your session ended. Saving is blocked, and what you typed stays on the phone. Ask the Race Secretary for a new code and scan it on the same phone.
 
 - While **Offline**, **Add entry / Save changes** is disabled and the form shows **Offline — not saved**. What you typed stays on screen. Save again once the indicator is **Connected**.
 - The start list **Save**, **Add riders**, **Close / Reopen** buttons and the entries CSV **Import** button are disabled the same way and show **Offline — not saved**. So are the Programme buttons that save (**Save race**, **Publish programme**, race status, race order, shorten, cancel and the bulk actions) and, on **Officials and QR**, **Save**, **Generate / Re-issue QR**, **Revoke** and the slot codes.
@@ -157,23 +158,21 @@ API: `GET/PUT /api/v1/races/{id}/start-list`, `POST .../start-list/close` and `.
 - [x] Open **Officials & QR** at `/meetings/{meetingId}/officials` after QR sign-in (Race Secretary, Race Director, PC, or System Admin per SPEC.md 5.6).
 - [x] **Add official** with one or more roles. The combined live-screen row is created automatically when the meeting is created.
 - [x] **Edit** name and roles; unchanged saves are a no-op and do not block later edits after the meeting closes.
-- [x] **Generate QR** or **Re-issue QR** (revokes the previous active token and issues a new one). **Revoke** invalidates a leaked token without re-issuing. Both actions ask you to confirm and name the official; confirming your own login warns that you will be logged out on this device.
-- [x] **Printable QR sheet** shows every official with an active token, including the anonymous combined live screen card.
+- [x] **Generate QR** or **Re-issue QR** (revokes the previous active token and issues a new one). The new code appears below the list, with **Print** and **Copy link**. Hand it out then: a named person's code is not shown again. **Revoke** invalidates a leaked token without re-issuing. Both actions ask you to confirm and name the official; confirming your own login warns that you will be logged out on this device.
 - [ ] Check active session counts on each token; more than one device may mean a copied QR code.
 
-#### Single-use role codes (API; screen to follow)
+#### Single-use role codes
 
-- [x] Mint one code per slot for a role, for example three Judge codes, one PC code and one Commentator code: `POST /api/v1/meetings/{id}/slot-codes` with `{ role, slots, labels? }` (needs `Idempotency-Key`). Codes are not tied to a person.
-- [x] In the app, open **Officials and QR** and use **Single-use slot codes**: pick a role, set the number of slots, optionally label each one (a number such as "Judge 1" or initials; avoid full names, never phone numbers), then **Generate**. Each code shows as a QR with **Copy link**. Use **Re-issue slot** on a card to replace a lost code. Codes are shown only on this screen until you leave it, so print or share them first.
+- [x] Under **Single-use slot codes**, pick a role and the number of slots, label each one if you like, then **Generate**: for example three Judge codes and one PC code. Codes are not tied to a person. Each one shows as a QR code with **Copy link**.
+- [x] **Show issued codes** brings them back later, with the live screen code. Unused codes show their QR code again; a code in use shows since when and when it was last seen. **Print codes** prints the unused ones. Each viewing is written to the audit log.
 - [x] The **first device that scans a code claims it**. The code is bound to that device, and every later scan, from any device, is refused with "This code has already been used".
 - [x] **Labels are optional.** Use the least information that helps: a number such as "Judge 1" or initials. Avoid full names and never enter phone numbers (POPIA).
+- [x] Only the phone that claimed the code can **save changes** or show the issued codes with it. If someone copies its login to another browser, that copy is refused with "This device could not prove that the login belongs to it". On the official's own phone, that message means the browser data was cleared: reload first, then re-issue the slot.
 - [x] If a phone is lost, or the browser data is cleared, **Re-issue** that slot: the old code, its device binding and its sessions are ended and a fresh code is created.
-- [x] Single-use codes never appear on the printable QR sheet. The live screen keeps its anonymous read-only token.
+- [x] The live screen keeps its own read-only code, which works on any number of screens.
 - [x] If a phone scans its own code a second time (for example after the login cookie was lost), it is still refused. Do not try again: **Re-issue** the slot and give the official the new code.
-- [x] Slot codes will replace the printable QR sheet. The sheet is removed in a follow-up.
-- [ ] A mint screen in the app is still to come; until then use the API.
 
-QR login (API): scan opens `https://<host>/login#t=<token>` (fragment only). Writes use `Idempotency-Key`. Endpoints: `GET/POST/PATCH /api/v1/meetings/{id}/officials`, `GET .../officials/printable-qr-sheet`, `POST .../tokens/generate`, `POST /api/v1/tokens/{id}/revoke` (optional `reissue`).
+QR login (API): scan opens `https://<host>/login#t=<token>` (fragment only). Writes use `Idempotency-Key`. Endpoints: `GET/POST/PATCH /api/v1/meetings/{id}/officials`, `GET/POST .../slot-codes`, `POST .../tokens/generate`, `POST /api/v1/tokens/{id}/revoke` (optional `reissue`).
 
 ## Meeting branding (event name, logo, colours, sponsors)
 

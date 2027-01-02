@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AdminHomePage } from "./AdminHomePage";
 
@@ -67,6 +67,42 @@ describe("AdminHomePage backup warning", () => {
     render(<AdminHomePage />);
     await screen.findByText("Audit log");
     expect(screen.queryByTestId("backup-warning")).toBeNull();
+  });
+
+  it("backs up now and clears the warning once a copy reaches the second disk", async () => {
+    stubFetch({
+      ok: true,
+      body: {
+        warnings: [{ code: "secondary_missing", message: "TCS_BACKUP_DIR is missing" }],
+        lastBackupAt: null,
+        lastSecondaryCopyAt: null,
+      },
+    });
+    render(<AdminHomePage />);
+    await screen.findByTestId("backup-warning");
+    const now = new Date().toISOString();
+    stubFetch({ ok: true, body: { warnings: [], lastBackupAt: now, lastSecondaryCopyAt: now } });
+    fireEvent.click(screen.getByTestId("backup-now"));
+    await waitFor(() => expect(screen.queryByTestId("backup-warning")).toBeNull());
+    expect(vi.mocked(fetch)).toHaveBeenCalledWith(
+      "/api/v1/admin/backup",
+      expect.objectContaining({ method: "POST" }),
+    );
+    expect(screen.getByTestId("backup-panel")).not.toHaveTextContent("none since");
+  });
+
+  it("says so when the backup fails, and keeps the warning", async () => {
+    const warnings = [{ code: "secondary_missing", message: "TCS_BACKUP_DIR is missing" }];
+    stubFetch({ ok: true, body: { warnings, lastBackupAt: null, lastSecondaryCopyAt: null } });
+    render(<AdminHomePage />);
+    await screen.findByTestId("backup-warning");
+    stubFetch({
+      ok: false,
+      body: { error: { code: "backup_failed", message: "The backup failed." } },
+    });
+    fireEvent.click(screen.getByTestId("backup-now"));
+    expect(await screen.findByText("The backup failed.")).toBeInTheDocument();
+    expect(screen.getByTestId("backup-warning")).toBeInTheDocument();
   });
 
   it("warns when the backup status cannot be read", async () => {

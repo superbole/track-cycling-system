@@ -24,7 +24,12 @@ import {
   loadQrSigningKey,
   signSessionCookieValue,
 } from "../auth/index.js";
-import { initDatabase, resolveDataPaths, type SqliteDatabase } from "../db/index.js";
+import {
+  createBackupStatusTracker,
+  initDatabase,
+  resolveDataPaths,
+  type SqliteDatabase,
+} from "../db/index.js";
 
 const PUBLIC_URL = "https://tcs.example.local";
 const tempDirs: string[] = [];
@@ -47,6 +52,16 @@ function meetingDatesFromNow(): { startDate: string; endDate: string } {
     startDate: start.toISOString().slice(0, 10),
     endDate: end.toISOString().slice(0, 10),
   };
+}
+/** One tracker per data directory, so a test can read what the app reported to it. */
+const trackers = new Map<string, ReturnType<typeof createBackupStatusTracker>>();
+function trackerFor(paths: ReturnType<typeof resolveDataPaths>) {
+  let tracker = trackers.get(paths.dataDir);
+  if (!tracker) {
+    tracker = createBackupStatusTracker(paths);
+    trackers.set(paths.dataDir, tracker);
+  }
+  return tracker;
 }
 
 async function openTestDb() {
@@ -83,6 +98,7 @@ async function buildTestApp(
     cookieSecure: false,
     publicUrl: PUBLIC_URL,
     dataPaths: paths,
+    backupStatus: trackerFor(paths),
   });
 }
 
@@ -406,6 +422,30 @@ describe("Sign-off, reopen and race state rules (issue #38, server slice)", () =
       const res = await signOff(app, race.id, referee, { resultsVersion: 0 });
       expect(res.statusCode).toBe(409);
       expect(ApiErrorResponseSchema.parse(res.json()).error.code).toBe("not_provisional");
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("warns the System Admin when the copy after a sign-off misses the second disk (#43)", async () => {
+    const ctx = await setup();
+    const { app, db, race, referee, paths } = ctx;
+    try {
+      await provisionalRace(ctx);
+      const tracker = trackerFor(paths);
+      expect(tracker.get().lastBackupAt).toBeNull();
+      // The drive is pulled out during the race.
+      paths.secondaryBackupDir = path.join(paths.dataDir, "usb-not-plugged-in");
+      const res = await signOff(app, race.id, referee, {
+        resultsVersion: resultsVersion(db, race.id),
+      });
+      // A failing second disk never blocks the sign-off itself.
+      expect(res.statusCode).toBe(200);
+      expect(raceStatus(db, race.id)).toBe("official");
+      expect(tracker.get().lastBackupAt).not.toBeNull();
+      expect(tracker.get().lastSecondaryCopyAt).toBeNull();
+      expect(tracker.get().warnings.map((w) => w.code)).toEqual(["secondary_missing"]);
     } finally {
       await app.close();
       db.close();

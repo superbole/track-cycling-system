@@ -385,6 +385,26 @@ describe("migrations", () => {
     }
   });
 
+  it("refuses a database that a newer version has changed, and keeps it as it was", async () => {
+    const paths = resolveDataPaths({ TCS_DATA_DIR: makeTempDir(), TCS_MODE: "local" });
+    const first = await initDatabase({ paths, env: {} });
+    first.db
+      .prepare("INSERT INTO schema_migrations (version, name, applied_at) VALUES (9999, ?, ?)")
+      .run("from_the_future", "2030-01-01T00:00:00.000Z");
+    const bundle = await createBackup({ paths, db: first.db });
+    first.db.close();
+
+    await expect(initDatabase({ paths, env: {} })).rejects.toThrow(/newer version of the app/);
+
+    // The same bundle is refused on another laptop, before its own database is replaced.
+    const spare = resolveDataPaths({ TCS_DATA_DIR: makeTempDir(), TCS_MODE: "local" });
+    (await initDatabase({ paths: spare, env: {} })).db.close();
+    await expect(
+      restoreFromBackup({ paths: spare, bundlePath: bundle.bundlePath }),
+    ).rejects.toThrow(/newer version of the app/);
+    (await initDatabase({ paths: spare, env: {} })).db.close();
+  });
+
   it("is idempotent when migrations are already applied", async () => {
     const root = makeTempDir();
     const paths = makePaths(root);

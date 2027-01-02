@@ -1,7 +1,9 @@
-import type { BackupWarning, OfficialRole } from "@tcs/shared";
+import type { BackupStatusResponse, OfficialRole, WipeResponse } from "@tcs/shared";
 import { useEffect, useState } from "react";
 import { fetchAuthMe, fetchBackupStatus, fetchSetupStatus, isApiError, logout } from "../api";
+import { BackupPanel } from "../components/BackupPanel";
 import { DemoRoleBanner } from "../components/DemoRoleBanner";
+import { WipePanel, WipeResult } from "../components/WipePanel";
 
 type State =
   | { kind: "loading" }
@@ -10,8 +12,9 @@ type State =
       demoMode: boolean;
       demoRole: OfficialRole | null;
       empty: boolean;
-      backupWarnings: BackupWarning[];
+      backup: BackupStatusResponse;
     }
+  | { kind: "wiped"; result: WipeResponse }
   | { kind: "denied"; message: string }
   | { kind: "error"; message: string };
 
@@ -32,23 +35,24 @@ export function AdminHomePage() {
         }
         const status = await fetchSetupStatus();
         // A failed status read must not hide the admin actions; show a warning instead.
-        const backupWarnings = await fetchBackupStatus().then(
-          (backup) => backup.warnings,
-          (): BackupWarning[] => [
+        const backup = await fetchBackupStatus().catch((): BackupStatusResponse => ({
+          warnings: [
             {
               code: "backup_failed",
               message:
                 "Could not read backup status. Check that backups are reaching the second disk.",
             },
           ],
-        );
+          lastBackupAt: null,
+          lastSecondaryCopyAt: null,
+        }));
         if (!cancelled) {
           setState({
             kind: "ok",
             demoMode: me.demoMode,
             demoRole: me.demoRole,
             empty: status.empty,
-            backupWarnings,
+            backup,
           });
         }
       } catch (error) {
@@ -93,7 +97,7 @@ export function AdminHomePage() {
         <p className="shell__eyebrow">System Admin</p>
         <h1 className="shell__title">Admin home</h1>
         <p className="shell__lede">
-          First setup, audit log, and demo role switching (when enabled).
+          First setup, backups, audit log, laptop wipe, and demo role switching (when enabled).
         </p>
       </header>
 
@@ -116,16 +120,13 @@ export function AdminHomePage() {
         </p>
       ) : null}
 
-      {state.kind === "ok" && state.backupWarnings.length > 0 ? (
-        <section className="status status--warning" role="alert" data-testid="backup-warning">
-          <h2 className="status__heading">Backup warning</h2>
-          <ul>
-            {state.backupWarnings.map((warning) => (
-              <li key={warning.code}>{warning.message}</li>
-            ))}
-          </ul>
-          <p>See the System Admin guide: restore drill and backups.</p>
-        </section>
+      {state.kind === "ok" ? (
+        <BackupPanel
+          backup={state.backup}
+          onChanged={(backup) =>
+            setState((current) => (current.kind === "ok" ? { ...current, backup } : current))
+          }
+        />
       ) : null}
 
       {state.kind === "ok" ? (
@@ -150,6 +151,12 @@ export function AdminHomePage() {
           </button>
         </section>
       ) : null}
+
+      {state.kind === "ok" ? (
+        <WipePanel onWiped={(result) => setState({ kind: "wiped", result })} />
+      ) : null}
+
+      {state.kind === "wiped" ? <WipeResult result={state.result} /> : null}
     </div>
   );
 }

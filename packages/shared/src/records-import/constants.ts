@@ -21,7 +21,7 @@ export const RECORDS_IMPORT_MAX_FILE_BYTES = 4 * 1024 * 1024;
 export const RECORDS_IMPORT_MAX_BODY_BYTES = RECORDS_IMPORT_MAX_FILE_BYTES;
 
 /**
- * Reject `.xlsx` uploads whose ZIP central directory sums above this uncompressed total.
+ * Reject `.xlsx` uploads that unpack to more than this, counted while unpacking.
  * Complements RECORDS_IMPORT_MAX_FILE_BYTES on the compressed upload (SPEC.md 7.2).
  */
 export const RECORDS_XLSX_MAX_UNCOMPRESSED_BYTES = 16 * 1024 * 1024;

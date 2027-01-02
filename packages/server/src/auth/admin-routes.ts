@@ -1,9 +1,9 @@
+import path from "node:path";
 import {
   AdminLoginRequestSchema,
   AdminSetupStatusSchema,
   AuthMeResponseSchema,
   BackupStatusResponseSchema,
-  type BackupStatusResponse,
   CreateMeetingInputSchema,
   DemoSwitchRoleRequestSchema,
   MeetingResponseSchema,
@@ -16,6 +16,7 @@ import type { KeyObject } from "node:crypto";
 import { writeAuditEntry } from "../audit/write.js";
 import type { SqliteDatabase } from "../db/open.js";
 import type { DataPaths } from "../db/paths.js";
+import { createBackup, type BackupStatusTracker } from "../db/index.js";
 import { wipeLaptop } from "../db/wipe.js";
 import {
   mapHttpClientError,
@@ -48,7 +49,7 @@ export type RegisterAdminRoutesOptions = {
   /** Called after a wipe reply is sent; the real server shuts down to reload new keys. */
   onWiped?: () => void;
   /** Current backup health for the System Admin warning (SPEC.md 2.3, 2.4). */
-  getBackupStatus?: (() => BackupStatusResponse) | undefined;
+  backupStatus?: BackupStatusTracker | undefined;
 };
 
 class AdminLoginBusyError extends Error {
@@ -343,12 +344,52 @@ export async function registerAdminRoutes(
     }
 
     return BackupStatusResponseSchema.parse(
-      options.getBackupStatus?.() ?? {
+      options.backupStatus?.get() ?? {
         warnings: [],
         lastBackupAt: null,
         lastSecondaryCopyAt: null,
       },
     );
+  });
+
+  // Back up now (SPEC.md 6.2), so the admin can clear a warning without waiting for the timer.
+  app.post("/api/v1/admin/backup", async (request, reply) => {
+    if (!(await attachAuth(request, reply, options.resolveAuth))) {
+      return;
+    }
+    await requireSystemAdmin(request, reply);
+    if (reply.sent) {
+      return;
+    }
+    const { dataPaths, backupStatus } = options;
+    if (!dataPaths || !backupStatus) {
+      return sendApiError(reply, 503, "backup_unavailable", "Backup is not available here");
+    }
+
+    const audit = (after: Record<string, unknown>) =>
+      writeAuditEntry(options.getDb(), {
+        meetingId: null,
+        actor: { role: "system_admin" },
+        action: "admin.backup",
+        entity: "database",
+        entityId: "backup",
+        after,
+      });
+    try {
+      const result = await createBackup({ paths: dataPaths, db: options.getDb() });
+      backupStatus.recordBackup(result);
+      audit({
+        bundle: path.basename(result.bundlePath),
+        secondDisk: result.secondaryPath !== undefined,
+        ...(result.secondaryWarningCode ? { warning: result.secondaryWarningCode } : {}),
+      });
+    } catch (error) {
+      request.log.error({ err: error }, "Manual backup failed");
+      backupStatus.recordFailure(error);
+      audit({ failed: true });
+      return sendApiError(reply, 500, "backup_failed", "The backup failed. Check free space.");
+    }
+    return BackupStatusResponseSchema.parse(backupStatus.get());
   });
 
   app.get("/api/v1/meetings", async (request, reply) => {

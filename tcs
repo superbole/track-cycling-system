@@ -1,0 +1,159 @@
+#!/usr/bin/env bash
+# Update the race laptop, and go back with one command (SPEC.md 9.4, issue #48).
+#
+#   ./tcs update [stable|beta|X.Y.Z]   fetch a released image and switch to it
+#   ./tcs update --build               build the image from this folder instead
+#   ./tcs rollback                     switch back to the image used before the update
+#   ./tcs rollback --restore-data      the same, when the update changed the database
+#   ./tcs status                       show both images
+#
+# Only at home, while online, during setup. Never at the track.
+set -euo pipefail
+
+cd "$(dirname "${BASH_SOURCE[0]}")"
+
+REPOSITORY="${TCS_IMAGE_REPOSITORY:-ghcr.io/superbole/track-cycling-system}"
+# compose.yaml runs `:local`. The image it replaced stays installed as `:previous`.
+CURRENT="track-cycling-system:local"
+PREVIOUS="track-cycling-system:previous"
+NEXT="track-cycling-system:next"
+# The backup taken just before the last update, as a path inside the container.
+BACKUP_NOTE=".tcs-upgrade-backup"
+
+say() { printf '==> %s\n' "$*"; }
+fail() {
+  printf 'Error: %s\n' "$*" >&2
+  exit 1
+}
+
+image_id() { docker image inspect --format '{{.Id}}' "$1" 2>/dev/null || true; }
+
+# Database steps an image knows, one per line.
+migrations() {
+  docker run --rm --entrypoint ls "$1" packages/server/migrations | grep '\.sql$' | LC_ALL=C sort
+}
+
+start() {
+  say "Starting"
+  if ! docker compose up -d --no-build --wait --wait-timeout 120 tcs; then
+    docker compose logs --tail 30 tcs >&2 || true
+    return 1
+  fi
+}
+
+update() {
+  local source="${1:-stable}"
+  say "Update only at home, while online. Never at the track."
+  # Fetch first: if this fails, nothing has changed.
+  if [[ "$source" == "--build" ]]; then
+    docker build -t "$NEXT" .
+  else
+    [[ "$source" =~ ^(stable|beta|[0-9]+\.[0-9]+(\.[0-9]+(-beta\.[0-9]+)?)?)$ ]] ||
+      fail "unknown version '$source'. Use stable, beta or a number such as 1.0.0."
+    docker pull "$REPOSITORY:$source"
+    docker tag "$REPOSITORY:$source" "$NEXT"
+  fi
+
+  local old new
+  old="$(image_id "$CURRENT")"
+  new="$(image_id "$NEXT")"
+  if [[ "$old" == "$new" ]]; then
+    docker image rm "$NEXT" >/dev/null
+    say "Already on this version."
+    start
+    return
+  fi
+
+  if [[ -n "$old" ]]; then
+    say "Backing up before the update"
+    local output bundle
+    if [[ -n "$(docker compose ps --status running -q tcs)" ]]; then
+      output="$(docker compose exec -T tcs npm run backup)"
+    else
+      output="$(docker compose run --rm -T tcs npm run backup)"
+    fi
+    printf '%s\n' "$output"
+    bundle="$(sed -n 's/^Backup written to //p' <<<"$output" | tail -1)"
+    [[ -n "$bundle" ]] || fail "the backup did not finish, so nothing was updated."
+    printf '%s\n' "$bundle" >"$BACKUP_NOTE"
+    docker tag "$CURRENT" "$PREVIOUS"
+  fi
+  docker tag "$NEXT" "$CURRENT"
+  docker image rm "$NEXT" >/dev/null
+  start || fail "the new version did not start. Go back with: ./tcs rollback"
+  say "Updated. To go back: ./tcs rollback"
+}
+
+swap_images() {
+  docker tag "$CURRENT" "$NEXT"
+  docker tag "$PREVIOUS" "$CURRENT"
+  docker tag "$NEXT" "$PREVIOUS"
+  docker image rm "$NEXT" >/dev/null
+}
+
+rollback() {
+  local restore_data=false
+  case "${1:-}" in
+    "") ;;
+    --restore-data) restore_data=true ;;
+    *) fail "unknown option '$1'" ;;
+  esac
+  [[ -n "$(image_id "$PREVIOUS")" ]] || fail "there is no previous version on this laptop."
+
+  # An older version cannot use a database that a newer one has changed.
+  local known_now known_before added
+  known_now="$(migrations "$CURRENT")"
+  known_before="$(migrations "$PREVIOUS")"
+  added="$(LC_ALL=C comm -23 <(printf '%s\n' "$known_now") <(printf '%s\n' "$known_before"))"
+
+  if [[ -z "$added" ]]; then
+    swap_images
+    start || fail "the previous version did not start. See the log above."
+    say "Rolled back. All data is kept. Run ./tcs rollback again to undo this."
+    return
+  fi
+
+  local bundle=""
+  [[ -f "$BACKUP_NOTE" ]] && bundle="$(<"$BACKUP_NOTE")"
+  if [[ "$restore_data" != true ]]; then
+    printf 'The update changed the database, so the previous version cannot read it:\n%s\n\n' "$added" >&2
+    printf 'Going back also puts back the backup from just before the update:\n  %s\n' "${bundle:-(none recorded)}" >&2
+    printf 'Everything entered since then is removed from the app. It is kept in a new backup.\n\n' >&2
+    fail "nothing was changed. To go ahead: ./tcs rollback --restore-data"
+  fi
+  [[ -n "$bundle" ]] || fail "no backup from before the update is recorded. Restore one by hand (System Admin guide)."
+  docker compose run --rm -T tcs test -f "$bundle/manifest.json" ||
+    fail "the backup $bundle is gone. Restore another one by hand (System Admin guide)."
+
+  docker compose stop tcs
+  swap_images
+  say "Restoring $bundle"
+  if ! docker compose run --rm -T tcs npm run restore -- "$bundle"; then
+    swap_images
+    start || true
+    fail "the restore failed, so the newer version is running again."
+  fi
+  start || fail "the previous version did not start. See the log above."
+  say "Rolled back to the version and the data from before the update."
+}
+
+status() {
+  local name id
+  for name in "$CURRENT" "$PREVIOUS"; do
+    id="$(image_id "$name")"
+    printf '%-32s %s\n' "$name" "${id:-not installed}"
+  done
+  docker compose ps tcs
+}
+
+command="${1:-}"
+[[ $# -gt 0 ]] && shift
+case "$command" in
+  update) update "$@" ;;
+  rollback) rollback "$@" ;;
+  status) status ;;
+  *)
+    sed -n '2,10p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    [[ "$command" == "" || "$command" == "help" ]] || exit 1
+    ;;
+esac

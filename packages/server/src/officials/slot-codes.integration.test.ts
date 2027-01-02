@@ -5,8 +5,8 @@ import { webcrypto } from "node:crypto";
 import {
   AuthMeResponseSchema,
   IDEMPOTENCY_KEY_HEADER,
+  IssuedCodesResponseSchema,
   MintSlotCodesResponseSchema,
-  PrintableQrSheetResponseSchema,
   RevokeTokenResponseSchema,
   type DevicePublicKey,
 } from "@tcs/shared";
@@ -142,7 +142,7 @@ async function setup() {
         ...(devicePublicKey ? { devicePublicKey } : {}),
       },
     });
-  return { db, app, meeting, rsCookie, mint, scan, sessionSecret, keys };
+  return { db, app, paths, meeting, rsCookie, mint, scan, sessionSecret, keys };
 }
 
 function sessionCookieFrom(res: { headers: Record<string, unknown> }): string {
@@ -380,23 +380,108 @@ describe("single-use role slot codes (#208, SPEC.md 5.1)", () => {
     }
   });
 
-  it("keeps single-use codes off the printable QR sheet", async () => {
-    const { app, meeting, rsCookie, mint } = await setup();
+  const list = async (app: Awaited<ReturnType<typeof setup>>["app"], id: string, cookie: string) =>
+    app.inject({
+      method: "GET",
+      url: `/api/v1/meetings/${id}/slot-codes`,
+      headers: { cookie },
+    });
+
+  it("lists issued codes, with a login link only while a code is unused", async () => {
+    const { db, app, meeting, rsCookie, mint, scan, keys } = await setup();
     try {
       const minted = MintSlotCodesResponseSchema.parse(
-        (await mint({ role: "judge", slots: 2 })).json(),
+        (await mint({ role: "judge", slots: 4, labels: ["J1", "J2", "J3", "J4"] })).json(),
+      ).codes;
+      const [unused, claimed, expired, revoked] = minted;
+      expect((await scan(claimed!.loginUrl, await deviceKey())).statusCode).toBe(200);
+      db.prepare(`UPDATE QrToken SET expires_at = ? WHERE id = ?`).run(
+        new Date(Date.now() - 60_000).toISOString(),
+        expired!.id,
       );
-      const sheet = await app.inject({
-        method: "GET",
-        url: `/api/v1/meetings/${meeting.id}/officials/printable-qr-sheet`,
-        headers: { cookie: rsCookie },
+      await app.inject({
+        method: "POST",
+        url: `/api/v1/tokens/${revoked!.id}/revoke`,
+        headers: { cookie: rsCookie, [IDEMPOTENCY_KEY_HEADER]: "revoke-one" },
+        payload: { reissue: false },
       });
-      expect(sheet.statusCode).toBe(200);
-      const parsed = PrintableQrSheetResponseSchema.parse(sheet.json());
-      const ids = new Set(minted.codes.map((c) => c.officialId));
-      for (const item of parsed.items.filter((i) => ids.has(i.officialId))) {
-        expect(item.token).toBeNull();
+      const live = db
+        .prepare(
+          `SELECT o.id FROM Official o JOIN OfficialAssignment a ON a.official_id = o.id
+           WHERE o.meeting_id = ? AND a.role = 'live_screen'`,
+        )
+        .get(meeting.id) as { id: string };
+      await issueQrToken(db, keys.privateKey, {
+        officialId: live.id,
+        publicUrl: PUBLIC_URL,
+        actor: { role: "system_admin" },
+      });
+
+      const response = await list(app, meeting.id, rsCookie);
+      expect(response.statusCode).toBe(200);
+      expect(response.headers["cache-control"]).toContain("no-store");
+      const body = IssuedCodesResponseSchema.parse(response.json());
+      expect(body.codes.map((c) => [c.label, c.status, c.login !== null])).toEqual([
+        ["J1", "unused", true],
+        ["J2", "in_use", false],
+        ["J3", "expired", false],
+      ]);
+      expect(body.codes[1]!.claimedAt).not.toBeNull();
+      // The listed link is the same code, and it works on a phone.
+      expect(body.codes[0]!.id).toBe(unused!.id);
+      expect((await scan(body.codes[0]!.login!.loginUrl, await deviceKey())).statusCode).toBe(200);
+      expect(body.liveScreen?.roles).toEqual(["live_screen"]);
+      // The Race Secretary's own code works more than once, so the list never repeats it.
+      expect(response.body).not.toContain("race_secretary");
+
+      const views = listAuditEntries(db, { action: "official.codes_view" });
+      expect(views.total).toBe(1);
+      expect(views.entries[0]).toMatchObject({
+        actorRole: "race_secretary",
+        after: { codesShown: 2 },
+      });
+      expect(JSON.stringify(views.entries)).not.toContain("#t=");
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("writes no audit row when the list shows no login link", async () => {
+    const { db, app, meeting, rsCookie } = await setup();
+    try {
+      const body = IssuedCodesResponseSchema.parse((await list(app, meeting.id, rsCookie)).json());
+      expect(body).toEqual({ codes: [], liveScreen: null });
+      expect(listAuditEntries(db, { action: "official.codes_view" }).total).toBe(0);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("lets the Race Director and the PC mint and list, and refuses a Judge and other meetings", async () => {
+    const { db, app, paths, meeting, mint, sessionSecret } = await setup();
+    try {
+      for (const role of ["race_director", "pc"] as const) {
+        const { cookie } = await officialSessionCookie(db, paths, sessionSecret, meeting.id, [
+          role,
+        ]);
+        expect((await mint({ role: "judge", slots: 1 }, `by-${role}`, cookie)).statusCode).toBe(
+          201,
+        );
+        expect((await list(app, meeting.id, cookie)).statusCode).toBe(200);
       }
+      const judge = await officialSessionCookie(db, paths, sessionSecret, meeting.id, ["judge"]);
+      expect((await mint({ role: "judge", slots: 1 }, "by-judge", judge.cookie)).statusCode).toBe(
+        403,
+      );
+      expect((await list(app, meeting.id, judge.cookie)).statusCode).toBe(403);
+
+      const other = await seedMeeting(db);
+      const stranger = await officialSessionCookie(db, paths, sessionSecret, other.id, ["pc"]);
+      expect((await list(app, meeting.id, stranger.cookie)).statusCode).toBe(403);
+      expect(
+        (await app.inject({ method: "GET", url: `/api/v1/meetings/${meeting.id}/slot-codes` }))
+          .statusCode,
+      ).toBe(401);
     } finally {
       await app.close();
     }

@@ -91,6 +91,23 @@ export function listPendingMigrations(
 }
 
 /**
+ * Refuse a database that a newer version of the app has already changed. Older code could misread
+ * it or write rows the newer version cannot use (rollback, SPEC.md 9.4).
+ */
+export function assertNotFromNewerVersion(
+  db: SqliteDatabase,
+  migrationsDir: string = defaultMigrationsDir(),
+): void {
+  const newestKnown = Math.max(0, ...loadMigrationFiles(migrationsDir).map((m) => m.version));
+  const newestApplied = Math.max(0, ...readAppliedVersions(db));
+  if (newestApplied > newestKnown) {
+    throw new Error(
+      `This database was last used by a newer version of the app (database step ${newestApplied}; this version knows up to ${newestKnown}). Start the newer version again, or restore a backup from before the update. See "Updating and rolling back" in the System Admin guide.`,
+    );
+  }
+}
+
+/**
  * Apply numbered SQL migrations in order.
  * Callers that need a pre-migration backup should take it before calling this
  * when `listPendingMigrations` is non-empty and prior migrations exist.
@@ -100,6 +117,7 @@ export function migrate(
   options: { migrationsDir?: string } = {},
 ): MigrateResult {
   const migrationsDir = options.migrationsDir ?? defaultMigrationsDir();
+  assertNotFromNewerVersion(db, migrationsDir);
   const pending = listPendingMigrations(db, migrationsDir);
 
   ensureMigrationsTable(db);

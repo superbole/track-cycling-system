@@ -15,7 +15,7 @@ import { lastWriterRole } from "../safe-write/last-writer.js";
 import type { SqliteDatabase } from "../db/open.js";
 import { utcNowIso } from "../db/time.js";
 import { getRaceById } from "../races/store.js";
-import { replaceRaceResults } from "../results/store.js";
+import { replaceRaceResults, type BumpVersion } from "../results/store.js";
 import { PointsRaceError } from "./errors.js";
 
 /** Race states in which Points Race results may be entered or corrected. */
@@ -378,7 +378,7 @@ export function applyFinalLapOrderPut(
 export function recomputePointsRaceResults(
   db: SqliteDatabase,
   raceId: string,
-  options: { bumpVersion?: boolean } = {},
+  options: { bumpVersion?: BumpVersion } = {},
 ): number {
   const race = loadPointsRace(db, raceId);
   const meeting = getMeetingById(db, race.meetingId);

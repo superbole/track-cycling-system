@@ -3,11 +3,15 @@
 #
 # TCS_HTTPS_HOSTS lists the laptop's LAN name and IP, comma separated, e.g.
 #   TCS_HTTPS_HOSTS=tcs.local, 192.168.10.1
+# TCS_HTTPS_IP is that IP on its own, for phones that open the site by IP.
 # Certificates come from Caddy's local CA (`tls internal`). The CA keys live on
 # the `caddy-data` volume, never on `tcs-data` and never in this repo.
 {
 	# No internet at the venue: do not try public ACME or telemetry.
 	skip_install_trust
+	# A browser sends no server name when the address is an IP, and inside Docker Caddy cannot see
+	# the laptop's IP, so without this every https://<laptop IP> visit fails the TLS handshake.
+	default_sni {$TCS_HTTPS_IP:tcs.local}
 }
 
 {$TCS_HTTPS_HOSTS:tcs.local} {

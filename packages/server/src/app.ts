@@ -1,3 +1,5 @@
+import { DeviceProofError, registerDeviceProofBodyHash } from "./auth/device-proof.js";
+import { registerPrivatePathGuard } from "./http/private-paths.js";
 import { registerSetupBundleRoutes } from "./setup-bundle/index.js";
 import { existsSync } from "node:fs";
 import path from "node:path";
@@ -5,12 +7,7 @@ import type { KeyObject } from "node:crypto";
 import cookie from "@fastify/cookie";
 import rateLimit from "@fastify/rate-limit";
 import fastifyStatic from "@fastify/static";
-import {
-  APP_VERSION,
-  HealthResponseSchema,
-  apiErrorResponse,
-  type BackupStatusResponse,
-} from "@tcs/shared";
+import { APP_VERSION, HealthResponseSchema, apiErrorResponse } from "@tcs/shared";
 import Fastify, { type FastifyInstance } from "fastify";
 import { registerAuditRoutes } from "./audit/index.js";
 import {
@@ -20,7 +17,7 @@ import {
   type ResolveAuth,
 } from "./auth/index.js";
 import type { SqliteDatabase } from "./db/open.js";
-import type { DataPaths } from "./db/paths.js";
+import type { BackupStatusTracker, DataPaths } from "./db/index.js";
 import { registerEntryRoutes } from "./entries/index.js";
 import { LiveHub, registerLiveRoutes } from "./live/index.js";
 import { registerRecordRoutes } from "./records/index.js";
@@ -78,7 +75,8 @@ export type BuildAppOptions = {
   /** Test hook: SSE heartbeat period in ms (default 15 000). */
   liveHeartbeatIntervalMs?: number;
   /** Backup health for GET /api/v1/admin/backup/status. */
-  getBackupStatus?: () => BackupStatusResponse;
+  /** Backup health for the System Admin; every backup the app takes reports to it. */
+  backupStatus?: BackupStatusTracker;
 };
 
 const NOT_FOUND_BODY = apiErrorResponse("not_found", "Not found");
@@ -104,13 +102,59 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     ...(options.trustProxy ? { trustProxy: options.trustProxy } : {}),
   });
 
+  // Before any route: routes registered earlier would keep the framework's own error reply.
+  app.setErrorHandler((error, _request, reply) => {
+    if (error instanceof DeviceProofError) {
+      return reply.status(error.statusCode).send(apiErrorResponse(error.code, error.message));
+    }
+
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "code" in error &&
+      error.code === "FST_ERR_CTP_BODY_TOO_LARGE"
+    ) {
+      return reply
+        .status(413)
+        .send(apiErrorResponse("payload_too_large", "Request body is too large"));
+    }
+
+    const statusCode =
+      typeof error === "object" &&
+      error !== null &&
+      "statusCode" in error &&
+      typeof error.statusCode === "number"
+        ? error.statusCode
+        : 500;
+
+    if (statusCode >= 500) {
+      return reply.status(500).send(apiErrorResponse("internal_error", "Internal server error"));
+    }
+
+    return reply
+      .status(statusCode)
+      .send(
+        apiErrorResponse(
+          statusCode === 404
+            ? "not_found"
+            : statusCode === 413
+              ? "payload_too_large"
+              : "bad_request",
+          error instanceof Error ? error.message : "Request failed",
+        ),
+      );
+  });
+
   registerSecurityHeaders(app);
+  registerPrivatePathGuard(app);
   await app.register(cookie);
+  registerDeviceProofBodyHash(app);
 
   app.get("/api/v1/health", async () => {
     const payload = HealthResponseSchema.parse({
       status: "ok",
       version: APP_VERSION,
+      revision: process.env.TCS_REVISION?.trim() || undefined,
       uptime: (Date.now() - startedAtMs) / 1000,
     });
     return payload;
@@ -168,7 +212,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         qrPrivateKey,
         ...(options.dataPaths !== undefined ? { dataPaths: options.dataPaths } : {}),
         ...(options.onWiped !== undefined ? { onWiped: options.onWiped } : {}),
-        getBackupStatus: options.getBackupStatus,
+        backupStatus: options.backupStatus,
       });
 
       await registerOfficialRoutes(app, {
@@ -204,7 +248,11 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
 
     await registerPointsRaceRoutes(app, routeOpts);
 
-    await registerSignOffRoutes(app, { ...routeOpts, dataPaths: options.dataPaths });
+    await registerSignOffRoutes(app, {
+      ...routeOpts,
+      dataPaths: options.dataPaths,
+      backupStatus: options.backupStatus,
+    });
 
     await registerRecordRoutes(app, routeOpts);
 
@@ -234,44 +282,6 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     }
 
     return reply.status(404).send(NOT_FOUND_BODY);
-  });
-
-  app.setErrorHandler((error, _request, reply) => {
-    if (
-      typeof error === "object" &&
-      error !== null &&
-      "code" in error &&
-      error.code === "FST_ERR_CTP_BODY_TOO_LARGE"
-    ) {
-      return reply
-        .status(413)
-        .send(apiErrorResponse("payload_too_large", "Request body is too large"));
-    }
-
-    const statusCode =
-      typeof error === "object" &&
-      error !== null &&
-      "statusCode" in error &&
-      typeof error.statusCode === "number"
-        ? error.statusCode
-        : 500;
-
-    if (statusCode >= 500) {
-      return reply.status(500).send(apiErrorResponse("internal_error", "Internal server error"));
-    }
-
-    return reply
-      .status(statusCode)
-      .send(
-        apiErrorResponse(
-          statusCode === 404
-            ? "not_found"
-            : statusCode === 413
-              ? "payload_too_large"
-              : "bad_request",
-          error instanceof Error ? error.message : "Request failed",
-        ),
-      );
   });
 
   return app;

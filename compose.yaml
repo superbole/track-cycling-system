@@ -13,6 +13,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+    # `./tcs update` and `./tcs rollback` switch which image this name points to.
     image: track-cycling-system:local
     container_name: tcs
     ports:
@@ -47,6 +48,7 @@ services:
       - "${TCS_HTTP_PORT:-80}:80"
     environment:
       TCS_HTTPS_HOSTS: ${TCS_HTTPS_HOSTS:-tcs.local}
+      TCS_HTTPS_IP: ${TCS_HTTPS_IP:-tcs.local}
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data

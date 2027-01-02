@@ -95,12 +95,20 @@ COPY --from=build --chown=tcs:tcs /app/packages/web/dist ./packages/web/dist
 COPY --from=build --chown=tcs:tcs /app/packages/server/migrations ./packages/server/migrations
 COPY docs/sample-entries.csv ./docs/sample-entries.csv
 
+# Shown on /api/v1/health, so the staging tests know the new build is running.
+ARG TCS_REVISION=""
+ENV TCS_REVISION=$TCS_REVISION
+
+# Links the published package to this repository on GHCR.
+LABEL org.opencontainers.image.source="https://github.com/superbole/track-cycling-system"
+
 USER tcs
 
 VOLUME ["/data"]
 EXPOSE 8080
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+# The short start interval lets `./tcs update` see a good start within seconds.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --start-interval=2s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||8080)+'/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 
 CMD ["node", "packages/server/dist/index.js"]

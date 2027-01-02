@@ -66,7 +66,7 @@ The Docker image defines a `HEALTHCHECK` against the same path. Compose publishe
 - The database uses SQLite **WAL** mode via `better-sqlite3` (SPEC.md 2.2). Foreign keys are on.
 - Data lives on the named volume `tcs-data` at `/data` in Docker, or under `TCS_DATA_DIR` for bare Node.
 - Numbered migrations run on start. Upgrades take an automatic pre-migration backup first.
-- Automatic snapshots: every 15 minutes while a meeting is open, and before upgrades; kept under `$TCS_DATA_DIR/backups` (last 48). Snapshots use SQLite's online backup API so they stay consistent in WAL mode. Sign-off snapshots are not implemented yet (tracked in #43 once #38 lands).
+- Automatic snapshots: every 15 minutes while a meeting is open, after every sign-off, and before upgrades; kept under `$TCS_DATA_DIR/backups` (last 48). Snapshots use SQLite's online backup API so they stay consistent in WAL mode.
 - Each backup bundle includes the SQLite snapshot, the QR signing key and the session secret (file mode 600). Prefer an encrypted USB for the second copy.
 
 ### Manual backup / restore
@@ -87,28 +87,44 @@ The current restore CLI always prints the active tokens (id, official name and r
 
 Revocations from the database being replaced are carried over so revoked tokens stay revoked.
 
+### Updating and rolling back
+
+Update the race laptop **only at home, while online, during setup. Never at the track.** Run these in the folder with `compose.yaml`:
+
+```bash
+./tcs update            # newest stable release (or: beta, 1.2.0, --build for this folder)
+./tcs rollback          # back to the version from before the update
+./tcs status            # which versions are installed
+```
+
+- `./tcs update` downloads first, takes a backup, then switches. If the download or the backup fails, nothing changes. The old version stays installed, so a rollback needs no internet.
+- `./tcs rollback` keeps all data when the update did not change the database. Running it again goes forward to the newer version.
+- **When the update changed the database,** the older version cannot read it. `./tcs rollback` then stops, changes nothing, and tells you so. `./tcs rollback --restore-data` goes ahead: it puts back the backup from just before the update. Anything entered since the update is gone from the app, but it is kept in a new backup. Everyone signs in again with the QR codes they already have.
+- An older version refuses to start on a database from a newer one, and refuses to restore a newer backup. Keep the spare laptop on the same version as the race laptop.
+- After an update, check Admin home, open the live screen, and do a practice race before you pack the laptop.
+
 ### Backup warnings on Admin home
 
-Admin home (`/admin`) shows a red **Backup warning** box when backups are not safely on the second disk. The server checks at start-up and after every automatic backup. The state is kept in memory, so it resets when the server restarts and is re-checked at once.
+Admin home (`/admin`) shows a red **Backup warning** box when backups are not safely on the second disk. The server checks at start-up, after every automatic or sign-off backup, and after **Back up now**. The state is kept in memory, so it resets when the server restarts and is re-checked at once.
 
 | Warning | Meaning | What to do |
 |---|---|---|
 | `TCS_BACKUP_DIR` is unset (local mode only) | Backups exist only on the laptop; losing the laptop loses them. | Set `TCS_BACKUP_DIR` to the second disk and restart. |
-| `TCS_BACKUP_DIR` is missing | The folder does not exist (USB not plugged in or not mounted). The app does not create it. | Plug in and mount the drive, then wait for the next backup (up to 15 minutes) or run `npm run backup`. |
-| Secondary backup copy failed | The copy to the second disk raised an error (full, read-only, permissions). | Read the message, fix the disk, then back up again. |
+| `TCS_BACKUP_DIR` is missing | The folder does not exist (USB not plugged in or not mounted). The app does not create it. | Plug in and mount the drive, then tap **Back up now**. |
+| Secondary backup copy failed | The copy to the second disk raised an error (full, read-only, permissions). | Read the message, fix the disk, then tap **Back up now**. |
 | `TCS_BACKUP_DIR` is on the same disk as `TCS_DATA_DIR` | Both copies would be lost together. | Use a different physical disk. |
-| Automatic backup failed | Even the local snapshot failed. | Check free space and the server log. |
+| Automatic backup failed | Even the local snapshot failed. | Check free space and the server log, then tap **Back up now**. |
 | Could not read backup status | Admin home could not ask the server. | Reload; check the server is running. |
 
-The warning clears after the next backup that reaches the second disk. Automatic backups only run while a meeting is open, so a warning can stay until then or until you run `npm run backup` by hand. Treat any warning as a stop-and-fix before race day.
+The warning clears after the next backup that reaches the second disk. Tap **Back up now** on Admin home to try at once; the same box shows when the last backup and the last second-disk copy were made. A backup made with `npm run backup` is just as good, but it runs outside the server, so it does not clear the warning. Treat any warning as a stop-and-fix before race day.
 
 ### Restore drill on a spare laptop
 
 Run this at the dry run, before race day, with the real spare laptop and the real second disk. Use synthetic or test meeting data only.
 
-1. On the main laptop, open Admin home and confirm there is no backup warning. Make a small change, then run `npm run backup` (Docker: `docker compose exec tcs npm run backup`).
+1. On the main laptop, open Admin home and confirm there is no backup warning. Make a small change, then tap **Back up now** and check that **Last copy on the second disk** shows the time just now.
 2. Unplug the second disk and plug it into the spare laptop. Confirm the newest bundle folder (a UTC timestamp) holds `tcs.sqlite`, `qr_signing_key`, `session_secret` and `manifest.json`.
-3. On the spare, install the app as in Option 2 below, with the **same `TCS_PUBLIC_URL`** (the same address and port) and the local CA already trusted on the phones. Start it once so `/data` exists, then stop it.
+3. On the spare, install the app as in Option 2 below, with the **same `TCS_PUBLIC_URL`** (the same address and port) and the spare's **own** local CA already trusted on the phones (see Local HTTPS, step 10). Start it once so `/data` exists, then stop it.
 4. Restore the bundle: `npm run restore -- <path-to-bundle>` (Docker: mount the disk, then `docker compose exec tcs npm run restore -- /backup/<timestamp>`).
 5. Start the server and check:
    - Meetings, entries and start lists match the last backup (at most 15 minutes older than the failure).
@@ -161,11 +177,11 @@ Use `restore --new-key`. It restores the bundle, then replaces `qr_signing_key` 
 - [ ] Create the meeting, add the first official (normally the Race Secretary) and generate their QR code. They do the rest: the System Admin only creates the meeting and first official; the Race Secretary continues the setup (entries, programme, start lists) from their own login.
 - [ ] On step 3, "Hand out the login", pick whichever suits: **Print** the QR code, **Copy link** (a "Copied" note confirms) to send the login link, or **Open on this device** to open the link in a new tab. Printing is optional; the QR and link are already on screen.
 
-**Warning:** "Open on this device" signs this browser in as that official. Use a private window if you want to stay signed in as System Admin. The same two buttons appear on each card of the Officials printable QR sheet, with this warning shown once above the cards (neither the buttons nor the warning print).
+**Warning:** "Open on this device" signs this browser in as that official. Use a private window if you want to stay signed in as System Admin. The same two buttons appear next to every login code on the Officials page; they do not print.
 
 ### When something fails
 
-Errors on forms (admin sign-in, the officials editor, QR actions and the printable sheet button, entries and records import, record lock and mapping) appear **inline next to the button or form that caused them**, not at the top of the page. A failed QR action shows under that official's card.
+Errors on forms (admin sign-in, the officials editor, QR actions, entries and records import, record lock and mapping) appear **inline next to the button or form that caused them**, not at the top of the page. A failed QR action shows under that official's card.
 
 ### Local HTTPS (multi-device at a venue)
 
@@ -176,19 +192,22 @@ Phone cameras need a secure context to scan QR codes in-app (SPEC.md 2.5).
 1. At home, set in `.env`:
    ```
    TCS_HTTPS_HOSTS=tcs.local, 192.168.10.1   # laptop LAN name and IP
+   TCS_HTTPS_IP=192.168.10.1                 # the IP on its own, for phones that open it by IP
    TCS_PUBLIC_URL=https://tcs.local          # address encoded in the QR codes
    ```
    Give the laptop a fixed LAN IP (or DHCP reservation) so the certificate stays valid.
-2. Start with `docker compose --profile https up -d`. Caddy listens on 443 (port 80 redirects to HTTPS). Check `https://tcs.local/api/v1/health` from the laptop.
+2. Start with `docker compose --profile https up -d`. Caddy listens on 443 (port 80 redirects to HTTPS). Check both `https://tcs.local/api/v1/health` and `https://192.168.10.1/api/v1/health` (your IP) from another device. If only the IP fails, `TCS_HTTPS_IP` is missing or wrong.
 3. Export the local root certificate: `docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt ./tcs-root.crt`. This is the **public** certificate only; share it by USB or a local file share. Never copy `root.key`.
 4. Install `tcs-root.crt` on each official's phone once, at home or the briefing, never mid-race:
    - **Android:** Settings → Security (or Security & privacy) → More security settings → Encryption & credentials → Install a certificate → **CA certificate** → choose the file (accept the warning).
    - **iPhone:** open the file (AirDrop/Files/local link) → Settings → "Profile Downloaded" → Install. Then Settings → General → About → Certificate Trust Settings → enable full trust for the Caddy local CA.
-5. Name resolution: `tcs.local` needs mDNS on the venue LAN (iPhones support it; some Android versions do not). If it fails, use the IP address in `TCS_HTTPS_HOSTS` and `TCS_PUBLIC_URL` instead.
+5. Name resolution: `tcs.local` needs mDNS on the venue LAN (iPhones support it; some Android versions do not). If it fails, set `TCS_PUBLIC_URL` to `https://` plus the laptop IP, which must also be in `TCS_HTTPS_HOSTS` and `TCS_HTTPS_IP`, and print new QR codes.
 6. Cloud pilots use the provider's normal HTTPS certificate; no phone CA install needed, and the `https` profile is not used.
 7. Fallback: the phone's built-in camera app opens the QR login link; the certificate must still be trusted for a clean login.
 8. `TCS_TRUST_PROXY` is optional: forwarded client IPs are only trusted if you set it to Caddy's address on the compose network. Leave it empty if unsure.
-9. If the laptop IP or name changes, update `TCS_HTTPS_HOSTS` and `TCS_PUBLIC_URL`, restart, and print new QR codes.
+9. If the laptop IP or name changes, update `TCS_HTTPS_HOSTS`, `TCS_HTTPS_IP` and `TCS_PUBLIC_URL`, restart, and print new QR codes.
+10. **Spare laptop:** each laptop's Caddy makes its own certificate authority, so phones that trust the main laptop do not trust the spare. At home, start the spare once with the `https` profile, export its `root.crt` as in step 3, and install **both** certificates on every phone.
+11. **Lost or stolen laptop:** whoever has it also has its certificate authority key. Ask every official to remove that laptop's certificate from their phone.
 
 Without the `https` profile the app serves plain HTTP on port `8080`. If the venue provides a real domain with a publicly trusted certificate, use that in place of the local CA (no phone setup).
 
@@ -215,19 +234,22 @@ Things to know:
 ### Audit and wipe
 
 - [x] Open `/admin/audit` while signed in as System Admin to read the append-only audit log (who, what, when, before/after, reason). Other roles get 403; signed-out callers get 401.
-- [x] Filter via `GET /api/v1/admin/audit` query params when needed: `meeting_id`, `race_id`, `action`, `entity`, `entity_id`, `actor_role`, `from`, `to`, `limit`, `offset`.
+- [x] Filter by action, entity, meeting, race and time, then select **Apply**. Action and entity must match exactly; the fields suggest values already seen on the page. Times are UTC, as in the table: South African time minus two hours. **Older** and **Newer** move through the log, 50 entries at a time.
+- [x] `GET /api/v1/admin/audit` takes the same filters, plus `entity_id` and `actor_role`.
 - [x] Audit rows cannot be edited or deleted in the app; only a full laptop wipe removes them (with the database file).
 
-Laptop wipe (API only for now; the button in the admin screen is not built yet):
+Laptop wipe (**Wipe this laptop** at the bottom of Admin home):
 
-- [x] Only System Admin can wipe: `POST /api/v1/admin/wipe` with body `{ "confirm": "WIPE THIS LAPTOP", "password": "<admin password>" }`. You must re-enter the System Admin password even though you are signed in, so an unattended unlocked session cannot wipe the laptop. A wrong password gets **403** (`invalid_password`), is written to the audit log as `admin.wipe_failed`, counts toward the admin-login failure limit (429 after 10 in a minute), and removes nothing. Every other role gets **403**, signed-out callers **401**, and a missing or different phrase, or a missing password, gets **400** with nothing removed.
+- [x] Select **Wipe this laptop…**, type `WIPE THIS LAPTOP`, enter the System Admin password again, then select **Wipe everything**. You re-enter the password even though you are signed in, so an unattended laptop cannot be wiped by someone passing by.
+- [x] A wrong phrase or password removes nothing and says so. Wrong passwords are written to the audit log and count toward the login limit (10 in a minute). No other role can see or use the wipe.
+- [x] If the screen says the wipe was not confirmed, reload it and check what is left before trying again.
 - [x] The wipe removes the database including the audit log, `/data/backups`, all sessions and the signing keys (QR signing key and session secret). Every QR code issued before the wipe stops working and everyone, including you, is signed out.
 - [x] The new audit log starts with one `admin.wipe` entry.
-- [x] The reply lists what the app cannot reach, which you must wipe yourself: the copies in `TCS_BACKUP_DIR` (the USB or second disk) and any cloud copy.
-- [x] After replying, the server shuts down so it can create new keys. The Docker Compose setup restarts it (`restart: unless-stopped`); if you run it by hand, start it again.
+- [x] The screen then lists what was removed and what the app cannot reach, which you must wipe yourself: the copies in `TCS_BACKUP_DIR` (the USB or second disk) and any cloud copy.
+- [x] After a wipe the server shuts down so it can create new keys. The Docker Compose setup restarts it (`restart: unless-stopped`); if you run it by hand, start it again.
 - [ ] Never wipe mid-meeting without a restore plan. Export results first (retention: SPEC.md 8.2).
 
-Example (use your own session cookie):
+The same wipe through the API (use your own session cookie):
 
 ```bash
 curl -X POST http://localhost:8080/api/v1/admin/wipe \
@@ -273,6 +295,28 @@ curl -sS http://127.0.0.1:8080/api/v1/health
 
 Point the provider (or Caddy/nginx) TLS termination at the published port. Officials open `TCS_PUBLIC_URL`. Data persists on volume `tcs-data`.
 
+**Hidden and backup files.** The app answers 404 for hidden files (except `/.well-known/`) and for database, backup, archive, log and `.env` files. If you run your own proxy in front of it, add the same rule there, so a mistake in the proxy's own folders cannot expose them either.
+
+nginx:
+
+```nginx
+autoindex off;
+location ~ /\.(?!well-known(/|$)) { return 404; }
+location ~* \.(db|sqlite3?|sql|bak|old|dump|tar|tgz|gz|zip|env|log)$ { return 404; }
+```
+
+Caddy:
+
+```caddyfile
+@private {
+	path_regexp (?i)(/\.|\.(db|sqlite3?|sql|bak|old|dump|tar|tgz|gz|zip|env|log)$)
+	not path /.well-known/*
+}
+respond @private 404
+```
+
+Keep backups out of any folder a web server publishes. The app writes them to `/data/backups` and `TCS_BACKUP_DIR`, readable only by its own user (file mode `0600`). If you copy a backup somewhere by hand, run `chmod 600` on it.
+
 Useful commands:
 
 ```bash
@@ -283,7 +327,7 @@ docker compose down -v       # wipe volume (destructive)
 
 ### Option 2: Local venue laptop (Docker / Compose)
 
-Offline-capable race laptop. Same compose file; updates only at home while online (SPEC.md 9.4). Never update at the track.
+Offline-capable race laptop. Same compose file; update only at home while online, see [Updating and rolling back](#updating-and-rolling-back). Never update at the track.
 
 ```bash
 cp .env.example .env
@@ -292,6 +336,7 @@ cp .env.example .env
 #   TCS_ADMIN_PASSWORD=...
 #   TCS_PUBLIC_URL=https://tcs.local   # or https://<laptop-lan-ip>
 #   TCS_HTTPS_HOSTS=tcs.local, 192.168.10.1
+#   TCS_HTTPS_IP=192.168.10.1
 #   TCS_BACKUP_HOST_DIR=/mnt/usb-backup
 #   TCS_BACKUP_DIR=/backup
 #   TCS_DEMO_MODE=false
@@ -312,7 +357,7 @@ Race-day failure: restore the latest bundle from `TCS_BACKUP_DIR` onto a spare l
 
 **Experimental.** Pocket-sized venue server without a laptop. Runs the same Docker image on a Pi, powered by a USB power bank, with a small travel router for the officials' Wi-Fi.
 
-The 50–100 phone target is SPEC.md item 23 (should, reliability goal) and the k6 load test in SPEC.md 8.5. That test is not in CI yet, so this guide does not claim a measured client count. Prefer a **Pi 4 or Pi 5**. Pi Zero 2 W (512 MB RAM) can run the image on 64-bit OS, but treat it as a trial board only until the load test covers it.
+The 50–100 phone target is SPEC.md item 23 (should, reliability goal) and the k6 load test in SPEC.md 8.5. Run it on the machine you will use ([load test](../load-test.md)): results from a fast laptop say nothing about a Pi. Prefer a **Pi 4 or Pi 5**. Pi Zero 2 W (512 MB RAM) can run the image on 64-bit OS, but treat it as a trial board only until the load test covers it.
 
 **Why this shape:** the Pi holds state; the travel router provides a stable AP for many clients. Prefer this over an Android hotspot for multi-device meets (see the hotspot note under Option 4).
 

@@ -4,6 +4,7 @@ import { SLOT_CODE_LABEL_HINT } from "@tcs/shared";
 import { SlotCodesPanel } from "./SlotCodesPanel";
 
 vi.mock("../api", () => ({
+  fetchIssuedCodes: vi.fn(),
   mintSlotCodes: vi.fn(),
   revokeOfficialToken: vi.fn(),
   isApiError: (error: unknown) => typeof error === "object" && error !== null && "message" in error,
@@ -86,5 +87,49 @@ describe("SlotCodesPanel", () => {
     render(<SlotCodesPanel meetingId={meetingId} />);
     fireEvent.click(screen.getByTestId("slot-mint"));
     expect((await screen.findByTestId("slot-error")).textContent).toBe("Not allowed");
+  });
+
+  it("shows issued codes on request: a QR only for an unused code and the live screen", async () => {
+    const unused = issued("00000000-0000-4000-8000-000000000301", "Judge 1");
+    const live = issued("00000000-0000-4000-8000-000000000303", null);
+    vi.mocked(api.fetchIssuedCodes).mockResolvedValue({
+      codes: [
+        {
+          ...unused,
+          status: "unused",
+          claimedAt: null,
+          lastSeenAt: null,
+          login: { loginUrl: unused.loginUrl, qrSvg: unused.qrSvg },
+        },
+        {
+          ...issued("00000000-0000-4000-8000-000000000302", "Judge 2"),
+          status: "in_use",
+          claimedAt: new Date().toISOString(),
+          lastSeenAt: null,
+          login: null,
+        },
+      ],
+      liveScreen: { ...live, roles: ["live_screen"] },
+    });
+    render(<SlotCodesPanel meetingId={meetingId} />);
+    expect(api.fetchIssuedCodes).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("slot-show-issued"));
+
+    await waitFor(() => expect(screen.getAllByTestId("slot-code")).toHaveLength(2));
+    const [first, second] = screen.getAllByTestId("slot-code");
+    expect(first!.textContent).toContain(unused.loginUrl);
+    expect(second!.textContent).toContain("In use since");
+    expect(second!.querySelector("img")).toBeNull();
+    expect(second).toHaveClass("no-print");
+    expect(screen.getByTestId("live-screen-code").textContent).toContain(live.loginUrl);
+    // A code in use can still be re-issued, for a lost phone.
+    expect(screen.getAllByTestId("slot-reissue")).toHaveLength(2);
+  });
+
+  it("says so when the issued codes cannot be loaded", async () => {
+    vi.mocked(api.fetchIssuedCodes).mockRejectedValue({ message: "Not now" });
+    render(<SlotCodesPanel meetingId={meetingId} />);
+    fireEvent.click(screen.getByTestId("slot-show-issued"));
+    expect((await screen.findByTestId("slot-error")).textContent).toBe("Not now");
   });
 });

@@ -45,16 +45,55 @@ type CategoryDbRow = {
 };
 
 /**
+ * How a rescore treats `Race.results_version`: `true` always raises it, `false` leaves it to a
+ * caller that already raised it, and `"if-changed"` raises it only when a stored row would differ.
+ */
+export type BumpVersion = boolean | "if-changed";
+
+/** The stored columns a scoring run decides, in one comparable string per race. */
+function resultsFingerprint(rows: Array<Omit<ComputedRaceResult, "recordSignedOff">>): string {
+  return JSON.stringify(
+    rows.map((r) => [
+      r.entryId,
+      r.overallPlace,
+      r.categoryPlace,
+      r.subClassificationPlace,
+      r.totalPoints,
+      r.finishOrderFinalLap,
+      r.winnerTimeMs,
+      r.recordFlag,
+      r.status,
+    ]),
+  );
+}
+
+function storedFingerprint(db: SqliteDatabase, raceId: string): string {
+  return resultsFingerprint(
+    db
+      .prepare(
+        `SELECT entry_id AS entryId, overall_place AS overallPlace,
+                category_place AS categoryPlace,
+                sub_classification_place AS subClassificationPlace,
+                total_points AS totalPoints, finish_order_final_lap AS finishOrderFinalLap,
+                winner_time_ms AS winnerTimeMs, record_flag AS recordFlag, status
+         FROM RaceResult WHERE race_id = ? ORDER BY sort_order`,
+      )
+      .all(raceId) as Array<Omit<ComputedRaceResult, "recordSignedOff">>,
+  );
+}
+
+/**
  * Replace a race's stored results with a fresh scoring run (rows keep the
- * engine's overall order). Bumps `results_version`. Rejects (writing nothing) any
- * result whose entry is not on this race's start list.
+ * engine's overall order). Bumps `results_version` unless told otherwise. Rejects
+ * (writing nothing) any result whose entry is not on this race's start list.
+ * With `"if-changed"`, an identical result writes nothing. Returns whether rows were written.
  */
 export function replaceRaceResults(
   db: SqliteDatabase,
   raceId: string,
   results: ComputedRaceResult[],
-  options: { bumpVersion?: boolean } = {},
-): void {
+  options: { bumpVersion?: BumpVersion } = {},
+): boolean {
   if (!getRaceById(db, raceId)) {
     throw new RaceWriteError("not_found", 404, "Race not found");
   }
@@ -73,6 +112,12 @@ export function replaceRaceResults(
       400,
       "Result entry is not on this race's start list",
     );
+  }
+  if (
+    options.bumpVersion === "if-changed" &&
+    resultsFingerprint(results) === storedFingerprint(db, raceId)
+  ) {
+    return false;
   }
   const now = utcNowIso();
   const insert = db.prepare(
@@ -133,6 +178,7 @@ export function replaceRaceResults(
       ).run(now, raceId);
     }
   })();
+  return true;
 }
 
 /**

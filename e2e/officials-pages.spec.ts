@@ -7,6 +7,7 @@ import {
   expectWithinViewportWidth,
   trackConsoleErrors,
 } from "./checks";
+import { createDraftMeeting, createEntry, createRace } from "./helpers";
 
 const { meetingId, programmeMeetingId } = JSON.parse(readFileSync(SEED_PATH, "utf8")) as SeedData;
 
@@ -27,24 +28,122 @@ test.describe("officials pages at phone and big-screen widths", () => {
     });
   });
 
-  test("officials QR sheet with Copy link and Open on this device (#321)", async ({
+  test("issued codes: generate, scan one, and show the rest again (#208)", async ({
     page,
+    browser,
+    baseURL,
   }, testInfo) => {
     const errors = trackConsoleErrors(page);
+    const { meetingId } = await createDraftMeeting(
+      page.request,
+      `Codes meeting ${testInfo.project.name}`,
+    );
     await page.goto(`/meetings/${meetingId}/officials`);
-    await page.getByTestId("open-print-sheet").click();
-    await expect(page.getByTestId("qr-sheet")).toBeVisible();
+    await page.getByLabel(/Number of slots/).fill("2");
+    await page.getByLabel("Label for slot 1").fill("Judge 1");
+    await page.getByLabel("Label for slot 2").fill("Judge 2");
+    await page.getByTestId("slot-mint").click();
+    const cards = page.getByTestId("slot-code");
+    await expect(cards).toHaveCount(2);
 
-    const copy = page.getByTestId("qr-copy-link");
-    const open = page.getByTestId("qr-open-here");
-    await expect(copy.first()).toBeVisible();
-    await expect(open.first()).toBeVisible();
+    // One phone scans the first code.
+    const link = await cards.first().getByTestId("qr-open-here").getAttribute("href");
+    const phone = await browser.newContext({
+      baseURL: baseURL!,
+      storageState: { cookies: [], origins: [] },
+    });
+    const official = await phone.newPage();
+    await official.goto(link!);
+    await expect(official).toHaveURL(/\/entries/);
+    await phone.close();
+
+    // After leaving the page, the used code has no link any more and the other one still has.
+    await page.reload();
+    await page.getByTestId("slot-show-issued").click();
+    await expect(cards).toHaveCount(2);
+    const used = cards.filter({ hasText: "Judge 1" });
+    await expect(used).toContainText("In use since");
+    await expect(used.getByTestId("qr-copy-link")).toHaveCount(0);
+    await expect(cards.filter({ hasText: "Judge 2" }).getByTestId("qr-copy-link")).toBeVisible();
 
     await checkPage(page, testInfo, {
-      name: "officials-qr-sheet",
-      keyControls: [copy, open, page.getByRole("button", { name: "Print", exact: true })],
+      name: "officials-issued-codes",
+      keyControls: [
+        page.getByTestId("qr-copy-link"),
+        page.getByTestId("slot-reissue"),
+        page.getByRole("button", { name: "Print codes" }),
+      ],
       errors,
     });
+
+    // Paper shows the unused codes only, without buttons or the form.
+    await page.emulateMedia({ media: "print" });
+    await expect(cards.filter({ hasText: "Judge 2" })).toBeVisible();
+    await expect(used).toBeHidden();
+    await expect(page.getByTestId("qr-login-actions").first()).toBeHidden();
+    await expect(page.getByTestId("slot-mint")).toBeHidden();
+    await page.emulateMedia({ media: "screen" });
+  });
+
+  test("a copied login cookie cannot change anything without the device key (#208)", async ({
+    page: adminPage,
+    browser,
+    baseURL,
+  }, testInfo) => {
+    const { meetingId } = await createDraftMeeting(
+      adminPage.request,
+      `Device proof meeting ${testInfo.project.name}`,
+    );
+    await adminPage.goto(`/meetings/${meetingId}/officials`);
+    await adminPage.getByTestId("slot-codes-panel").getByRole("combobox").selectOption("pc");
+    await adminPage.getByTestId("slot-mint").click();
+    const link = await adminPage.getByTestId("qr-open-here").first().getAttribute("href");
+
+    const viewport = adminPage.viewportSize()!;
+    const phone = await browser.newContext({
+      baseURL: baseURL!,
+      viewport,
+      storageState: { cookies: [], origins: [] },
+    });
+    const pc = await phone.newPage();
+    await pc.goto(link!);
+    await expect(pc).toHaveURL(/\/entries/);
+
+    // The same phone scans a used code by mistake: it keeps the login and the key it has.
+    await pc.goto(link!);
+    await expect(pc.getByText("already been used on a device")).toBeVisible();
+
+    // The real phone can write.
+    await pc.goto(`/meetings/${meetingId}/officials`);
+    await pc.getByTestId("slot-mint").click();
+    await expect(pc.getByTestId("slot-code")).toHaveCount(1);
+
+    await pc.getByTestId("slot-show-issued").click();
+    await expect(pc.getByTestId("qr-copy-link").first()).toBeVisible();
+
+    // Another browser with a copy of the cookie can read, but its writes are refused.
+    const thief = await browser.newContext({
+      baseURL: baseURL!,
+      viewport,
+      storageState: { cookies: await phone.cookies(), origins: [] },
+    });
+    const copy = await thief.newPage();
+    await copy.goto(`/meetings/${meetingId}/officials`);
+    await copy.getByTestId("slot-show-issued").click();
+    await expect(copy.getByTestId("slot-error")).toContainText("could not prove");
+    await expect(copy.getByTestId("qr-copy-link")).toHaveCount(0);
+    await copy.reload();
+    await copy.getByTestId("slot-mint").click();
+    const message = copy.getByText("could not prove that the login belongs to it");
+    await expect(message).toBeVisible();
+    await expect(copy.getByTestId("slot-code")).toHaveCount(0);
+    await checkPage(copy, testInfo, {
+      name: "officials-device-proof-refused",
+      keyControls: [message],
+      errors: [],
+    });
+    await thief.close();
+    await phone.close();
   });
 
   test("rider form race number message and next free suggestion (#324)", async ({
@@ -96,19 +195,6 @@ test.describe("officials pages at phone and big-screen widths", () => {
     });
   });
 
-  test("QR sheet actions are hidden when printing (#321)", async ({ page }) => {
-    await page.goto(`/meetings/${meetingId}/officials`);
-    await page.getByTestId("open-print-sheet").click();
-    await expect(page.getByTestId("qr-sheet")).toBeVisible();
-    await expect(page.getByTestId("qr-copy-link").first()).toBeVisible();
-
-    await page.emulateMedia({ media: "print" });
-    await expect(page.getByTestId("qr-login-actions").first()).toBeHidden();
-    await expect(page.getByTestId("qr-copy-link").first()).toBeHidden();
-    await expect(page.getByTestId("qr-open-here").first()).toBeHidden();
-    await page.emulateMedia({ media: "screen" });
-  });
-
   test("setup QR step: Copy link, Open on this device, status and warning (#321)", async ({
     page,
     context,
@@ -152,6 +238,14 @@ test.describe("officials pages at phone and big-screen widths", () => {
   });
 
   test("rider form: Edit rider and server duplicate message (#324)", async ({ page }, testInfo) => {
+    // Its own meeting: the form only offers events once the category has a race.
+    const { meetingId } = await createDraftMeeting(
+      page.request,
+      `Rider form meeting ${testInfo.project.name}`,
+    );
+    await createRace(page.request, meetingId, { eventNo: 1, raceGroup: "Elite Men Scratch" });
+    await createEntry(page.request, meetingId, "1");
+
     const errors = trackConsoleErrors(page);
     await page.goto(`/meetings/${meetingId}/entries`);
 

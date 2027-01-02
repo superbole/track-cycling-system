@@ -158,7 +158,7 @@ Secrets never go in the image, the repo or logs.
 ### 2.5 Local HTTPS guidance (decided 24 Dec 2026)
 
 1. At home, create a local certificate authority with mkcert (or use Caddy's `tls internal`).
-2. Issue a certificate for the laptop's LAN name and IP (for example `tcs.local` and `192.168.10.1`).
+2. Issue a certificate for the laptop's LAN name and IP (for example `tcs.local` and `192.168.10.1`). Browsers send no server name for an IP address, so the proxy must fall back to the IP certificate (`TCS_HTTPS_IP`).
 3. Install the local CA certificate on each official's phone once (Android: Settings → Security → Install certificate; iPhone: install profile, then enable full trust). This is done at home or at the officials' briefing, never relied on mid-race.
 4. Fallback: the phone's built-in camera app opens the QR login link; if the browser warns about the certificate, the official can still use the normal camera flow only if the certificate is trusted, so test this at the dry run.
 5. Cloud pilot: use the cloud provider's normal HTTPS certificate; no phone setup needed.
@@ -498,7 +498,7 @@ The scoring engine is a pure TypeScript module with no I/O, fully unit-tested wi
   - **The commissaire must still sign off** before an equalled or broken record is officially marked. Until then the flag is shown as pending (e.g. "Record? — awaiting sign-off").
   - **Personal bests are not tracked in V1.**
   - **Only a full 1500 m counts (design review).** The check runs only when `Race.ridden_distance_m` is within 1 m of 1500. On a 457 m track, 1500 m rounds to 3 laps, which is 1371 m, and a time over that distance must never be flagged. The screen shows "Not checked against records: distance ridden 1371 m".
-- Which record applies: the record for the rider's mapped record category and gender. At a national meeting the national record is checked; the rider's provincial record is checked too when provincial records are loaded. At a provincial meeting both apply. Missing records never block a race.
+- Which record applies: the record for the rider's mapped record category and gender. At a national meeting the national record is checked; the rider's provincial record is checked too when provincial records are loaded. At a provincial meeting both apply. Missing records never block a race. `province_or_club` may hold a club, so at a national meeting it counts as the rider's province only when it names a province whose records are loaded (case and spacing ignored); otherwise only the national record is checked (#423).
 - **If a time matches or beats both a national and a provincial record, the national flag is stored and shown (decided 25 Dec 2026).**
 - **No records in a combined 1500m (decided 24 Dec 2026).** When a race has more than one category, no rider in it can set or equal a record, whatever their category. The screen shows "Not checked against records: combined race".
 - In a combined 1500m the judge may also enter a time for the winner of each category. These times are optional, for information only, and never raise a record flag.
@@ -533,7 +533,7 @@ Every code has a legend shown on officials' screens in V1 (printed legend on she
 1. `official` is set only by the sign-off endpoint, which also writes the `SignOff` row.
 2. `corrected` is set only by the reopen endpoint (PC only).
 3. An `official` race leaves that state only through reopen.
-4. While a race is `official` or `cancelled`, every write that affects its result is rejected with 409 (`race_locked`), for every role. The PC reopens an official race first. This includes an entry change that would alter the result: the category of a rider on the start list, or the province or club of a rider in a 1500m (record check, section 4.4).
+4. While a race is `official` or `cancelled`, every write that affects its result is rejected with 409 (`race_locked`), for every role. The PC reopens an official race first. This includes an entry change that would alter the result: the category of a rider on the start list, or the province or club of a rider in a 1500m (record check, section 4.4). Reopening works the result out again in the same transaction, so records or categories that changed while the race was official are picked up; `results_version` goes up only if the result changed (#511).
 
 The dropdown offers only the other states.
 
@@ -563,12 +563,12 @@ Results appear on the live screen as soon as they are entered, marked **Provisio
 - **Role slot codes (decided, #208).** The Race Secretary (or Race Director; the PC as backstop, section 5.6) picks a role and a number of slots, and the system mints one **single-use code per slot** (for example three Line Judge codes, one PC code, one Commentator code). The live screen keeps its anonymous read-only token and is not minted this way.
   - **No personal data at mint time:** no names, phone numbers or device IDs. Each slot is an anonymous `Official` with the role assigned. An **optional label** (initials, a number such as "Judge 1") may be set; the generation screen suggests the least information needed (POPIA). Phone numbers are never required.
   - **First scan claims the code and binds it to that device** (`QrToken.claimed_at`, `QrToken.device_public_key`). Any later scan, from any device, is refused (`token_already_claimed`). A photo of a code therefore cannot be used once the real device has scanned it.
-  - **Device binding is an in-browser key, not an IMEI.** A browser or PWA cannot read an IMEI or hardware ID. At scan time the app creates an ECDSA P-256 key pair (WebCrypto, private key non-extractable, kept in IndexedDB) and registers the public key with the claim. Clearing browser data or switching browsers loses the binding; the Race Secretary or PC re-issues that slot.
-  - **Replaces the printable QR sheet (decided, #208).** Slot codes replace the printable sheet fully. Slot codes are already excluded from the sheet; the sheet and `GET .../officials/printable-qr-sheet` are removed in a follow-up once the mint screen ships.
+  - **Device binding is an in-browser key, not an IMEI.** A browser or PWA cannot read an IMEI or hardware ID. At scan time the app creates an ECDSA P-256 key pair (WebCrypto, private key non-extractable, kept in IndexedDB) and registers the public key with the claim. The browser keeps one key and uses it again for later codes, so scanning another code never locks out the login it has. Clearing browser data or switching browsers loses the binding; the Race Secretary or PC re-issues that slot.
+  - **Replaces the printable QR sheet (decided, #208).** The sheet and its endpoint are removed. The Officials page lists the issued slot codes on request (`GET .../slot-codes`): an unused code with its QR and link, so it can be printed or shared again; a code in use or expired without them. A named person's code works more than once, so it is shown only when it is made; if it is lost, re-issue it. The live-screen code can always be shown again.
   - **Re-scan after losing the cookie is refused (decided, #208).** If the same device scans its own code again (for example after the session cookie is lost), the scan is still refused with `token_already_claimed`. Allowing it would need a signed challenge from the device key, which is not planned. The official asks the Race Secretary or PC to **re-issue** the slot.
   - **Revoke and re-issue per slot.** Re-issuing revokes the old code, its device binding and its sessions, and mints a fresh single-use code with the same label.
   - **Audit:** every mint (`token.issue`), claim (`auth.claim`), rejected scan (`auth.login_failed` with a `code`), revoke and re-issue (`token.revoke`) is written to the audit log.
-  - **Status:** minting, claiming, rejection and re-issue are implemented. The mint screen is on the Officials page (role, slot count, optional labels with the POPIA hint, QR plus copy link, re-issue). Per-request proof that the device still holds its key is a follow-up on #208.
+  - **Status:** minting, claiming, rejection and re-issue are implemented. The Officials page mints, lists, prints and re-issues codes. Every write, and the list of issued codes, proves that the device holds its key (section 5.2).
 - **A photographed QR code works like the original** (for legacy per-person codes), so each login is recorded as a `Session` (**design review**). The officials screen shows how many devices use each token and when each was last seen. Revoking or re-issuing a token ends all of its sessions.
 
 ### 5.2 Token format (decided 24 Dec 2026)
@@ -577,6 +577,9 @@ Results appear on the live screen as soon as they are entered, marked **Provisio
 - **The database is the authority for roles (design review).** `roles` and `name` in the token are for display only. On every request the server reads the official's current roles from `OfficialAssignment`, so the PC can change a role on the day without a new QR code.
 - The QR encodes a URL such as `https://<host>/login#t=<token>`. The fragment keeps the token out of server access logs.
 - For a single-use slot code the login request must also carry `devicePublicKey` (JWK, P-256). The server claims the code atomically (`UPDATE ... WHERE claimed_at IS NULL`), so of two simultaneous first scans only one succeeds.
+- **Device proof on writes (#208).** On a login made with a single-use slot code, every request that changes something, and the list of issued codes (`GET .../slot-codes`, which returns unused login links), must carry `X-Device-Proof`: the device key's ECDSA P-256 / SHA-256 signature (raw `r||s`, base64url) over five lines: `tcs-device-proof-v1`, the method, the path with its query, the `Idempotency-Key` (empty if none) and the SHA-256 of the body in lower-case hex. A missing or wrong proof gets `403 device_proof_failed`, and the first one per session is audited as `auth.device_proof_failed`. So a copied session cookie cannot change anything or claim another code.
+  - No clock is involved. A repeated request carries the same idempotency key, so it only returns the stored reply, for as long as that reply is kept.
+  - Other reads, the live-update stream and logout need no proof, so a copied cookie can still read until the code is revoked. Named-person codes and the System Admin have no device key and are not affected.
 - The login endpoint verifies the signature, meeting, expiry and revocation list, then sets an HttpOnly, SameSite=Strict session cookie.
 - **Session cookie `Secure`:** cookies require the `Secure` attribute by default, except local plain HTTP. `TCS_COOKIE_SECURE` accepts only `true` / `false` / `1` / `0` (case-insensitive) and fails closed on any other value. Defaults: `true` when `TCS_MODE=cloud` or when `TCS_PUBLIC_URL` is `https://`; otherwise `false` when `TCS_MODE=local` and `TCS_PUBLIC_URL` is unset or `http://`. `TCS_COOKIE_SECURE=false` is **refused** when `TCS_MODE=cloud`. Setting it `false` (or relying on that local-HTTP default) is permitted **only** on an isolated local venue LAN or `localhost` plain-HTTP deployment where local HTTPS (section 2.5) is not configured. Prefer local HTTPS so `Secure` stays on; never disable it on public, internet-facing or cloud hosts. The running code refuses `false` in cloud mode; it does not detect an internet-facing host while `TCS_MODE=local`.
 - Signing key pair: generated at first setup and stored in `/data` with file mode 600. Only the public key is needed to verify.
@@ -739,11 +742,11 @@ Pending TD notes:
 | PUT | `/api/v1/meetings/{id}/branding`, `.../branding/logo` (`DELETE` removes the logo) | `manage_meeting_branding` | Event name, colours and logo. PNG, JPEG or WebP, max 256 KiB; no SVG. One version covers all branding |
 | POST/PATCH/DELETE | `/api/v1/meetings/{id}/branding/sponsors`, `.../sponsors/{sponsorId}` | `manage_meeting_branding` | Up to 8 sponsor logos, in order |
 | GET/POST/PATCH | `/api/v1/meetings/{id}/officials` | `manage_officials_and_qr` | Officials list and role assignments (anonymous live-screen row created with the meeting) |
-| GET | `/api/v1/meetings/{id}/officials/printable-qr-sheet` | `manage_officials_and_qr` | Printable QR sheet for officials with active tokens; each read that exposes live login links is audited |
+| GET/POST | `/api/v1/meetings/{id}/slot-codes` | `manage_officials_and_qr` | List issued slot codes and the live-screen code, or mint slot codes (section 5.1). Each read that shows a live login link is audited |
 | POST | `/api/v1/meetings/{id}/tokens/generate` | `manage_officials_and_qr` | Generate QR tokens |
 | POST | `/api/v1/tokens/{id}/revoke` | `invalidate_qr_token` | Revoke and optionally re-issue |
 
-**Officials writes:** `PATCH .../officials/{id}` on the anonymous live-screen official (name or roles) returns **409** with code `live_screen_immutable`. `GET .../officials/printable-qr-sheet` writes an `official.qr_sheet_view` audit row only when at least one active login link is returned on the sheet.
+**Officials writes:** `PATCH .../officials/{id}` on the anonymous live-screen official (name or roles) returns **409** with code `live_screen_immutable`. `GET .../slot-codes` writes an `official.codes_view` audit row only when it returns at least one working login link.
 
 Entry and rider GET responses include **CSA ID only for official roles** (not Live Screen). Live SSE and live-screen payloads **never** include CSA ID (sections 6.3 and 6.5 D).
 
@@ -793,8 +796,8 @@ Entry and rider GET responses include **CSA ID only for official roles** (not Li
 2. **No gap between snapshot and stream.** The snapshot includes the id of the last event it contains (`lastEventId`), and the client opens the stream with `?after=<lastEventId>`. The browser sends `Last-Event-ID` only on its own automatic reconnects, so the first connect must use `?after=`. When both are present, `Last-Event-ID` wins because it is newer.
 3. **Error responses.** The browser's `EventSource` stops for good on a non-200 response such as the 502 Caddy returns while the app restarts. The client must not rely on automatic reconnects: it closes the failed stream and reconnects itself, with increasing delays (capped), and shows "reconnecting" (SPEC.md 6.4).
 4. **Silent connections.** If no event, heartbeat included, arrives for about 40 s (more than two missed 15 s heartbeats), the client shows "reconnecting" and starts the stream again. It also checks the stream when the phone is unlocked or the tab becomes visible again.
-5. **Revoked token.** Revoking (or re-issuing) a token closes that token's open streams at once. Streams of other tokens stay open, and the client does not retry with the revoked token.
-6. **Several tabs.** Browsers allow about six HTTP/1.1 connections per site, and each open stream uses one, which matters for the all-in-one demo laptop. In production, HTTP/2 through Caddy avoids the limit. On plain HTTP/1.1 (local demo), keep to one live tab per browser or share one stream between tabs.
+5. **Revoked token.** Revoking (or re-issuing) a token closes that token's open streams at once. Streams of other tokens stay open, and the client does not retry with the revoked token: after a failed stream it first asks `GET /api/v1/auth/me`, and on 401 it stops, shows "Signed out — scan your QR code" and blocks saving. Drafts stay on the phone.
+6. **Several tabs.** Browsers allow about six HTTP/1.1 connections per site, and each open stream uses one, which matters for the all-in-one demo laptop. In production, HTTP/2 through Caddy avoids the limit. On plain HTTP/1.1 (local demo), keep to one live tab per browser; streams are not shared between tabs in V1.
 
 Each rule has a test when live updates are built, including a server restart behind Caddy.
 
@@ -889,7 +892,7 @@ race_number,first_name,last_name,gender,category,province_or_club,csa_id,events
 - Columns (header row, case-insensitive): `event_no`, `discipline` (`points`, `scratch`, `1500m`), `group_name` (optional), `categories` (one or more category ids or names, separated by `;`), `distance`, `unit` (`m`, `km`, `laps`), `sprint_interval` (optional, Points Race only). An empty `group_name` is built with the shared naming rule of issue #293: one category keeps its name ("Elite Men"); categories ending in the same word merge ("Elite & U23 Men"); anything else is joined with " / ". The Programme form uses the same rule as an editable suggestion.
 - Dry run first: previews every race with computed laps and ridden distance, and lists every row/column error (invalid values, unknown categories for the meeting level, duplicate event numbers in the file or against the existing programme). Nothing is saved until the official confirms.
 - Commit re-validates against the current programme and creates all races in one transaction (all-or-nothing). It needs an `Idempotency-Key` (**400** `idempotency_key_required` when missing) and writes one `programme.import` audit row. Import only adds races; it never edits or replaces existing ones.
-- Limits: 4 MiB upload (base64 JSON body), 16 MiB uncompressed `.xlsx`, `PROGRAMME_IMPORT_MAX_ROWS` = 500 races per file.
+- Limits: 4 MiB upload (base64 JSON body), 16 MiB uncompressed `.xlsx` (counted while unpacking, not taken from the sizes the file declares), `PROGRAMME_IMPORT_MAX_ROWS` = 500 races per file.
 - A downloadable sample is served by the API (`GET /api/v1/programme/sample.csv`); it works fully offline.
 
 ## 8. Security, POPIA, Audit Trail & Non-Functional Requirements
@@ -948,7 +951,7 @@ race_number,first_name,last_name,gender,category,province_or_club,csa_id,events
 
 - **Vitest:** unit tests for the scoring engine (all worked examples below) and integration tests for the API, permissions and imports.
 - **Playwright:** end-to-end tests per role screen (Race Secretary, Judge, Judge Referee, PC, live screen).
-- **k6:** load test with simulated phones (50–100 concurrent).
+- **k6:** load test with simulated phones (50–100 concurrent). Run with `npm run test:load`, not in CI; a small Node script holds the live streams open, which k6 cannot do.
 - Scripted API/UI test runner for staging (replaces the timing simulator in V1).
 
 ### 8.6 Acceptance criteria and worked examples

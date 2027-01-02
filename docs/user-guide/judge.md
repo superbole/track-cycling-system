@@ -54,7 +54,7 @@ Open **Programme**, then **Enter points** on the Points Race. The race must be `
 3. **Running points.** The table at the top updates after every save.
 4. **Final-lap order.** On the final lap, tap **every** rider still on track in the order they cross the line. To fix a mistake, drag a row onto another (mouse or big screen), use the ↑ ↓ buttons (phones), type a place number in the box beside a rider, or press ✕ to remove them. Riders not yet in the list are shown under "Not in the order yet". Riders who have left the race cannot be added; one saved before they left is marked with the status and can stay. Press **Save final-lap order**; the points include the final sprint straight away.
 5. **Move to provisional.** Under **Finish the race**, tap **Move to provisional**. If riders are missing from the final-lap order, a warning lists them; tap **Move to provisional anyway** only if that is correct.
-6. **Other Points races.** When the meeting has several Points races, a **Points races** list at the bottom shows each with its state and links to its entry screen.
+6. **Other Points races.** When the day has several Points races, a **Points races** list at the bottom shows each with its state and links to its entry screen. Races of another day are left out. If the open race has no day set, every Points race in the meeting is listed.
 7. If someone else saved first, the screen shows the latest values and asks you to check and save again.
 
 Lap gains and losses are not on the Judge screen (Judge Referee / PC).
@@ -93,6 +93,7 @@ A small pill at the bottom right of every meeting screen shows the connection:
 - **Connected** (green): live updates are flowing.
 - **Reconnecting…** (amber): the phone lost the connection or heard nothing for about 40 seconds. It retries by itself with growing pauses and picks up what it missed. It also re-checks when you unlock the phone.
 - **Offline — results are not saved** (red): several retries failed, or the phone has no network.
+- **Signed out — scan your QR code** (red): your QR code was cancelled or your session ended. Saving is blocked, and what you typed stays on the phone. Ask the Race Secretary for a new code and scan it on the same phone.
 
 While **Offline**, saving is disabled and the form shows **Offline — not saved**. Nothing is queued silently, so never assume an offline result was recorded. Wait for **Connected**, then save again. On reconnect the screen reloads the latest state but never overwrites what you have typed and not yet saved (SPEC.md 6.4). The Points Race and Scratch / 1500m result screens follow the same rule: the save, lap and void buttons are disabled while **Offline**, and the drafts stay on the screen. When another official saves, your screen reloads the server copy; if it differs from your unsaved draft, both are shown side by side and you choose **Keep my draft** or **Use server copy**.
 

@@ -1,3 +1,5 @@
+export { DEVICE_PROOF_HEADER, deviceProofMessage, methodNeedsDeviceProof } from "./device-proof.js";
+
 export { APP_VERSION } from "./version.js";
 export { ROLE_LABELS, changedByText } from "./roleLabels.js";
 export {
@@ -117,7 +119,7 @@ export {
   OfficialIdParamsSchema,
   OfficialListItemSchema,
   OfficialTokenSummarySchema,
-  PrintableQrSheetResponseSchema,
+  IssuedCodesResponseSchema,
   RevokeTokenBodySchema,
   RevokeTokenResponseSchema,
   TokenIdParamsSchema,
@@ -240,7 +242,8 @@ export {
   type OfficialsListResponse,
   type OfficialListItem,
   type OfficialTokenSummary,
-  type PrintableQrSheetResponse,
+  type IssuedCodesResponse,
+  type IssuedSlotCode,
   type RevokeTokenBody,
   type RevokeTokenResponse,
   type UpdateOfficialBody,

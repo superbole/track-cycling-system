@@ -25,7 +25,7 @@ import {
   OfficialsListResponseSchema,
   MeetingResponseSchema,
   OfficialResponseSchema,
-  PrintableQrSheetResponseSchema,
+  IssuedCodesResponseSchema,
   RevokeTokenBodySchema,
   RevokeTokenResponseSchema,
   RaceResponseSchema,
@@ -82,7 +82,7 @@ import {
   type OfficialsListResponse,
   type MeetingResponse,
   type OfficialResponse,
-  type PrintableQrSheetResponse,
+  type IssuedCodesResponse,
   type RevokeTokenBody,
   type RevokeTokenResponse,
   type UpdateOfficialBody,
@@ -115,7 +115,15 @@ import {
   MintSlotCodesResponseSchema,
   type MintSlotCodesBody,
   type MintSlotCodesResponse,
+  WipeRequestSchema,
+  WipeResponseSchema,
+  type WipeRequest,
+  type WipeResponse,
+  MeetingsListResponseSchema,
+  AuditListResponseSchema,
+  type AuditListResponse,
 } from "@tcs/shared";
+import { deviceFetch } from "./deviceFetch";
 import { clearAllDrafts } from "./lib/drafts";
 
 /** Client-facing API failure: HTTP status plus the shared error envelope fields. */
@@ -164,7 +172,7 @@ async function requestJson<T>(
   init: RequestInit | undefined,
   parse: (data: unknown) => T,
 ): Promise<T> {
-  const response = await fetch(path, {
+  const response = await deviceFetch(path, {
     credentials: "same-origin",
     ...init,
     headers: {
@@ -207,7 +215,7 @@ async function writeEntryJson(
   init: RequestInit & { headers: Record<string, string> },
   parse: (data: unknown) => EntryOfficialResponse,
 ): Promise<EntryOfficialResponse> {
-  const response = await fetch(path, {
+  const response = await deviceFetch(path, {
     credentials: "same-origin",
     ...init,
     headers: {
@@ -240,7 +248,7 @@ async function writeRaceJson<T>(
   init: RequestInit & { headers: Record<string, string> },
   parse: (data: unknown) => T,
 ): Promise<T> {
-  const response = await fetch(path, {
+  const response = await deviceFetch(path, {
     credentials: "same-origin",
     ...init,
     headers: {
@@ -502,11 +510,10 @@ export async function fetchOfficials(meetingId: string): Promise<OfficialsListRe
   );
 }
 
-export async function fetchPrintableQrSheet(meetingId: string): Promise<PrintableQrSheetResponse> {
-  return requestJson(
-    `/api/v1/meetings/${meetingId}/officials/printable-qr-sheet`,
-    { method: "GET" },
-    (data) => PrintableQrSheetResponseSchema.parse(data),
+/** Shows the login links of unused codes, so each call is written to the audit log. */
+export async function fetchIssuedCodes(meetingId: string): Promise<IssuedCodesResponse> {
+  return requestJson(`/api/v1/meetings/${meetingId}/slot-codes`, { method: "GET" }, (data) =>
+    IssuedCodesResponseSchema.parse(data),
   );
 }
 
@@ -632,7 +639,7 @@ async function writeStartListJson<T>(
   init: RequestInit & { headers: Record<string, string> },
   parse: (data: unknown) => T,
 ): Promise<T> {
-  const response = await fetch(path, {
+  const response = await deviceFetch(path, {
     credentials: "same-origin",
     ...init,
     headers: {
@@ -1001,6 +1008,42 @@ export async function fetchBackupStatus(): Promise<BackupStatusResponse> {
   );
 }
 
+/** All meetings (System Admin only). */
+export async function fetchMeetings(): Promise<MeetingResponse[]> {
+  return requestJson(
+    "/api/v1/meetings",
+    { method: "GET" },
+    (data) => MeetingsListResponseSchema.parse(data).meetings,
+  );
+}
+
+/** One page of the audit log (System Admin only), newest first. */
+export async function fetchAuditLog(query: Record<string, string>): Promise<AuditListResponse> {
+  return requestJson(
+    `/api/v1/admin/audit?${new URLSearchParams(query).toString()}`,
+    { method: "GET" },
+    (data) => AuditListResponseSchema.parse(data),
+  );
+}
+
+/** Take a backup now (System Admin) and return the new backup status. */
+export async function createBackupNow(): Promise<BackupStatusResponse> {
+  return requestJson("/api/v1/admin/backup", { method: "POST" }, (data) =>
+    BackupStatusResponseSchema.parse(data),
+  );
+}
+
+/** Wipe the laptop (System Admin, SPEC.md 5.6). This browser's own drafts go too. */
+export async function wipeLaptop(input: WipeRequest): Promise<WipeResponse> {
+  const result = await requestJson(
+    "/api/v1/admin/wipe",
+    { method: "POST", body: JSON.stringify(WipeRequestSchema.parse(input)) },
+    (data) => WipeResponseSchema.parse(data),
+  );
+  clearAllDrafts();
+  return result;
+}
+
 /** 409 from sign-off: the results changed under the official, or gaps need confirming. */
 export type SignOffConflictError =
   | (ApiError & { code: "results_version_conflict"; results: RaceResultsResponse })
@@ -1022,7 +1065,7 @@ export async function signOffRace(
   idempotencyKey: string,
 ): Promise<SignOffResponse> {
   const body = SignOffInputSchema.parse(input);
-  const response = await fetch(`/api/v1/races/${encodeId(raceId)}/sign-off`, {
+  const response = await deviceFetch(`/api/v1/races/${encodeId(raceId)}/sign-off`, {
     method: "POST",
     credentials: "same-origin",
     body: JSON.stringify(body),
@@ -1112,7 +1155,7 @@ async function writeFinishOrderJson(
   idempotencyKey: string,
   version: number,
 ): Promise<FinishOrderResponse> {
-  const response = await fetch(path, {
+  const response = await deviceFetch(path, {
     credentials: "same-origin",
     method: "PUT",
     body: JSON.stringify(body),

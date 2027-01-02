@@ -11,7 +11,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { ResolveAuth } from "../auth/index.js";
 import { writeAuditEntry } from "../audit/write.js";
 import { auditActorFromOfficialRequest } from "../audit/request-actor.js";
-import { createBackup, type DataPaths } from "../db/index.js";
+import { createBackup, type BackupStatusTracker, type DataPaths } from "../db/index.js";
 import type { SqliteDatabase } from "../db/open.js";
 import { sendApiError, validateRequest } from "../http/index.js";
 import { createRbacGuards } from "../rbac/index.js";
@@ -31,6 +31,8 @@ export type RegisterSignOffRoutesOptions = {
   demoMode?: boolean;
   /** When set, a backup snapshot is taken after every sign-off (SPEC.md 2.4). */
   dataPaths?: DataPaths | undefined;
+  /** Told about that snapshot, so a failed USB copy warns the System Admin (#43). */
+  backupStatus?: BackupStatusTracker | undefined;
 };
 
 export async function registerSignOffRoutes(
@@ -148,8 +150,10 @@ export async function registerSignOffRoutes(
 
         if (outcome.kind === "success" && options.dataPaths) {
           try {
-            await createBackup({ paths: options.dataPaths, db });
+            const result = await createBackup({ paths: options.dataPaths, db });
+            options.backupStatus?.recordBackup(result);
           } catch (backupError) {
+            options.backupStatus?.recordFailure(backupError);
             request.log.error({ err: backupError }, "Backup after sign-off failed");
           }
         }
@@ -183,7 +187,15 @@ export async function registerSignOffRoutes(
         return sendApiError(reply, 404, "not_found", "Race not found");
       }
 
+      const resultsVersion = () =>
+        (
+          db.prepare(`SELECT results_version AS v FROM Race WHERE id = ?`).get(raceId) as {
+            v: number;
+          }
+        ).v;
+
       try {
+        let versionBefore = 0;
         const outcome = executeIdempotentWrite({
           db,
           sessionId: auth.sessionId,
@@ -191,7 +203,10 @@ export async function registerSignOffRoutes(
           method: "POST",
           path: `/api/v1/races/${raceId}/reopen`,
           body: request.body ?? {},
-          apply: () => RaceResponseSchema.parse(applyReopen(db, raceId)),
+          apply: () => {
+            versionBefore = resultsVersion();
+            return RaceResponseSchema.parse(applyReopen(db, raceId));
+          },
           buildAudit: () => ({
             meetingId: race.meetingId,
             raceId,
@@ -199,8 +214,8 @@ export async function registerSignOffRoutes(
             action: "race.reopen",
             entity: "race",
             entityId: raceId,
-            before: { status: "official" },
-            after: { status: "corrected" },
+            before: { status: "official", resultsVersion: versionBefore },
+            after: { status: "corrected", resultsVersion: resultsVersion() },
             reason: parsed.data.reason,
           }),
         });
