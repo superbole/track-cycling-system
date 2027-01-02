@@ -41,11 +41,7 @@ test.describe("keyboard scrolling of wide tables (#436)", () => {
     await call(api, "put", `/races/${raceId}/winner-time`, { overallMs: 109_800, version: 0 });
     await setStatus(api, raceId, "provisional");
 
-    for (const { path, overflowsOnPhone } of [
-      { path: `races/${raceId}/results`, overflowsOnPhone: true },
-      { path: "records", overflowsOnPhone: true },
-      { path: "records/mapping", overflowsOnPhone: true },
-    ]) {
+    for (const path of [`races/${raceId}/results`, "records", "records/mapping"]) {
       await page.goto(`/meetings/${meetingId}/${path}`);
       const wrappers = page.getByTestId("table-scroll");
       await expect(wrappers.first()).toBeVisible();
@@ -54,7 +50,7 @@ test.describe("keyboard scrolling of wide tables (#436)", () => {
         els.flatMap((el, index) => (el.scrollWidth - el.clientWidth > 4 ? [index] : [])),
       );
       if (!phone) expect(wide, `${path}: every table fits`).toEqual([]);
-      else if (overflowsOnPhone) expect(wide.length, `${path}: overflows`).toBeGreaterThan(0);
+      else expect(wide.length, `${path}: overflows`).toBeGreaterThan(0);
       expect(await tableTabStops(page), `${path}: tab stops`).toEqual(wide);
 
       for (const index of wide) {
