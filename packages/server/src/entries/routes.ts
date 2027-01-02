@@ -32,6 +32,7 @@ import { auditActorFromOfficialRequest } from "../audit/request-actor.js";
 import type { SqliteDatabase } from "../db/open.js";
 import { sendApiError, validateRequest } from "../http/index.js";
 import { createRbacGuards } from "../rbac/index.js";
+import { rescoreRacesOfEntry } from "../results/rescore.js";
 import {
   executeIdempotentWrite,
   executeVersionedWrite,
@@ -541,6 +542,13 @@ export async function registerEntryRoutes(
           apply: (current) => {
             writeAudit = assertEntryPatchAllowed(db, roles, meeting.id, current, fields);
             const updated = applyEntryUpdate(db, meeting, current, current.version, fields);
+            if (
+              updated &&
+              (updated.categoryId !== current.categoryId ||
+                updated.provinceOrClub !== current.provinceOrClub)
+            ) {
+              rescoreRacesOfEntry(db, updated.id);
+            }
             return updated ? toEntryResponse(updated, showCsaId) : null;
           },
           buildAudit: (before, after) => ({
