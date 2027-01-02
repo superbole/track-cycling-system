@@ -740,3 +740,172 @@ describe("Points Race entry (issue #33, server slice)", () => {
     }
   });
 });
+
+describe("Points Race close-out checks (issue #33)", () => {
+  it("stores Points Race results that match SPEC.md 8.6 example 1 and leaves finish order and winner time empty", async () => {
+    const { db, app, pc, race, riders: r } = await setup();
+    try {
+      const base = `/api/v1/races/${race.id}`;
+      const sprints: Array<[number, string[]]> = [
+        [1, ["11", "12", "13", "14"]],
+        [2, ["12", "11", "15", "13"]],
+        [3, ["11", "15", "12", "16"]],
+      ];
+      for (const [n, places] of sprints) {
+        const [a, b, c, d] = places.map((p) => r[p]);
+        const res = await put(
+          app,
+          `${base}/sprints/${n}`,
+          pc,
+          { firstEntryId: a, secondEntryId: b, thirdEntryId: c, fourthEntryId: d },
+          0,
+        );
+        expect(res.statusCode).toBe(200);
+      }
+      for (const [rider, delta] of [
+        ["16", 1],
+        ["14", -1],
+      ] as const) {
+        const res = await app.inject({
+          method: "POST",
+          url: `${base}/lap-events`,
+          headers: { cookie: pc, [IDEMPOTENCY_KEY_HEADER]: key() },
+          payload: { entryId: r[rider], delta },
+        });
+        expect(res.statusCode).toBe(201);
+      }
+      const order = ["15", "11", "12", "13", "17", "18", "16", "14"];
+      const saved = await put(
+        app,
+        `${base}/final-lap-order`,
+        pc,
+        { entryIds: order.map((n) => r[n]) },
+        0,
+      );
+      expect(saved.statusCode).toBe(200);
+
+      // Read the stored RaceResult rows directly, not through the API.
+      const rows = db
+        .prepare(
+          `SELECT e.race_number AS n, rr.total_points AS points, rr.overall_place AS place,
+                  rr.finish_order_final_lap AS finalLap, rr.winner_time_ms AS winnerTimeMs
+           FROM RaceResult rr JOIN Entry e ON e.id = rr.entry_id
+           WHERE rr.race_id = ?`,
+        )
+        .all(race.id) as Array<{
+        n: string;
+        points: number;
+        place: number;
+        finalLap: number | null;
+        winnerTimeMs: number | null;
+      }>;
+      const byNumber = Object.fromEntries(rows.map((row) => [row.n, row]));
+      const expected: Record<string, [number, number]> = {
+        "16": [21, 1],
+        "11": [19, 2],
+        "15": [15, 3],
+        "12": [14, 4],
+        "13": [5, 5],
+        "17": [0, 6],
+        "18": [0, 7],
+        "14": [-19, 8],
+      };
+      expect(rows).toHaveLength(8);
+      for (const [n, [points, place]] of Object.entries(expected)) {
+        expect(byNumber[n]?.points, `points ${n}`).toBe(points);
+        expect(byNumber[n]?.place, `place ${n}`).toBe(place);
+      }
+      // Final-lap position is stored per rider, straight from the saved order.
+      order.forEach((n, i) => expect(byNumber[n]?.finalLap, `final lap ${n}`).toBe(i + 1));
+
+      // recomputePointsRaceResults passes finishOrder: [] and winnerTimeMs: null on purpose:
+      // a Points Race is scored from sprints, lap events and the final-lap order only.
+      expect(rows.every((row) => row.winnerTimeMs === null)).toBe(true);
+      const finishOrderRows = db
+        .prepare(`SELECT COUNT(*) AS c FROM FinishOrder WHERE race_id = ?`)
+        .get(race.id) as { c: number };
+      expect(finishOrderRows.c).toBe(0);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("warns with the missing riders when moving to provisional, unless acknowledged", async () => {
+    const { db, app, pc, race, riders: r } = await setup();
+    try {
+      const base = `/api/v1/races/${race.id}`;
+      const partial = await put(
+        app,
+        `${base}/final-lap-order`,
+        pc,
+        { entryIds: ["11", "12", "13", "14", "15", "16"].map((n) => r[n]) },
+        0,
+      );
+      expect(partial.statusCode).toBe(200);
+      const current = RaceResponseSchema.parse(
+        (await app.inject({ method: "GET", url: base, headers: { cookie: pc } })).json(),
+      );
+      const move = (acknowledge: boolean, version: number) =>
+        app.inject({
+          method: "PATCH",
+          url: `${base}/status`,
+          headers: {
+            cookie: pc,
+            [IDEMPOTENCY_KEY_HEADER]: key(),
+            [IF_MATCH_HEADER]: String(version),
+          },
+          payload: {
+            status: "provisional",
+            version,
+            ...(acknowledge ? { acknowledgeWarnings: true } : {}),
+          },
+        });
+      const blocked = await move(false, current.version);
+      expect(blocked.statusCode).toBe(409);
+      const error = ApiErrorResponseSchema.parse(blocked.json()).error;
+      expect(error.code).toBe("results_incomplete");
+      expect(error.message).toContain("#17");
+      expect(error.message).toContain("#18");
+
+      const allowed = await move(true, current.version);
+      expect(allowed.statusCode).toBe(200);
+      expect(RaceResponseSchema.parse(allowed.json()).status).toBe("provisional");
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("moves to provisional without a warning when the final-lap order is complete", async () => {
+    const { db, app, pc, race, riders: r } = await setup();
+    try {
+      const base = `/api/v1/races/${race.id}`;
+      const full = await put(
+        app,
+        `${base}/final-lap-order`,
+        pc,
+        { entryIds: ["11", "12", "13", "14", "15", "16", "17", "18"].map((n) => r[n]) },
+        0,
+      );
+      expect(full.statusCode).toBe(200);
+      const current = RaceResponseSchema.parse(
+        (await app.inject({ method: "GET", url: base, headers: { cookie: pc } })).json(),
+      );
+      const res = await app.inject({
+        method: "PATCH",
+        url: `${base}/status`,
+        headers: {
+          cookie: pc,
+          [IDEMPOTENCY_KEY_HEADER]: key(),
+          [IF_MATCH_HEADER]: String(current.version),
+        },
+        payload: { status: "provisional", version: current.version },
+      });
+      expect(res.statusCode).toBe(200);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+});

@@ -69,9 +69,16 @@ test.describe("Points Race entry screens (#33)", () => {
           page.getByTestId("sprint-1-slot-1"),
           page.getByTestId("final-pad").getByRole("button").first(),
           page.getByTestId("lap-gain"),
+          page.getByTestId("points-provisional"),
         ],
         errors,
       });
+
+      // Incomplete order: moving to provisional warns and lists the missing rider.
+      // The 409 is logged by the browser, so this runs after the page check. Not acknowledged here, so the race stays racing for the other viewport project.
+      await page.getByTestId("points-provisional").click();
+      await expect(page.getByTestId("points-notice")).toContainText("missing 1 rider");
+      await expect(page.getByTestId("points-provisional-anyway")).toBeVisible();
     }
   });
 });
