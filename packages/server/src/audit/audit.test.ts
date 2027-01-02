@@ -236,7 +236,7 @@ describe("AuditLog append-only", () => {
   // The database triggers are the real guarantee; this catches a mistake before it ships (#111).
   // The laptop wipe (db/wipe.ts) drops and rebuilds every table, so it holds no such statement.
   const CHANGES_AUDIT_ROWS =
-    /\b(?:UPDATE(?:\s+OR\s+\w+)?|DELETE\s+FROM|REPLACE\s+INTO|INSERT\s+OR\s+REPLACE\s+INTO|DROP\s+TABLE(?:\s+IF\s+EXISTS)?)\s+["'`[]?AuditLog\b/i;
+    /\b(?:UPDATE(?:\s+OR\s+\w+)?|DELETE\s+FROM|REPLACE\s+INTO|INSERT\s+OR\s+REPLACE\s+INTO|ALTER\s+TABLE|DROP\s+TABLE(?:\s+IF\s+EXISTS)?)\s+["'`[]?AuditLog\b/i;
 
   it("has no SQL in the source or migrations that changes or deletes audit rows", () => {
     const serverRoot = path.resolve(import.meta.dirname, "../..");
@@ -256,6 +256,7 @@ describe("AuditLog append-only", () => {
     "delete from\n  AuditLog WHERE id = 1",
     'DELETE FROM "AuditLog"',
     "INSERT OR REPLACE INTO AuditLog VALUES (1)",
+    "ALTER TABLE AuditLog RENAME TO Old",
     "DROP TABLE IF EXISTS AuditLog",
   ])("the check recognises %s", (sql) => {
     expect(CHANGES_AUDIT_ROWS.test(sql)).toBe(true);
