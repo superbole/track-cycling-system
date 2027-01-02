@@ -8,7 +8,8 @@ import {
   type LiveSnapshotResponse,
 } from "@tcs/shared";
 
-export type LiveStatus = "connected" | "reconnecting" | "offline";
+/** `signed_out`: the token was revoked or the session ended; there is nothing to retry (rule 5). */
+export type LiveStatus = "connected" | "reconnecting" | "offline" | "signed_out";
 
 /** Delays between reconnect attempts after an error: 1, 2, 4 ... capped at 30 s (issue #19 rule 3). */
 export function reconnectDelayMs(failures: number): number {
@@ -46,6 +47,8 @@ export type LiveConnection = {
   /** Re-check the stream now (phone unlocked, tab visible). */
   checkNow: () => void;
 };
+
+class SignedOutError extends Error {}
 
 /**
  * Self-managed live connection. `EventSource` stops for good on an error response
@@ -115,8 +118,32 @@ export function createLiveConnection(options: LiveConnectionOptions): LiveConnec
     retryTimer = setTimeout(() => void connect(), reconnectDelayMs(failures));
   };
 
+  /** Stop for good: trying again with an ended session cannot work (SPEC.md 6.3 rule 5). */
+  const signedOut = (): void => {
+    closeSource();
+    clearTimers();
+    setStatus("signed_out");
+  };
+
+  /**
+   * After a failure, ask the server whether it is up and still knows us: `EventSource` hides
+   * the status code, so a 401 would look like a 502 and be retried forever.
+   */
+  const checkSession = async (): Promise<void> => {
+    const response = await fetchImpl("/api/v1/auth/me", { credentials: "same-origin" });
+    if (response.status === 401) {
+      throw new SignedOutError();
+    }
+    if (!response.ok) {
+      throw new Error(`auth ${response.status}`);
+    }
+  };
+
   const loadSnapshot = async (): Promise<LiveSnapshotResponse> => {
     const response = await fetchImpl(`${base}/snapshot`, { credentials: "same-origin" });
+    if (response.status === 401) {
+      throw new SignedOutError();
+    }
     if (!response.ok) {
       throw new Error(`snapshot ${response.status}`);
     }
@@ -144,10 +171,19 @@ export function createLiveConnection(options: LiveConnectionOptions): LiveConnec
         lastEventId = snapshot.lastEventId;
         needSnapshot = false;
         options.onSnapshot?.(snapshot);
+      } else if (failures > 0) {
+        await checkSession();
+        if (stopped || mine !== generation) {
+          return;
+        }
       }
-    } catch {
+    } catch (error) {
       if (!stopped && mine === generation) {
-        fail();
+        if (error instanceof SignedOutError) {
+          signedOut();
+        } else {
+          fail();
+        }
       }
       return;
     }

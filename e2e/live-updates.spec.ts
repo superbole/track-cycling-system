@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { SEED_PATH, type SeedData } from "./global-setup";
 import { checkPage, trackConsoleErrors } from "./checks";
-import { createDraftMeeting, createRace } from "./helpers";
+import { createDraftMeeting, createRace, idempotencyKey, openAsOfficial } from "./helpers";
 
 const { meetingId, pointsRaceId } = JSON.parse(readFileSync(SEED_PATH, "utf8")) as SeedData;
 
@@ -160,6 +160,64 @@ test.describe("live updates and the connection indicator (#39)", () => {
     } finally {
       await entry.close();
       await switchRole(page, "race_secretary");
+    }
+  });
+
+  test("a revoked phone is told to sign in again and stops retrying (#19)", async ({
+    page,
+    browser,
+    baseURL,
+  }, testInfo) => {
+    const post = async (path: string, data: object) => {
+      const response = await page.request.post(path, {
+        headers: { "Idempotency-Key": idempotencyKey() },
+        data,
+      });
+      expect(response.ok(), `${path} ${response.status()}`).toBe(true);
+      return (await response.json()) as { id: string; loginUrl: string };
+    };
+    const { meetingId: draftId } = await createDraftMeeting(page.request, "E2E Revoked Phone");
+    const official = await post(`/api/v1/meetings/${draftId}/officials`, {
+      personName: "Synthetic Lost Phone",
+      roles: ["race_secretary"],
+    });
+    const token = await post(`/api/v1/meetings/${draftId}/tokens/generate`, {
+      officialId: official.id,
+    });
+    const phone = await openAsOfficial(
+      browser,
+      baseURL!,
+      token.loginUrl,
+      page.viewportSize()!,
+      testInfo.project.name === "phone-375",
+    );
+    try {
+      const errors = trackConsoleErrors(phone);
+      const indicator = phone.getByTestId("connection-indicator");
+      await expect(indicator).toHaveAttribute("data-status", "connected");
+      await phone.getByTestId("entries-add").click();
+      await phone.getByLabel("First name").fill("Synthetic");
+
+      await post(`/api/v1/tokens/${token.id}/revoke`, { reason: "Lost phone" });
+      await expect(indicator).toHaveAttribute("data-status", "signed_out");
+      await expect(phone.getByTestId("offline-not-saved")).toContainText("Signed out — not saved");
+      await expect(phone.getByLabel("First name")).toHaveValue("Synthetic");
+
+      let requests = 0;
+      phone.on("request", (request) => {
+        if (/\/(auth\/me|live)\b/.test(request.url())) requests += 1;
+      });
+      await phone.waitForTimeout(3_000);
+      expect(requests, "no more attempts with the revoked token").toBe(0);
+
+      await checkPage(phone, testInfo, {
+        name: "signed-out",
+        keyControls: [phone.getByTestId("offline-not-saved")],
+        errors,
+        allowedConsoleErrors: [/Failed to load resource|net::ERR/],
+      });
+    } finally {
+      await phone.context().close();
     }
   });
 });

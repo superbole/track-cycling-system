@@ -33,10 +33,10 @@ class FakeSource implements EventSourceLike {
   }
 }
 
-function snapshotResponse(lastEventId: string, ok = true): Response {
+function snapshotResponse(lastEventId: string, status = 200): Response {
   return {
-    ok,
-    status: ok ? 200 : 502,
+    ok: status === 200,
+    status,
     json: async () => ({
       lastEventId,
       meeting: { name: "M", startDate: "2027-03-01", endDate: "2027-03-02", venue: null },
@@ -122,7 +122,7 @@ describe("createLiveConnection", () => {
   });
 
   it("keeps retrying with growing delays after error responses and goes offline", async () => {
-    fetchImpl.mockImplementation(async () => snapshotResponse("x", false));
+    fetchImpl.mockImplementation(async () => snapshotResponse("x", 502));
     const c = make();
     c.start();
     await flush();
@@ -140,6 +140,60 @@ describe("createLiveConnection", () => {
     await vi.advanceTimersByTimeAsync(4000);
     sources.at(-1)!.open();
     expect(statuses.at(-1)).toBe("connected");
+    c.stop();
+  });
+
+  it("waits out 502s behind a proxy, then resumes from the last id (rule 3)", async () => {
+    const c = make();
+    c.start();
+    await flush();
+    sources[0]!.open();
+    sources[0]!.emit("race.updated", "{}", "s1-7");
+    fetchImpl.mockImplementation(async () => snapshotResponse("x", 502));
+    sources[0]!.fail();
+    await vi.advanceTimersByTimeAsync(1000);
+    // The app is still down: no stream is opened against a 502.
+    expect(fetchImpl).toHaveBeenLastCalledWith("/api/v1/auth/me", expect.anything());
+    expect(sources).toHaveLength(1);
+    fetchImpl.mockImplementation(async () => snapshotResponse("s1-9"));
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(sources[1]!.url).toBe("/api/v1/live/m1/events?after=s1-7");
+    sources[1]!.open();
+    expect(statuses.at(-1)).toBe("connected");
+    c.stop();
+  });
+
+  it("stops for good when the token was revoked, until the official signs in again (rule 5)", async () => {
+    const c = make();
+    c.start();
+    await flush();
+    sources[0]!.open();
+    fetchImpl.mockImplementation(async () => snapshotResponse("x", 401));
+    sources[0]!.fail(); // the server closed the stream
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(statuses.at(-1)).toBe("signed_out");
+    const calls = fetchImpl.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(fetchImpl).toHaveBeenCalledTimes(calls);
+    expect(sources).toHaveLength(1);
+
+    // Signed in again in another tab: coming back to this one picks it up.
+    fetchImpl.mockImplementation(async () => snapshotResponse("s1-9"));
+    c.checkNow();
+    await flush();
+    sources[1]!.open();
+    expect(statuses.at(-1)).toBe("connected");
+    c.stop();
+  });
+
+  it("shows signed out when the first snapshot is refused with 401", async () => {
+    fetchImpl.mockImplementation(async () => snapshotResponse("x", 401));
+    const c = make();
+    c.start();
+    await flush();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(statuses.at(-1)).toBe("signed_out");
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
     c.stop();
   });
 

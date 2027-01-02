@@ -1328,7 +1328,8 @@ body {
   color: var(--text-warn);
 }
 
-.connection-indicator--offline {
+.connection-indicator--offline,
+.connection-indicator--signed_out {
   color: var(--text-danger);
 }
 

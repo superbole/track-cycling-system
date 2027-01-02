@@ -48,7 +48,7 @@ export function LiveConnectionProvider({
   const value = useMemo<LiveContextValue>(
     () => ({
       status,
-      writesBlocked: status === "offline",
+      writesBlocked: status === "offline" || status === "signed_out",
       subscribe: (listener) => {
         listeners.current.add(listener);
         return () => {
