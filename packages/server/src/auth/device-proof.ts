@@ -85,7 +85,9 @@ function auditFailedProof(
   auth: Extract<RequestAuth, { kind: "official" }>,
 ): void {
   const seen = db
-    .prepare(`SELECT 1 FROM AuditLog WHERE action = 'auth.device_proof_failed' AND entity_id = ?`)
+    .prepare(
+      `SELECT 1 FROM AuditLog WHERE entity = 'session' AND entity_id = ? AND action = 'auth.device_proof_failed'`,
+    )
     .get(auth.sessionId);
   if (seen) {
     return;
