@@ -78,7 +78,7 @@ function ResultsTable({ testId, rows, showPoints, showRecords, placeColumn }: Re
         : row.subClassificationPlace;
   return (
     <TableScroll>
-      <table className="programme-table" data-testid={testId}>
+      <table className="data-table" data-testid={testId}>
         <thead>
           <tr>
             <th>Place</th>
