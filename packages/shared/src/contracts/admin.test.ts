@@ -48,6 +48,7 @@ describe("AdminSetupStatusSchema", () => {
         meetingCount: 0,
         demoMode: false,
         publicUrlConfigured: true,
+        restoreInterrupted: false,
       }),
     ).toMatchObject({ empty: true, meetingCount: 0 });
   });

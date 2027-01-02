@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { BackupStatusResponseSchema, IDEMPOTENCY_KEY_HEADER } from "@tcs/shared";
@@ -815,6 +815,60 @@ describe("first-run bootstrap", () => {
       });
       expect(statusReady.json().empty).toBe(false);
       expect(statusReady.json().meetingCount).toBe(1);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
+  it("reports an interrupted restore to the System Admin only, until the data is back (#577)", async () => {
+    const { db, paths, sessionSecret } = await openTestDb();
+    const keys = loadQrSigningKey(paths);
+    const app = await buildApp({
+      db,
+      resolveAuth: createResolveAuth({ getDb: () => db, sessionSecret }),
+      sessionSecret,
+      qrPublicKey: keys.publicKey,
+      qrPrivateKey: keys.privateKey,
+      cookieSecure: false,
+      adminPassword: ADMIN_PASSWORD,
+      demoMode: false,
+      dataPaths: paths,
+    });
+    try {
+      const login = await app.inject({
+        method: "POST",
+        url: "/api/v1/admin/login",
+        payload: { password: ADMIN_PASSWORD },
+      });
+      const cookie = cookieHeader(
+        readSetCookieSessionId(login.headers["set-cookie"], sessionSecret),
+        sessionSecret,
+      );
+      const status = () => app.inject({ url: "/api/v1/admin/setup/status", headers: { cookie } });
+      expect((await status()).json().restoreInterrupted).toBe(false);
+
+      // What a restore leaves behind when the power goes halfway.
+      writeFileSync(`${paths.dbPath}.replaced-synthetic`, "earlier data");
+      const interrupted = await status();
+      expect(interrupted.json().restoreInterrupted).toBe(true);
+      expect(interrupted.body).not.toContain("replaced-synthetic");
+      expect(interrupted.body).not.toContain(paths.dataDir);
+
+      for (const url of ["/api/v1/admin/setup/status", "/api/v1/health"]) {
+        expect((await app.inject(url)).body).not.toContain("restoreInterrupted");
+      }
+
+      // With the data back, a left-over file is no longer a warning.
+      createMeeting(db, {
+        name: "Synthetic Meeting",
+        startDate: "2001-01-01",
+        endDate: "2001-01-01",
+        venue: "Synthetic Velodrome",
+        trackLengthM: 250,
+        level: "national",
+      });
+      expect((await status()).json().restoreInterrupted).toBe(false);
     } finally {
       await app.close();
       db.close();

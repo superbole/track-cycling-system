@@ -40,6 +40,28 @@ describe("AdminSetupPage dates", () => {
   });
 });
 
+describe("AdminSetupPage after an interrupted restore (#577)", () => {
+  it.each([true, false])("interrupted %s: warns above the form only then", async (interrupted) => {
+    vi.mocked(api.fetchAuthMe).mockResolvedValue({
+      kind: "system_admin",
+      demoMode: false,
+      demoRole: null,
+    } as never);
+    vi.mocked(api.fetchSetupStatus).mockResolvedValue({
+      empty: true,
+      meetingCount: 0,
+      demoMode: false,
+      publicUrlConfigured: true,
+      restoreInterrupted: interrupted,
+    });
+    render(<AdminSetupPage />);
+    await screen.findByLabelText("Start date");
+    expect(screen.queryAllByTestId("interrupted-restore-warning")).toHaveLength(
+      interrupted ? 1 : 0,
+    );
+  });
+});
+
 describe("AdminSetupPage QR step", () => {
   it("offers print, copy link and open on this device", async () => {
     vi.mocked(api.fetchAuthMe).mockResolvedValue({
