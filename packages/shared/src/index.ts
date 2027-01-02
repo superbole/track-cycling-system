@@ -446,6 +446,7 @@ export type {
   ScoringSprintResult,
   ScoringStartListEntry,
 } from "./scoring/index.js";
+export * from "./contracts/branding.js";
 
 export {
   CreateLapEventInputSchema,

@@ -24,6 +24,7 @@ import type { DataPaths } from "./db/paths.js";
 import { registerEntryRoutes } from "./entries/index.js";
 import { LiveHub, registerLiveRoutes } from "./live/index.js";
 import { registerRecordRoutes } from "./records/index.js";
+import { registerBrandingRoutes } from "./branding/index.js";
 import { registerMeetingRoutes } from "./meetings/index.js";
 import { registerRaceRoutes } from "./races/index.js";
 import { registerOfficialRoutes } from "./officials/index.js";
@@ -188,6 +189,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const routeOpts = { getDb: () => db, resolveAuth, demoMode };
 
     await registerMeetingRoutes(app, routeOpts);
+
+    await registerBrandingRoutes(app, routeOpts);
 
     await registerEntryRoutes(app, routeOpts);
 

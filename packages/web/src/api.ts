@@ -1,5 +1,8 @@
 import {
   AdminSetupStatusSchema,
+  BrandingResponseSchema,
+  UpdateBrandingInputSchema,
+  UpdateSponsorInputSchema,
   ApiErrorResponseSchema,
   AuthMeResponseSchema,
   BackupStatusResponseSchema,
@@ -53,6 +56,9 @@ import {
   UpdateStartListRiderStatusInputSchema,
   VersionConflictResponseSchema,
   type AdminSetupStatus,
+  type BrandingResponse,
+  type UpdateBrandingInput,
+  type UpdateSponsorInput,
   type ApiError as SharedApiError,
   type AuthMeResponse,
   type DevicePublicKey,
@@ -1168,5 +1174,91 @@ export async function putWinnerTime(
     body,
     idempotencyKey,
     winnerTimeVersion,
+  );
+}
+
+export async function fetchBranding(meetingId: string): Promise<BrandingResponse> {
+  return requestJson(`/api/v1/meetings/${encodeId(meetingId)}/branding`, undefined, (data) =>
+    BrandingResponseSchema.parse(data),
+  );
+}
+
+/** Every branding write sends the branding version it was based on (SPEC.md 6.1). */
+function writeBranding(
+  meetingId: string,
+  path: string,
+  init: { method: string; body?: BodyInit; contentType?: string },
+  version: number,
+  idempotencyKey: string,
+): Promise<BrandingResponse> {
+  return requestJson(
+    `/api/v1/meetings/${encodeId(meetingId)}/branding${path}`,
+    {
+      method: init.method,
+      headers: {
+        [IDEMPOTENCY_KEY_HEADER]: idempotencyKey,
+        [IF_MATCH_HEADER]: String(version),
+        ...(init.contentType ? { "Content-Type": init.contentType } : {}),
+      },
+      ...(init.body === undefined ? {} : { body: init.body }),
+    },
+    (data) => BrandingResponseSchema.parse(data),
+  );
+}
+
+export async function putBranding(
+  meetingId: string,
+  input: UpdateBrandingInput,
+  version: number,
+  idempotencyKey: string,
+): Promise<BrandingResponse> {
+  const body = JSON.stringify(UpdateBrandingInputSchema.parse(input));
+  return writeBranding(meetingId, "", { method: "PUT", body }, version, idempotencyKey);
+}
+
+/** Upload the event logo, or remove it with `null`. */
+export async function putBrandingLogo(
+  meetingId: string,
+  file: File | null,
+  version: number,
+  idempotencyKey: string,
+): Promise<BrandingResponse> {
+  const init = file ? { method: "PUT", body: file, contentType: file.type } : { method: "DELETE" };
+  return writeBranding(meetingId, "/logo", init, version, idempotencyKey);
+}
+
+export async function addBrandingSponsor(
+  meetingId: string,
+  name: string,
+  file: File,
+  version: number,
+  idempotencyKey: string,
+): Promise<BrandingResponse> {
+  return writeBranding(
+    meetingId,
+    `/sponsors?name=${encodeURIComponent(name)}`,
+    { method: "POST", body: file, contentType: file.type },
+    version,
+    idempotencyKey,
+  );
+}
+
+/** Rename or move a sponsor, or remove it with `null`. */
+export async function changeBrandingSponsor(
+  meetingId: string,
+  sponsorId: string,
+  patch: UpdateSponsorInput | null,
+  version: number,
+  idempotencyKey: string,
+): Promise<BrandingResponse> {
+  const init = patch
+    ? { method: "PATCH", body: JSON.stringify(UpdateSponsorInputSchema.parse(patch)) }
+    : { method: "DELETE" };
+  return writeBranding(
+    meetingId,
+    `/sponsors/${encodeId(sponsorId)}`,
+    init,
+    version,
+    idempotencyKey,
   );
 }

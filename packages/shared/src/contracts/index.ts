@@ -374,6 +374,7 @@ export {
   type RecordSignOffResponse,
 } from "./results.js";
 
+export * from "./branding.js";
 export {
   SETUP_BUNDLE_FORMAT_VERSION,
   SETUP_BUNDLE_IMPORTABLE_RACE_STATUSES,

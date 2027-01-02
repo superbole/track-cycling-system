@@ -1860,3 +1860,74 @@ body {
 .shell {
   padding-bottom: 4rem;
 }
+
+/* Meeting branding settings. */
+.branding,
+.branding__add {
+  display: grid;
+  gap: var(--space-3);
+  max-width: 40rem;
+  margin-bottom: var(--space-5);
+  justify-items: start;
+}
+
+.branding .correction__field {
+  width: 100%;
+}
+
+.branding__check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--tap-target);
+}
+
+.branding__check input {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+
+.branding__colours {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-3);
+  width: 100%;
+}
+
+.branding__colour {
+  width: 100%;
+  height: var(--tap-target);
+}
+
+.branding__preview {
+  width: 100%;
+  margin: 0;
+  padding: var(--space-3);
+  border-bottom: 6px solid;
+  font-size: 1.35rem;
+  font-weight: 800;
+}
+
+.branding__image {
+  max-width: 10rem;
+  max-height: 4rem;
+  object-fit: contain;
+}
+
+.branding__sponsors {
+  display: grid;
+  gap: var(--space-3);
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.branding__sponsors li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--line);
+}

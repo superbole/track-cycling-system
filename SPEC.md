@@ -650,6 +650,7 @@ Legend: **Yes** = allowed; **No** = not allowed; **Override** = allowed as PC ov
 | Review and lock records | No (proposed) | No | No | Yes | No | No | No |
 | Manage event officials list and role assignments, and generate QR tokens | Yes | No | No | Yes (adjust on the day for no-shows) | Yes | No | Yes (first setup, design review) |
 | Print/display official result sheet and export CSV (when built, EF) | Yes | No | No | Override | Yes | No | No |
+| Set per-meeting branding: event name, logo, colours, sponsor logos (decided, #272) | Yes | No | No | Override | Yes | No (read-only) | Yes |
 | Manual refresh of laptop cached server data (import a setup bundle, section 2.6) | Yes | No | No | Yes | Yes | No | Yes (first setup, design review) |
 | Admin-only demo mode | No | No | No | No | No | No | Yes |
 | Reset/wipe laptop | No | No | No | No | No | No | Yes (only) |
@@ -734,6 +735,9 @@ Pending TD notes:
 | POST | `/api/v1/meetings/{id}/records/import` | `import_entries_or_records` | Import national (or provincial) records |
 | GET/PUT | `/api/v1/meetings/{id}/records/mapping` | `import_entries_or_records` | Map event categories to record categories |
 | POST | `/api/v1/meetings/{id}/records/lock` | `review_and_lock_records` | PC locks records |
+| GET | `/api/v1/meetings/{id}/branding`, `.../branding/images/{imageId}` | `view_races` | Meeting branding and its images (#272) |
+| PUT | `/api/v1/meetings/{id}/branding`, `.../branding/logo` (`DELETE` removes the logo) | `manage_meeting_branding` | Event name, colours and logo. PNG, JPEG or WebP, max 256 KiB; no SVG. One version covers all branding |
+| POST/PATCH/DELETE | `/api/v1/meetings/{id}/branding/sponsors`, `.../sponsors/{sponsorId}` | `manage_meeting_branding` | Up to 8 sponsor logos, in order |
 | GET/POST/PATCH | `/api/v1/meetings/{id}/officials` | `manage_officials_and_qr` | Officials list and role assignments (anonymous live-screen row created with the meeting) |
 | GET | `/api/v1/meetings/{id}/officials/printable-qr-sheet` | `manage_officials_and_qr` | Printable QR sheet for officials with active tokens; each read that exposes live login links is audited |
 | POST | `/api/v1/meetings/{id}/tokens/generate` | `manage_officials_and_qr` | Generate QR tokens |

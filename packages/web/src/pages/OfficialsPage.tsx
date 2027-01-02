@@ -314,6 +314,8 @@ export function OfficialsPage({ meetingId }: OfficialsPageProps) {
           <a href={`/meetings/${meetingId}/entries`}>Entries</a>
           {" · "}
           <a href={`/meetings/${meetingId}/programme`}>Programme</a>
+          {" · "}
+          <a href={`/meetings/${meetingId}/branding`}>Branding</a>
         </p>
       </header>
 
