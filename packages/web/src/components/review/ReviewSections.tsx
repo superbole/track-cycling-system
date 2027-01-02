@@ -187,6 +187,7 @@ function EntriesSection({
           key: (v) => v.entryId ?? "",
           version: (v) => rowOf(v.entryId)?.version ?? 0,
           server: (v) => valuesFor(v.entryId),
+          changedBy: (v) => rowOf(v.entryId)?.changedByRole,
         }}
         describe={(v) => (
           <p>

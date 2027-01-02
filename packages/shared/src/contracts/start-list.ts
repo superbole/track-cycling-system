@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { EntryOfficialResponseSchema, EntryPublicResponseSchema } from "./entries.js";
-import { CorrectionReasonSchema, UuidSchema } from "./common.js";
+import { ChangedByRoleSchema, CorrectionReasonSchema, UuidSchema } from "./common.js";
 
 export const RIDER_STATUS_CODES = ["DNS", "DNF", "DSQ", "WBC", "REL", "WD", "DNQ"] as const;
 
@@ -19,6 +19,8 @@ const StartListEntryCoreSchema = z.object({
   statusNote: z.string().trim().max(500).nullable(),
   relToPlace: z.number().int().positive().nullable(),
   version: z.number().int().nonnegative(),
+  /** Role that last changed this row, by a status change or a start-list save (SPEC.md 6.4). */
+  changedByRole: ChangedByRoleSchema.optional(),
 });
 
 export const StartListEntryOfficialSchema = StartListEntryCoreSchema.extend({
