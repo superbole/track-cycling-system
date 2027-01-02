@@ -32,7 +32,7 @@ import { auditActorFromOfficialRequest } from "../audit/request-actor.js";
 import type { SqliteDatabase } from "../db/open.js";
 import { sendApiError, validateRequest } from "../http/index.js";
 import { createRbacGuards } from "../rbac/index.js";
-import { rescoreRacesOfEntry } from "../results/rescore.js";
+import { rescoreRacesAfterEntryChange } from "../results/rescore.js";
 import {
   executeIdempotentWrite,
   executeVersionedWrite,
@@ -61,6 +61,7 @@ import { resolveSampleEntriesCsvPath } from "./sample-path.js";
 import {
   assertCreateEntryStructuralAllowed,
   assertEntryPatchAllowed,
+  assertNoOfficialRaceAffected,
   type EntryWriteAuditPermissions,
 } from "./write-guards.js";
 
@@ -542,12 +543,14 @@ export async function registerEntryRoutes(
           apply: (current) => {
             writeAudit = assertEntryPatchAllowed(db, roles, meeting.id, current, fields);
             const updated = applyEntryUpdate(db, meeting, current, current.version, fields);
-            if (
-              updated &&
-              (updated.categoryId !== current.categoryId ||
-                updated.provinceOrClub !== current.provinceOrClub)
-            ) {
-              rescoreRacesOfEntry(db, updated.id);
+            if (updated) {
+              const change = {
+                category: updated.categoryId !== current.categoryId,
+                province: updated.provinceOrClub !== current.provinceOrClub,
+              };
+              // Throwing rolls the whole write back.
+              assertNoOfficialRaceAffected(db, updated.id, change);
+              rescoreRacesAfterEntryChange(db, updated.id, change);
             }
             return updated ? toEntryResponse(updated, showCsaId) : null;
           },

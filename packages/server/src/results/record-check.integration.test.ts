@@ -345,6 +345,47 @@ describe("1500m record check wired into results (issue #37)", () => {
     expect(body.overall.find((r) => r.overallPlace === 1)!.recordFlag).toBe("national_broken");
   });
 
+  it("locks the province of a rider in an official 1500m until the PC reopens it", async () => {
+    const ctx = await setup();
+    addRecord(ctx, {
+      scope: "provincial",
+      province: "GP",
+      recordCategory: "Elite",
+      timeMs: NATIONAL_MS,
+    });
+    const { rs, judge, race, riders } = await racing1500(ctx, {}, "GP");
+    await enterFinish(ctx, judge, race.id, riders);
+    await putTime(ctx, rs, race.id, { overallMs: NATIONAL_MS - 1 }, 0);
+    const patch = (payload: Record<string, string>) => {
+      const { v } = ctx.db
+        .prepare(`SELECT version AS v FROM Entry WHERE id = ?`)
+        .get(riders[0]!.id) as { v: number };
+      return ctx.app.inject({
+        method: "PATCH",
+        url: `/api/v1/meetings/${ctx.meeting.id}/entries/${riders[0]!.id}`,
+        headers: { cookie: rs, [IDEMPOTENCY_KEY_HEADER]: key(), [IF_MATCH_HEADER]: String(v) },
+        payload,
+      });
+    };
+    const before = await results(ctx, rs, race.id);
+    expect(before.overall[0]!.recordFlag).toBe("provincial_broken");
+
+    ctx.db.prepare(`UPDATE Race SET status = 'official' WHERE id = ?`).run(race.id);
+    const locked = await patch({ provinceOrClub: "WC" });
+    expect(locked.statusCode).toBe(409);
+    expect(locked.json().error).toMatchObject({
+      code: "race_locked",
+      message: expect.stringContaining("before the province or club can change") as string,
+    });
+    expect(await results(ctx, rs, race.id)).toEqual(before);
+    // A name correction does not touch the result, so it stays open.
+    expect((await patch({ firstName: "Corrected" })).statusCode).toBe(200);
+
+    ctx.db.prepare(`UPDATE Race SET status = 'provisional' WHERE id = ?`).run(race.id);
+    expect((await patch({ provinceOrClub: "WC" })).statusCode).toBe(200);
+    expect((await results(ctx, rs, race.id)).overall[0]!.recordFlag).toBe("none");
+  });
+
   it("ignores a provincial record for another province", async () => {
     const ctx = await setup();
     addRecord(ctx, {
