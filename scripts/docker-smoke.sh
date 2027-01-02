@@ -98,6 +98,25 @@ curl -fsSI "http://127.0.0.1:${HOST_PORT}${asset_path}" | head -n 1 | grep -q '2
 }
 echo "Served asset ${asset_path}"
 
+echo "==> Verifying no hidden, database or backup files are served"
+leftovers="$(docker exec "$CONTAINER_NAME" find /app/packages/web/dist -mindepth 1 \
+  \( -name '.*' ! -path '/app/packages/web/dist/.well-known' \
+  -o -iname '*.db' -o -iname '*.sqlite*' -o -iname '*.sql' -o -iname '*.bak' -o -iname '*.old' \
+  -o -iname '*.dump' -o -iname '*.tar' -o -iname '*.gz' -o -iname '*.tgz' -o -iname '*.zip' \
+  -o -iname '*.env' -o -iname '*.log' \))"
+if [[ -n "$leftovers" ]]; then
+  echo "The served web folder holds files that must not be public:" >&2
+  echo "$leftovers" >&2
+  exit 1
+fi
+for probe in /.env /.git/config /backup.sql /%2eenv; do
+  status="$(curl -sS --path-as-is -o /dev/null -w '%{http_code}' "http://127.0.0.1:${HOST_PORT}${probe}")"
+  if [[ "$status" != 404 ]]; then
+    echo "${probe} answered ${status}, expected 404" >&2
+    exit 1
+  fi
+done
+
 echo "==> Verifying sample entries CSV is present in the image"
 docker exec "$CONTAINER_NAME" test -r /app/docs/sample-entries.csv
 
