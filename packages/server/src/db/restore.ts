@@ -17,6 +17,7 @@ import { MANIFEST_FILENAME, type BackupManifest } from "./backup.js";
 import type { DataPaths } from "./paths.js";
 import { DB_FILENAME, QR_SIGNING_KEY_FILENAME, SESSION_SECRET_FILENAME } from "./paths.js";
 import { openDatabase, tryOpenExistingDatabase, type SqliteDatabase } from "./open.js";
+import { assertNotFromNewerVersion } from "./migrate.js";
 import { utcNowIso, utcTimestampForFilename } from "./time.js";
 
 export type RevokedTokenRow = {
@@ -231,6 +232,8 @@ function assertStagedDatabase(stagedDb: string): void {
     throw new Error("Backup database failed integrity_check; current database left unchanged");
   }
   try {
+    // Say so now, with the current database still in place, not at the next start.
+    assertNotFromNewerVersion(staged);
     staged.pragma("wal_checkpoint(TRUNCATE)");
   } finally {
     staged.close();

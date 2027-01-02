@@ -87,6 +87,22 @@ The current restore CLI always prints the active tokens (id, official name and r
 
 Revocations from the database being replaced are carried over so revoked tokens stay revoked.
 
+### Updating and rolling back
+
+Update the race laptop **only at home, while online, during setup. Never at the track.** Run these in the folder with `compose.yaml`:
+
+```bash
+./tcs update            # newest stable release (or: beta, 1.2.0, --build for this folder)
+./tcs rollback          # back to the version from before the update
+./tcs status            # which versions are installed
+```
+
+- `./tcs update` downloads first, takes a backup, then switches. If the download or the backup fails, nothing changes. The old version stays installed, so a rollback needs no internet.
+- `./tcs rollback` keeps all data when the update did not change the database. Running it again goes forward to the newer version.
+- **When the update changed the database,** the older version cannot read it. `./tcs rollback` then stops, changes nothing, and tells you so. `./tcs rollback --restore-data` goes ahead: it puts back the backup from just before the update. Anything entered since the update is gone from the app, but it is kept in a new backup. Everyone signs in again with the QR codes they already have.
+- An older version refuses to start on a database from a newer one, and refuses to restore a newer backup. Keep the spare laptop on the same version as the race laptop.
+- After an update, check Admin home, open the live screen, and do a practice race before you pack the laptop.
+
 ### Backup warnings on Admin home
 
 Admin home (`/admin`) shows a red **Backup warning** box when backups are not safely on the second disk. The server checks at start-up, after every automatic or sign-off backup, and after **Back up now**. The state is kept in memory, so it resets when the server restarts and is re-checked at once.
@@ -286,7 +302,7 @@ docker compose down -v       # wipe volume (destructive)
 
 ### Option 2: Local venue laptop (Docker / Compose)
 
-Offline-capable race laptop. Same compose file; updates only at home while online (SPEC.md 9.4). Never update at the track.
+Offline-capable race laptop. Same compose file; update only at home while online, see [Updating and rolling back](#updating-and-rolling-back). Never update at the track.
 
 ```bash
 cp .env.example .env

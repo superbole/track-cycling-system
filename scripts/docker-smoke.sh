@@ -104,4 +104,7 @@ docker exec "$CONTAINER_NAME" test -r /app/docs/sample-entries.csv
 echo "==> Verifying local HTTPS through Caddy"
 TCS_SMOKE_IMAGE="$IMAGE_TAG" bash scripts/https-smoke.sh
 
+echo "==> Verifying update and rollback"
+bash scripts/tcs-smoke.sh "$IMAGE_TAG"
+
 echo "Docker smoke test passed."

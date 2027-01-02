@@ -85,4 +85,5 @@ Do not duplicate API interfaces in `packages/web` or hand-roll request validatio
 | `CONTRIBUTING.md` | Workflow and labels |
 | `SECURITY.md` | Vulnerability reporting and baseline |
 | `docs/user-guide/` | End-user guides per role |
+| `docs/releases.md` | Making a release, image tags, staging tests |
 | `docs/sample-entries.csv` | Synthetic entries import sample |
