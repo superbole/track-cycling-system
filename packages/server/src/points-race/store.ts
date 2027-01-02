@@ -84,10 +84,15 @@ export function assertOnStartList(db: SqliteDatabase, raceId: string, entryIds: 
   }
 }
 
-/** Statuses that end or prevent a ride: no sprint place or lap event (SPEC.md 4.5, #488). */
+/** Statuses that end or prevent a ride: no new place or lap event (SPEC.md 4.5, #488, #496). */
 const OUT_OF_RACE = new Set(["DNS", "WD", "DNQ", "DNF", "DSQ", "WBC"]);
 
-function assertStillInRace(db: SqliteDatabase, raceId: string, entryIds: string[]): void {
+function assertStillInRace(
+  db: SqliteDatabase,
+  raceId: string,
+  entryIds: string[],
+  refused = "a sprint place or a lap",
+): void {
   const rows = db
     .prepare(
       `SELECT s.entry_id AS entryId, s.status, e.race_number AS raceNumber
@@ -100,7 +105,7 @@ function assertStillInRace(db: SqliteDatabase, raceId: string, entryIds: string[
     throw new PointsRaceError(
       "rider_out_of_race",
       422,
-      `Rider ${out.raceNumber} has status ${out.status} and cannot be given a sprint place or a lap`,
+      `Rider ${out.raceNumber} has status ${out.status} and cannot be given ${refused}`,
     );
   }
 }
@@ -296,6 +301,18 @@ export function getFinalLapOrder(db: SqliteDatabase, raceId: string): FinalLapOr
     .prepare(`SELECT final_lap_order_version AS v FROM Race WHERE id = ?`)
     .get(raceId) as { v: number };
   const inOrder = new Set(entryIds);
+  const out = new Set(
+    (
+      db
+        .prepare(
+          `SELECT entry_id AS entryId, status FROM StartListEntry
+           WHERE race_id = ? AND status IS NOT NULL`,
+        )
+        .all(raceId) as Array<{ entryId: string; status: string }>
+    )
+      .filter((r) => OUT_OF_RACE.has(r.status))
+      .map((r) => r.entryId),
+  );
   // Same rule as the scoring engine: riders still on track (no DNS/DNF/DSQ/WBC/WD/DNQ).
   // REL riders are still on track, matching the engine's incomplete-order warning.
   const missing = (
@@ -313,7 +330,8 @@ export function getFinalLapOrder(db: SqliteDatabase, raceId: string): FinalLapOr
     raceId,
     entryIds,
     missingEntryIds: missing,
-    finalSprintEntryIds: entryIds.slice(0, 4),
+    // Same rule as the scoring engine: a rider out of the race takes no final-sprint place (#496).
+    finalSprintEntryIds: entryIds.filter((id) => !out.has(id)).slice(0, 4),
     version: v,
   };
 }
@@ -327,6 +345,15 @@ export function applyFinalLapOrderPut(
 ): FinalLapOrder | null {
   assertOpenForResults(race);
   assertOnStartList(db, race.id, entryIds);
+  // A rider saved here who left the race later may stay, so the rest of the order can still be
+  // corrected. They score nothing in the final sprint (#496).
+  const alreadySaved = new Set(getFinalLapOrder(db, race.id).entryIds);
+  assertStillInRace(
+    db,
+    race.id,
+    entryIds.filter((id) => !alreadySaved.has(id)),
+    "a place in the final-lap order",
+  );
   const bumped = db
     .prepare(
       `UPDATE Race SET final_lap_order_version = final_lap_order_version + 1, updated_at = ?
