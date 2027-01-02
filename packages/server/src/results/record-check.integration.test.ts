@@ -442,8 +442,8 @@ describe("1500m record check wired into results (issue #37)", () => {
         flag !== "none"
           ? undefined
           : provinceOrClub === ""
-            ? "Provincial record not checked: no province entered for #31"
-            : `Provincial record not checked: “${provinceOrClub}” is not a province with loaded records`,
+            ? "Provincial record not checked: no province on this rider's entry."
+            : `Provincial record not checked: no province on this rider's entry (it says "${provinceOrClub}").`,
       );
     }
   });

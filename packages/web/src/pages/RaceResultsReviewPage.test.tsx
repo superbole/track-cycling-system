@@ -343,7 +343,7 @@ describe("RaceResultsReviewPage", () => {
   });
 
   it("shows officials when the provincial record was not checked (#524)", async () => {
-    const note = "Provincial record not checked: no province entered for #101";
+    const note = `Provincial record not checked: no province on this rider's entry (it says "Club A").`;
     vi.mocked(api.fetchRaceResults).mockResolvedValue({
       ...results,
       recordCheck: {
