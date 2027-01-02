@@ -241,6 +241,13 @@ body {
   font-size: 0.9rem;
 }
 
+/* An error under a control: same colour and size as the page's text, clear of the button. */
+.form__hint.status__body--error {
+  margin-top: var(--space-2);
+  color: var(--error);
+  font-size: 1rem;
+}
+
 .form__actions {
   display: flex;
   flex-wrap: wrap;
