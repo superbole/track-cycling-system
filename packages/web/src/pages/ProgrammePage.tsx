@@ -781,7 +781,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
     ) : null;
 
   return (
-    <div className="shell shell--wide" data-testid="programme-page">
+    <div className="shell shell--wide shell--table" data-testid="programme-page">
       {demoBanner}
       <header className="shell__header">
         <p className="shell__eyebrow">{officialRolesEyebrow(roles)}</p>

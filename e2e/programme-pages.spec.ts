@@ -257,6 +257,29 @@ test.describe("programme distance column at phone and big-screen widths", () => 
       await expectWithinViewportWidth(page, value);
     }
 
+    if (testInfo.project.name === "phone-375") {
+      // Card layout: everything in a cell sits beside its label, never under it.
+      const misplaced = await table.locator("tbody td").evaluateAll((cells) =>
+        cells.flatMap((cell) => {
+          const { left, right } = cell.getBoundingClientRect();
+          return Array.from(cell.children)
+            .filter((child) => child.getClientRects().length > 0 && child.tagName !== "BR")
+            .filter((child) => {
+              const box = child.getBoundingClientRect();
+              return box.left < left + 100 || box.right > right;
+            })
+            .map((child) => `${cell.getAttribute("data-label")}: ${child.textContent}`);
+        }),
+      );
+      expect(misplaced).toEqual([]);
+    } else {
+      // The whole table fits on a big screen, Status and Actions included.
+      const hidden = await table
+        .locator("table")
+        .evaluate((el) => el.scrollWidth - (el.parentElement?.clientWidth ?? 0));
+      expect(hidden, "columns cut off at the right").toBeLessThanOrEqual(1);
+    }
+
     await checkPage(page, testInfo, {
       name: "programme-distance-column",
       keyControls: [page.getByRole("button", { name: "Add race" })],
