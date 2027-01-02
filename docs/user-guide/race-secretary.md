@@ -108,6 +108,7 @@ A small pill at the bottom right of every meeting screen shows the connection:
 - **Connected** (green): live updates are flowing.
 - **Reconnecting…** (amber): the phone lost the connection or heard nothing for about 40 seconds. It retries by itself with growing pauses and picks up what it missed. It also re-checks when you unlock the phone.
 - **Offline — results are not saved** (red): several retries failed, or the phone has no network.
+- **Signed out — scan your QR code** (red): your QR code was cancelled or your session ended. Saving is blocked, and what you typed stays on the phone. Ask the Race Secretary for a new code and scan it on the same phone.
 
 - While **Offline**, **Add entry / Save changes** is disabled and the form shows **Offline — not saved**. What you typed stays on screen. Save again once the indicator is **Connected**.
 - The start list **Save**, **Add riders**, **Close / Reopen** buttons and the entries CSV **Import** button are disabled the same way and show **Offline — not saved**. So are the Programme buttons that save (**Save race**, **Publish programme**, race status, race order, shorten, cancel and the bulk actions) and, on **Officials and QR**, **Save**, **Generate / Re-issue QR**, **Revoke** and the slot codes.

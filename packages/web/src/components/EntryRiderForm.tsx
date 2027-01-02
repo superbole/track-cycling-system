@@ -9,7 +9,7 @@ import {
   type RaceResponse,
   type Role,
 } from "@tcs/shared";
-import { OFFLINE_NOT_SAVED_MESSAGE, useLiveStatus } from "../live/liveContext";
+import { blockedWriteMessage, useLiveStatus } from "../live/liveContext";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { CorrectionReasonField, focusCorrectionReason } from "./CorrectionReasonField";
 import { InlineError } from "./InlineError";
@@ -351,7 +351,7 @@ export function EntryRiderForm({
   };
 
   // SPEC.md 6.4: offline, saving is blocked; the typed values stay here as a draft.
-  const { writesBlocked } = useLiveStatus();
+  const { writesBlocked, status: liveStatus } = useLiveStatus();
   // A local (client-side) error is newer than the last server error once shown.
   const active: FieldError | null = localError
     ? localError
@@ -379,8 +379,7 @@ export function EntryRiderForm({
 
       {writesBlocked ? (
         <p className="offline-banner" role="alert" data-testid="offline-not-saved">
-          {OFFLINE_NOT_SAVED_MESSAGE}. Your entries stay on this screen. Save again once the
-          connection is back.
+          {blockedWriteMessage(liveStatus)}
         </p>
       ) : null}
 
