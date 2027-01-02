@@ -1,4 +1,6 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { request } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -16,6 +18,20 @@ const PRIVATE_FILES = [
   "server.LOG",
   "data.zip",
 ];
+
+/** Send the path exactly as written; `inject` and `fetch` would resolve `..` before sending. */
+function rawGet(port: number, rawPath: string): Promise<{ statusCode: number; body: string }> {
+  return new Promise((resolve, reject) => {
+    request({ host: "127.0.0.1", port, path: rawPath, agent: false }, (response) => {
+      let body = "";
+      response.setEncoding("utf8");
+      response.on("data", (chunk: string) => (body += chunk));
+      response.on("end", () => resolve({ statusCode: response.statusCode ?? 0, body }));
+    })
+      .on("error", reject)
+      .end();
+  });
+}
 
 describe("PWA static serving", () => {
   let app: FastifyInstance;
@@ -127,6 +143,28 @@ describe("PWA static serving", () => {
         expect(response.body).not.toContain("<html");
       }
     }
+  });
+
+  it("never serves a private file through /api/ and a parent directory (#573)", async () => {
+    await app.listen({ host: "127.0.0.1", port: 0 });
+    const { port } = app.server.address() as AddressInfo;
+    for (const rawPath of [
+      "/api/../.env",
+      "/api/%2e%2e/.env",
+      "/api/..%2f.env",
+      "/api/%252e%252e/.env",
+      "/api/../tcs.sqlite",
+      "/api/v1/../../tcs.sqlite",
+      "/api/../backups/day.tar.gz",
+    ]) {
+      const response = await rawGet(port, rawPath);
+      expect(response.statusCode, rawPath).toBe(404);
+      expect(response.body, rawPath).not.toContain("private content");
+      expect(response.body, rawPath).not.toContain("<html");
+    }
+    // The same way of asking still reaches the API and the app.
+    expect((await rawGet(port, "/api/v1/health")).statusCode).toBe(200);
+    expect((await rawGet(port, "/")).body).toContain("Track Cycling System");
   });
 
   it("refuses malformed encoding without a server error (#540)", async () => {
