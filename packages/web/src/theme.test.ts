@@ -1,5 +1,6 @@
 /// <reference types="node" />
 import { readFileSync } from "node:fs";
+import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import { sanitizeLiveTheme } from "./lib/liveTheme";
 
@@ -34,6 +35,21 @@ const stylesCss = readFileSync("src/styles.css", "utf8");
 describe("theme tokens", () => {
   it("styles.css has no hard-coded colours", () => {
     expect(stylesCss.match(/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/g)).toBeNull();
+  });
+
+  it("spacing in styles.css uses a token wherever one has that value (#358)", () => {
+    const sizes = new Map(
+      [...tokens()]
+        .filter(([name]) => /^--space-\d$/.test(name))
+        .map(([name, size]) => [size, name]),
+    );
+    expect(sizes.size).toBe(6);
+    const spacing = /^\s*(?:padding|margin|gap|row-gap|column-gap)(?:-[a-z-]+)?:([^;]*);/gm;
+    const literals = [...stylesCss.matchAll(spacing)].flatMap(
+      (m) => m[1]!.match(/(?<![\w.-])[\d.]+rem\b/g) ?? [],
+    );
+    for (const size of literals)
+      expect(sizes.get(size), `use var(${sizes.get(size)})`).toBeUndefined();
   });
 
   it("every var() used in styles.css is defined", () => {
@@ -98,6 +114,32 @@ describe("static brand colours", () => {
   it.each(["theme_color", "background_color"])("manifest %s equals --brand", (key) => {
     expect(manifestColour(key)).toBe(brand);
   });
+});
+
+describe("static icon colours (#409)", () => {
+  // Icons cannot read CSS variables either. After a --brand change, edit both SVGs and run
+  // `node scripts/generate-icons.mjs` in packages/web.
+  const brand = tokens().get("--brand")!.toLowerCase();
+
+  it.each(["public/favicon.svg", "public/icons/icon.svg"])(
+    "%s background equals --brand",
+    (file) => {
+      const background = /<rect\b[^>]*\bfill="(#[0-9a-fA-F]{6})"/.exec(readFileSync(file, "utf8"));
+      expect(background?.[1]?.toLowerCase()).toBe(brand);
+    },
+  );
+
+  it.each(["icon-192", "icon-512", "icon-maskable-512"])(
+    "%s.png background equals --brand",
+    async (name) => {
+      const { data } = await sharp(`public/icons/${name}.png`)
+        .removeAlpha()
+        .raw()
+        .toBuffer({ resolveWithObject: true });
+      const corner = [...data.subarray(0, 3)].map((c) => c.toString(16).padStart(2, "0")).join("");
+      expect(`#${corner}`).toBe(brand);
+    },
+  );
 });
 
 describe("live theme overrides", () => {

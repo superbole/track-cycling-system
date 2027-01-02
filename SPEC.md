@@ -533,7 +533,7 @@ Every code has a legend shown on officials' screens in V1 (printed legend on she
 1. `official` is set only by the sign-off endpoint, which also writes the `SignOff` row.
 2. `corrected` is set only by the reopen endpoint (PC only).
 3. An `official` race leaves that state only through reopen.
-4. While a race is `official` or `cancelled`, every write that affects its result is rejected with 409 (`race_locked`), for every role. The PC reopens an official race first. This includes an entry change that would alter the result: the category of a rider on the start list, or the province or club of a rider in a 1500m (record check, section 4.4).
+4. While a race is `official` or `cancelled`, every write that affects its result is rejected with 409 (`race_locked`), for every role. The PC reopens an official race first. This includes an entry change that would alter the result: the category of a rider on the start list, or the province or club of a rider in a 1500m (record check, section 4.4). Reopening works the result out again in the same transaction, so records or categories that changed while the race was official are picked up; `results_version` goes up only if the result changed (#511).
 
 The dropdown offers only the other states.
 

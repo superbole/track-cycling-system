@@ -4,7 +4,17 @@ import { fetchRaces } from "../api";
 import { raceStatusLabel } from "../lib/disciplineLabel";
 
 /**
- * Race picker (SPEC.md 6.5 B): the meeting's Points races with their state,
+ * The Points races of the same day as the open race (#508), so a judge cannot open another day's
+ * race by mistake. A race with no day set cannot be placed on a day, so then every race is listed.
+ */
+function sameDayPointsRaces(races: RaceResponse[], currentRaceId: string): RaceResponse[] {
+  const points = races.filter((r) => r.discipline === "points");
+  const day = points.find((r) => r.id === currentRaceId)?.day ?? null;
+  return day === null ? points : points.filter((r) => r.day === day);
+}
+
+/**
+ * Race picker (SPEC.md 6.5 B): the day's Points races with their state,
  * each linking to its entry screen. Failure to load hides the list only.
  */
 export function PointsRaceList({
@@ -21,7 +31,7 @@ export function PointsRaceList({
     const run = async () => {
       try {
         const data = await fetchRaces(meetingId);
-        if (live) setRaces(data.races.filter((r) => r.discipline === "points"));
+        if (live) setRaces(sameDayPointsRaces(data.races, currentRaceId));
       } catch {
         if (live) setRaces(null);
       }
@@ -30,7 +40,7 @@ export function PointsRaceList({
     return () => {
       live = false;
     };
-  }, [meetingId]);
+  }, [meetingId, currentRaceId]);
 
   if (!races || races.length < 2) return null;
   return (

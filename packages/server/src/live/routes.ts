@@ -113,6 +113,19 @@ function registerPublishHook(app: FastifyInstance, options: RegisterLiveRoutesOp
       // An import or mapping change rescores stored results (#470); a dry run or lock does not.
       if (/^(import|mapping)/.test(records[2] ?? "") && !/[?&]dry_run=(true|1)/.test(url)) {
         options.hub.publish(records[1], "results.updated");
+        // The import may have raised a flag; officials must confirm it like any other (#484).
+        const db = options.getDb();
+        const open = db
+          .prepare(
+            `SELECT id, event_no AS eventNo FROM Race
+             WHERE meeting_id = ? AND discipline = '1500m'
+               AND status IN ('racing', 'provisional', 'corrected')
+             ORDER BY event_no`,
+          )
+          .all(records[1]) as Array<{ id: string; eventNo: number }>;
+        for (const { id, eventNo } of open) {
+          publishRecordFlagged(db, options.hub, records[1], id, eventNo);
+        }
       }
       return;
     }

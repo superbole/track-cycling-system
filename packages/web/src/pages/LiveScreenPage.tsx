@@ -1,5 +1,5 @@
 import type { LiveDisplayResponse, LiveDisplayRow } from "@tcs/shared";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchLiveDisplay, isApiError } from "../api";
 import { LiveBrandHeader, LiveSponsorStrip } from "../components/LiveBranding";
 import { useLiveStatus, useLiveUpdates } from "../live/liveContext";
@@ -12,10 +12,10 @@ import {
   winnerTimeMs,
 } from "../lib/liveDisplay";
 import {
-  BIG_SCREEN_PAGE_SIZE,
   PAGE_ROTATE_MS,
   paginateTables,
   useBigScreen,
+  useFittedPageSize,
   useRotatingPage,
 } from "../lib/livePaging";
 import { formatWinnerTime, recordCell } from "../lib/recordLabels";
@@ -154,7 +154,14 @@ export function LiveScreenPage({ meetingId, eventNo }: LiveScreenPageProps) {
             },
           ]
       : [];
-  const pages = paginateTables(tables, bigScreen ? BIG_SCREEN_PAGE_SIZE : Number.MAX_SAFE_INTEGER);
+  const screenRef = useRef<HTMLElement>(null);
+  const pageSize = useFittedPageSize(
+    screenRef,
+    bigScreen,
+    data,
+    tables.length === 1 ? tables[0]!.rows.length : null,
+  );
+  const pages = paginateTables(tables, bigScreen ? pageSize : Number.MAX_SAFE_INTEGER);
   const pageIndex = useRotatingPage(pages.length, bigScreen, PAGE_ROTATE_MS);
   const paged = bigScreen && pages.length > 1;
   const visible = paged ? [pages[pageIndex]!] : pages;
@@ -163,6 +170,7 @@ export function LiveScreenPage({ meetingId, eventNo }: LiveScreenPageProps) {
 
   return (
     <main
+      ref={screenRef}
       className={sponsors.length > 0 ? "live live--sponsored" : "live"}
       data-testid="live-screen"
     >

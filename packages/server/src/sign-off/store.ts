@@ -4,6 +4,7 @@ import type { SqliteDatabase } from "../db/open.js";
 import { utcNowIso } from "../db/time.js";
 import { RaceWriteError } from "../races/errors.js";
 import { getRaceById, toRaceResponse } from "../races/store.js";
+import { hasStoredResults, rescoreRace } from "../results/rescore.js";
 
 export type SignOffErrorCode =
   "not_provisional" | "not_official" | "results_version_conflict" | "sign_off_gaps_unconfirmed";
@@ -154,7 +155,12 @@ export function applySignOff(
   };
 }
 
-/** Official -> corrected (SPEC.md 4.7 rule 2). PC only; the route checks the role. */
+/**
+ * Official -> corrected (SPEC.md 4.7 rule 2). PC only; the route checks the role.
+ * An official race is skipped by every rescore, so the result is worked out again here: records
+ * or a category may have changed since sign-off (#511). `results_version` goes up only if the
+ * result differs. Call inside the write's transaction.
+ */
 export function applyReopen(db: SqliteDatabase, raceId: string): RaceResponse {
   const race = getRaceById(db, raceId);
   if (!race) {
@@ -166,5 +172,6 @@ export function applyReopen(db: SqliteDatabase, raceId: string): RaceResponse {
   db.prepare(
     `UPDATE Race SET status = 'corrected', version = version + 1, updated_at = ? WHERE id = ?`,
   ).run(utcNowIso(), raceId);
+  if (hasStoredResults(db, raceId)) rescoreRace(db, raceId, { bumpVersion: "if-changed" });
   return toRaceResponse(getRaceById(db, raceId)!);
 }
