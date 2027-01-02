@@ -4,7 +4,7 @@
 #
 #   E2E_BASE_URL=https://staging.example.org E2E_ADMIN_PASSWORD=... scripts/staging-tests.sh
 #
-# Optional: E2E_EXPECTED_VERSION=1.2.0 waits until that version answers.
+# Optional: E2E_EXPECTED_REVISION=<commit> waits until that build answers.
 # It adds two synthetic meetings on each run, and refuses a server that has any other meeting.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."

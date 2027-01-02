@@ -107,6 +107,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const payload = HealthResponseSchema.parse({
       status: "ok",
       version: APP_VERSION,
+      revision: process.env.TCS_REVISION?.trim() || undefined,
       uptime: (Date.now() - startedAtMs) / 1000,
     });
     return payload;

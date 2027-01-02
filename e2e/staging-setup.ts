@@ -4,7 +4,7 @@ import { request } from "@playwright/test";
 const TEST_MEETING = /^Race day (phone-375|desktop-1920)$/;
 
 /**
- * Before the staging run: wait for the new version to answer, and refuse a server that holds any
+ * Before the staging run: wait for the new build to answer, and refuse a server that holds any
  * meeting the tests did not make, so they never add races to a real one.
  */
 export default async function stagingSetup() {
@@ -15,7 +15,7 @@ export default async function stagingSetup() {
   }
   const api = await request.newContext({ baseURL });
   try {
-    await waitForHealth(api, process.env.E2E_EXPECTED_VERSION);
+    await waitForHealth(api, process.env.E2E_EXPECTED_REVISION);
     const login = await api.post("/api/v1/admin/login", {
       data: { password, deviceLabel: "staging-tests" },
     });
@@ -40,24 +40,24 @@ export default async function stagingSetup() {
 
 async function waitForHealth(
   api: Awaited<ReturnType<typeof request.newContext>>,
-  expectedVersion: string | undefined,
+  expectedRevision: string | undefined,
 ) {
-  const deadline = Date.now() + 120_000;
+  const deadline = Date.now() + 180_000;
   let last = "no answer";
   while (Date.now() < deadline) {
     try {
       const response = await api.get("/api/v1/health", { timeout: 10_000 });
-      const version = response.ok()
-        ? String(((await response.json()) as { version: unknown }).version)
+      const revision = response.ok()
+        ? (((await response.json()) as { revision?: string }).revision ?? "without a commit")
         : null;
-      if (version && (!expectedVersion || version === expectedVersion)) {
+      if (revision && (!expectedRevision || revision === expectedRevision)) {
         return;
       }
-      last = version ? `version ${version}, expected ${expectedVersion}` : `${response.status()}`;
+      last = revision ? `build ${revision}, expected ${expectedRevision}` : `${response.status()}`;
     } catch {
       last = "no answer";
     }
     await new Promise((resolve) => setTimeout(resolve, 3_000));
   }
-  throw new Error(`Staging did not become ready in 2 minutes (last: ${last}).`);
+  throw new Error(`Staging did not become ready in 3 minutes (last: ${last}).`);
 }
