@@ -7,7 +7,23 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function stubFetch(backup: { ok: boolean; body: unknown }) {
+const meetingId = "00000000-0000-4000-8000-0000000000aa";
+const syntheticMeeting = {
+  id: meetingId,
+  name: "Synthetic Champs",
+  startDate: "2030-01-05",
+  endDate: "2030-01-06",
+  venue: "Synthetic Velodrome",
+  trackLengthM: 250,
+  level: "national",
+  province: null,
+  publishedAt: null,
+  closedAt: null,
+  startListUseRailSides: false,
+  version: 0,
+};
+
+function stubFetch(backup: { ok: boolean; body: unknown }, meetings: unknown[] = []) {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string) => {
@@ -36,10 +52,33 @@ function stubFetch(backup: { ok: boolean; body: unknown }) {
           }),
         };
       }
+      if (url.endsWith("/api/v1/meetings")) {
+        return { ok: true, status: 200, json: async () => ({ meetings }) };
+      }
       return { ok: backup.ok, status: backup.ok ? 200 : 500, json: async () => backup.body };
     }),
   );
 }
+
+describe("AdminHomePage actions", () => {
+  const healthy = { warnings: [], lastBackupAt: null, lastSecondaryCopyAt: null };
+
+  it("links to the branding screen of each meeting (#510)", async () => {
+    stubFetch({ ok: true, body: healthy }, [syntheticMeeting]);
+    render(<AdminHomePage />);
+    expect(await screen.findByRole("link", { name: "Branding: Synthetic Champs" })).toHaveAttribute(
+      "href",
+      `/meetings/${meetingId}/branding`,
+    );
+  });
+
+  it("keeps the other actions when the meetings cannot be read", async () => {
+    stubFetch({ ok: true, body: healthy }, [{ id: "not a meeting" }]);
+    render(<AdminHomePage />);
+    expect(await screen.findByText("Audit log")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Branding/ })).toBeNull();
+  });
+});
 
 describe("AdminHomePage backup warning", () => {
   it("shows the warning returned by the server", async () => {
