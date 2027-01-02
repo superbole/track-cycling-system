@@ -591,7 +591,7 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
           <p className="status__body">No points yet.</p>
         ) : (
           <TableScroll>
-            <table className="programme-table" data-testid="points-table">
+            <table className="data-table" data-testid="points-table">
               <thead>
                 <tr>
                   <th>Place</th>
