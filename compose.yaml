@@ -13,6 +13,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+    # `./tcs update` and `./tcs rollback` switch which image this name points to.
     image: track-cycling-system:local
     container_name: tcs
     ports:
