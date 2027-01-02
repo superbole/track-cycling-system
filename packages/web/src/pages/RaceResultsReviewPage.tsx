@@ -255,6 +255,8 @@ export function RaceResultsReviewPage({ meetingId, raceId }: RaceResultsReviewPa
         onChanged={(next) => {
           if (next) {
             setPage({ ...page, results: next.results, notice: next.notice });
+            // The entries, sprints and orders changed too, not only the results.
+            void refresh(false);
           } else {
             void load();
           }

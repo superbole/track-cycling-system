@@ -26,6 +26,7 @@ import {
   toPutEntries,
   type FinishRow,
 } from "../../lib/finishOrderDraft";
+import { canTakeSprintOrLap } from "../../lib/pointsRaceRiders";
 import { formatWinnerTime } from "../../lib/recordLabels";
 import { TableScroll } from "../TableScroll";
 import { CorrectionForm, type CorrectionContext } from "./CorrectionForm";
@@ -47,6 +48,13 @@ type Labels = { riders: Rider[]; label: (entryId: string | null) => string };
 const PLACES = ["1st", "2nd", "3rd", "4th"];
 /** These riders take no place from an entered order (SPEC.md 4.5); REL riders still do. */
 const placeable = (rider: Rider): boolean => rider.status === null || rider.status === "REL";
+
+/**
+ * Riders a sprint or lap correction offers: the same as the Points Race entry screen, plus any
+ * already chosen here, so a saved place stays visible after the rider left the race.
+ */
+const offered = (riders: readonly Rider[], chosen: readonly (string | null)[]): Rider[] =>
+  riders.filter((rider) => canTakeSprintOrLap(rider) || chosen.includes(rider.entryId));
 
 function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return (
@@ -411,7 +419,7 @@ function SprintsSection({
                   key={place}
                   label={place}
                   value={v.places[i] ?? null}
-                  riders={riders}
+                  riders={offered(riders, [...valuesFor(v.sprintNo).places, v.places[i] ?? null])}
                   nameOf={label}
                   onChange={(entryId) =>
                     set({ ...v, places: v.places.map((id, k) => (k === i ? entryId : id)) })
@@ -530,7 +538,7 @@ function LapEventsSection({
               <RiderSelect
                 label="Rider"
                 value={v.entryId}
-                riders={riders}
+                riders={offered(riders, [v.entryId])}
                 nameOf={label}
                 onChange={(entryId) => set({ ...v, entryId })}
                 disabled={disabled}

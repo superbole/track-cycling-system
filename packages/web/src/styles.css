@@ -1543,7 +1543,7 @@ body {
 
 .finish-order__actions .button {
   min-width: 3.5rem;
-  min-height: 2.75rem;
+  min-height: var(--tap-target);
   margin-top: 0;
 }
 

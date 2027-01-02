@@ -34,6 +34,7 @@ import {
 import { disciplineLabel } from "../lib/disciplineLabel";
 import { effectiveOfficialRoles } from "../lib/entryPermissions";
 import { newIdempotencyKey } from "../lib/idempotency";
+import { canTakeSprintOrLap } from "../lib/pointsRaceRiders";
 import {
   appendToOrder,
   canEnterSprintsAndFinalLap,
@@ -222,7 +223,7 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
   const intermediateLaps = points.sprintLaps.slice(0, -1);
   const finalOrder = orderDraft ?? points.finalLapOrder.entryIds;
   const orderDirty = !sameList(finalOrder, points.finalLapOrder.entryIds);
-  const onTrack = riders.filter((r) => r.status === null);
+  const onTrack = riders.filter(canTakeSprintOrLap);
   const orderConflict =
     orderDirty && orderDraft !== null && (orderBase ?? 0) !== points.finalLapOrder.version;
   const missing = onTrack.filter((r) => !finalOrder.includes(r.entryId));
