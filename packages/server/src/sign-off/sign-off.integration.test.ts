@@ -207,7 +207,14 @@ const raceVersion = (db: SqliteDatabase, id: string) =>
 const raceStatus = (db: SqliteDatabase, id: string) =>
   (db.prepare(`SELECT status AS s FROM Race WHERE id = ?`).get(id) as { s: string }).s;
 
-function setStatus(app: App, db: SqliteDatabase, raceId: string, cookie: string, status: string) {
+function setStatus(
+  app: App,
+  db: SqliteDatabase,
+  raceId: string,
+  cookie: string,
+  status: string,
+  acknowledgeWarnings = false,
+) {
   return app.inject({
     method: "PATCH",
     url: `/api/v1/races/${raceId}/status`,
@@ -216,7 +223,7 @@ function setStatus(app: App, db: SqliteDatabase, raceId: string, cookie: string,
       [IDEMPOTENCY_KEY_HEADER]: key(),
       [IF_MATCH_HEADER]: String(raceVersion(db, raceId)),
     },
-    payload: { status },
+    payload: acknowledgeWarnings ? { status, acknowledgeWarnings: true } : { status },
   });
 }
 
@@ -275,7 +282,8 @@ async function provisionalRace(ctx: Awaited<ReturnType<typeof setup>>, complete 
     0,
   );
   expect(saved.statusCode).toBe(200);
-  expect((await setStatus(app, db, race.id, judge, "provisional")).statusCode).toBe(200);
+  // An incomplete order warns (SPEC.md 4.2); the gap tests acknowledge it on purpose.
+  expect((await setStatus(app, db, race.id, judge, "provisional", !complete)).statusCode).toBe(200);
 }
 
 describe("Sign-off, reopen and race state rules (issue #38, server slice)", () => {
@@ -562,7 +570,9 @@ describe("Sign-off, reopen and race state rules (issue #38, server slice)", () =
       expect((await setStatus(app, db, race.id, secretary, "provisional")).statusCode).toBe(403);
       // Judge, Judge Referee and PC: racing and provisional.
       expect((await setStatus(app, db, race.id, judge, "racing")).statusCode).toBe(200);
-      expect((await setStatus(app, db, race.id, referee, "provisional")).statusCode).toBe(200);
+      expect((await setStatus(app, db, race.id, referee, "provisional", true)).statusCode).toBe(
+        200,
+      );
       expect((await setStatus(app, db, race.id, pc, "racing")).statusCode).toBe(200);
       // Judge cannot move a race back to the start list; PC can.
       expect((await setStatus(app, db, race.id, judge, "start_list")).statusCode).toBe(403);

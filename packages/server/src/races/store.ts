@@ -15,6 +15,7 @@ import type { SqliteDatabase } from "../db/open.js";
 import { utcNowIso } from "../db/time.js";
 import { getMeetingById, type MeetingRow } from "../auth/meetings.js";
 import { getCategoryById, listCategories } from "../entries/store.js";
+import { assertPointsRaceReadyForProvisional } from "../points-race/provisional.js";
 import { assertReadyForProvisional } from "../results/finish-order-store.js";
 import { RaceWriteError, isSqliteUniqueConstraint } from "./errors.js";
 
@@ -639,6 +640,8 @@ export function applyRaceStatusUpdate(
   if (input.status === "provisional" && current.status !== "provisional") {
     // Scratch / 1500m: winner's time and places must be in (SPEC.md 4.3, 4.4).
     assertReadyForProvisional(db, raceId, input.acknowledgeWarnings === true);
+    // Points Race: warn when the final-lap order is incomplete (SPEC.md 4.2).
+    assertPointsRaceReadyForProvisional(db, raceId, input.acknowledgeWarnings === true);
   }
 
   const now = utcNowIso();
