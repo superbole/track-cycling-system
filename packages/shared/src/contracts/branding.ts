@@ -5,6 +5,8 @@ import { UuidSchema } from "./common.js";
 export const BRANDING_IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"] as const;
 export type BrandingImageType = (typeof BRANDING_IMAGE_TYPES)[number];
 export const BRANDING_IMAGE_MAX_BYTES = 256 * 1024;
+/** Longest side in pixels: a small file can still unpack to a picture that slows the live screen. */
+export const BRANDING_IMAGE_MAX_SIDE_PX = 4096;
 export const BRANDING_MAX_SPONSORS = 8;
 /** WCAG AA: normal text 4.5:1, non-text/large 3:1. */
 export const WCAG_AA_TEXT_RATIO = 4.5;

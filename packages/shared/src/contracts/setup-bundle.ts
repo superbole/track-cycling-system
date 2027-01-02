@@ -1,4 +1,11 @@
 import { z } from "zod";
+import {
+  BRANDING_IMAGE_MAX_BYTES,
+  BRANDING_IMAGE_TYPES,
+  BRANDING_MAX_SPONSORS,
+  HexColourSchema,
+} from "./branding.js";
+import { UuidSchema } from "./common.js";
 
 /**
  * Setup bundle (SPEC.md 2.6, 6.2): a meeting prepared in the cloud, moved once
@@ -173,6 +180,23 @@ export const SetupBundleRecordMappingSchema = z.object({
   updated_at: Iso,
 });
 
+const BundleImageSchema = z.object({
+  mime: z.enum(BRANDING_IMAGE_TYPES),
+  dataBase64: z.base64().max(Math.ceil(BRANDING_IMAGE_MAX_BYTES / 3) * 4),
+});
+
+/** Event name, colours, logo and sponsors in display order (#499). */
+export const SetupBundleBrandingSchema = z.object({
+  event_name: z.string().min(1).max(120).nullable(),
+  primary_colour: HexColourSchema.nullable(),
+  accent_colour: HexColourSchema.nullable(),
+  logo: BundleImageSchema.nullable(),
+  sponsors: z
+    .array(z.object({ id: UuidSchema, name: z.string().min(1).max(80), image: BundleImageSchema }))
+    .max(BRANDING_MAX_SPONSORS),
+});
+export type SetupBundleBranding = z.infer<typeof SetupBundleBrandingSchema>;
+
 export const SetupBundleSchema = z.object({
   formatVersion: z.literal(SETUP_BUNDLE_FORMAT_VERSION),
   exportedAt: Iso,
@@ -185,6 +209,8 @@ export const SetupBundleSchema = z.object({
   startListEntries: z.array(SetupBundleStartListEntrySchema).max(100000),
   records: z.array(SetupBundleRecordSchema).max(5000),
   recordCategoryMappings: z.array(SetupBundleRecordMappingSchema).max(500),
+  /** Missing in bundles from before #499; null when the meeting has no branding. */
+  branding: SetupBundleBrandingSchema.nullish(),
 });
 
 export type SetupBundle = z.infer<typeof SetupBundleSchema>;
@@ -199,6 +225,7 @@ export const SETUP_BUNDLE_SECTIONS = [
   "startListEntries",
   "records",
   "recordCategoryMappings",
+  "branding",
 ] as const;
 
 export type SetupBundleSection = (typeof SETUP_BUNDLE_SECTIONS)[number];

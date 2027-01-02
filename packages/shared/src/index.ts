@@ -298,6 +298,8 @@ export {
   SetupBundleEntrySchema,
   SetupBundleRaceSchema,
   SetupBundleStartListEntrySchema,
+  SetupBundleBrandingSchema,
+  type SetupBundleBranding,
   SetupBundleRecordSchema,
   SetupBundleRecordMappingSchema,
   SetupBundleImportQuerySchema,

@@ -166,7 +166,7 @@ Secrets never go in the image, the repo or logs.
 ### 2.6 Which device owns a meeting (design review)
 
 - **One device runs a meeting and is the only authority for it.** For a race at the track that is the laptop; for a cloud pilot it is the cloud server. There is no two-way sync.
-- If a meeting is prepared in the cloud, it moves to the laptop once, at home, as a **setup bundle**: meeting, categories, officials and roles, riders and entries, programme, start lists and records. The bundle never contains tokens, sessions, signing keys or the audit log.
+- If a meeting is prepared in the cloud, it moves to the laptop once, at home, as a **setup bundle**: meeting, categories, officials and roles, riders and entries, programme, start lists, records and branding (#499). The bundle never contains tokens, sessions, signing keys or the audit log.
 - "Manual refresh of laptop cached server data" (section 5.6) means importing a newer setup bundle. It shows the changes before applying them, and is refused once any race in the meeting has gone past `start_list`.
 - **QR codes are generated on the device that will run the meeting**, after the import, because each QR contains that device's address and is signed with its key.
 
@@ -747,7 +747,7 @@ Pending TD notes:
 | GET/PUT | `/api/v1/meetings/{id}/records/mapping` | `import_entries_or_records` | Map event categories to record categories |
 | POST | `/api/v1/meetings/{id}/records/lock` | `review_and_lock_records` | PC locks records |
 | GET | `/api/v1/meetings/{id}/branding`, `.../branding/images/{imageId}` | `view_races` | Meeting branding and its images (#272) |
-| PUT | `/api/v1/meetings/{id}/branding`, `.../branding/logo` (`DELETE` removes the logo) | `manage_meeting_branding` | Event name, colours and logo. PNG, JPEG or WebP, max 256 KiB; no SVG. One version covers all branding |
+| PUT | `/api/v1/meetings/{id}/branding`, `.../branding/logo` (`DELETE` removes the logo) | `manage_meeting_branding` | Event name, colours and logo. PNG, JPEG or WebP, max 256 KiB and 4096 x 4096 pixels; no SVG. One version covers all branding |
 | POST/PATCH/DELETE | `/api/v1/meetings/{id}/branding/sponsors`, `.../sponsors/{sponsorId}` | `manage_meeting_branding` | Up to 8 sponsor logos, in order |
 | GET/POST/PATCH | `/api/v1/meetings/{id}/officials` | `manage_officials_and_qr` | Officials list and role assignments (anonymous live-screen row created with the meeting) |
 | GET/POST | `/api/v1/meetings/{id}/slot-codes` | `manage_officials_and_qr` | List issued slot codes and the live-screen code, or mint slot codes (section 5.1). Each read that shows a live login link is audited |

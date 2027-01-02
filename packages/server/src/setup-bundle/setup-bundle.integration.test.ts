@@ -21,6 +21,7 @@ import {
   loadQrSigningKey,
   signSessionCookieValue,
 } from "../auth/index.js";
+import { addSponsor, bumpBranding, getBranding, saveBranding, setLogo } from "../branding/store.js";
 import { initDatabase, resolveDataPaths, type SqliteDatabase } from "../db/index.js";
 import { meetingDatesFromNow } from "../test/meeting-dates.js";
 
@@ -156,6 +157,78 @@ function sections(bundle: SetupBundle) {
   delete rest.formatVersion;
   return { meeting: { ...meeting, version: 0 }, ...rest };
 }
+
+const LOGO = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+  "base64",
+);
+
+describe("setup bundle branding (#499)", () => {
+  async function branded() {
+    const cloud = await openDevice();
+    const meeting = seedMeeting(cloud.db);
+    bumpBranding(cloud.db, meeting.id, 0);
+    saveBranding(cloud.db, meeting.id, {
+      eventName: "Synthetic Cup",
+      primaryColour: "#0b3d2e",
+      accentColour: "#ffd400",
+    });
+    setLogo(cloud.db, meeting.id, { mime: "image/png", data: LOGO });
+    addSponsor(cloud.db, meeting.id, "Sponsor A", { mime: "image/png", data: LOGO });
+    addSponsor(cloud.db, meeting.id, "Sponsor B", { mime: "image/png", data: LOGO });
+    return { cloud, meeting, bundle: await exportBundle(cloud, meeting.id) };
+  }
+
+  it("carries the name, colours, logo and sponsors, and can be imported again", async () => {
+    const { meeting, bundle } = await branded();
+    const laptop = await openDevice();
+    const preview = await importBundle(laptop, bundle, "?dry_run=true");
+    expect(SetupBundleImportResponseSchema.parse(preview.json()).changes.branding.added).toBe(1);
+    expect(getBranding(laptop.db, meeting.id).version).toBe(0);
+
+    expect((await importBundle(laptop, bundle, "?dry_run=false")).statusCode).toBe(200);
+    expect(sections(await exportBundle(laptop, meeting.id))).toEqual(sections(bundle));
+    const first = getBranding(laptop.db, meeting.id);
+    expect(first.sponsors.map((s) => s.name)).toEqual(["Sponsor A", "Sponsor B"]);
+
+    const again = await importBundle(laptop, bundle, "?dry_run=false");
+    expect(SetupBundleImportResponseSchema.parse(again.json()).changes.branding.unchanged).toBe(1);
+    // A new version, so no screen keeps an old picture.
+    expect(getBranding(laptop.db, meeting.id).version).toBeGreaterThan(first.version);
+  });
+
+  it("leaves branding alone when the bundle has none, also from an older version", async () => {
+    const { meeting, bundle } = await branded();
+    const laptop = await openDevice();
+    await importBundle(laptop, bundle, "?dry_run=false");
+    const older: Partial<SetupBundle> = { ...bundle };
+    delete older.branding;
+    for (const without of [{ ...bundle, branding: null }, older]) {
+      const res = await importBundle(laptop, without, "?dry_run=false");
+      expect(SetupBundleImportResponseSchema.parse(res.json()).warnings.join()).toContain(
+        "no branding",
+      );
+      expect(getBranding(laptop.db, meeting.id).eventName).toBe("Synthetic Cup");
+    }
+  });
+
+  it("refuses images and colours the branding screen would refuse", async () => {
+    const { bundle } = await branded();
+    const laptop = await openDevice();
+    const svg = Buffer.from("<svg><script/></svg>").toString("base64");
+    const branding = bundle.branding!;
+    for (const bad of [
+      { ...branding, logo: { mime: "image/png", dataBase64: svg } },
+      { ...branding, logo: { ...branding.logo!, mime: "image/webp" } },
+      { ...branding, accent_colour: branding.primary_colour },
+      { ...branding, sponsors: [branding.sponsors[0]!, branding.sponsors[0]!] },
+    ]) {
+      const res = await importBundle(laptop, { ...bundle, branding: bad }, "?dry_run=true");
+      expect(res.statusCode).toBe(400);
+      expect(ApiErrorResponseSchema.parse(res.json()).error.code).toBe("invalid_bundle");
+    }
+  });
+});
 
 describe("setup bundle", () => {
   it("exports a meeting without tokens, sessions, keys or the audit log", async () => {

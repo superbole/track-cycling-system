@@ -22,6 +22,7 @@ import {
   loadQrSigningKey,
   signSessionCookieValue,
 } from "../auth/index.js";
+import { readImageSize, validateImageUpload } from "./image.js";
 import { getBranding } from "./store.js";
 import { initDatabase, resolveDataPaths } from "../db/index.js";
 
@@ -31,10 +32,14 @@ afterEach(() => {
   while (tempDirs.length) rmSync(tempDirs.pop()!, { recursive: true, force: true });
 });
 
-const PNG = Buffer.concat([
-  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-  Buffer.alloc(32, 1),
-]);
+/** Only the header matters here: signature, IHDR, width and height. */
+function png(width: number, height: number): Buffer {
+  const head = Buffer.from("89504e470d0a1a0a0000000d494844520000000000000000", "hex");
+  head.writeUInt32BE(width, 16);
+  head.writeUInt32BE(height, 20);
+  return Buffer.concat([head, Buffer.alloc(16, 1)]);
+}
+const PNG = png(64, 32);
 const SVG = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
 
 async function setup() {
@@ -92,6 +97,64 @@ function writeHeaders(db: Ctx["db"], meetingId: string) {
 }
 
 const url = (id: string, suffix = "") => `/api/v1/meetings/${id}/branding${suffix}`;
+
+describe("image size (#499)", () => {
+  const webp = (kind: string, fill: (b: Buffer) => void) => {
+    const buf = Buffer.alloc(40);
+    buf.write("RIFF", 0, "latin1");
+    buf.write(`WEBP${kind}`, 8, "latin1");
+    fill(buf);
+    return buf;
+  };
+  const jpeg = Buffer.concat([
+    Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x04, 0x00, 0x00]), // APP0, skipped
+    Buffer.from([0xff, 0xc4, 0x00, 0x03, 0x00]), // DHT, not a frame
+    Buffer.from([0xff, 0xc2, 0x00, 0x0b, 0x08, 0x02, 0x58, 0x03, 0x20, 0x01]), // 800 x 600
+  ]);
+
+  it.each([
+    ["PNG", png(5000, 20), "image/png", { width: 5000, height: 20 }],
+    ["JPEG", jpeg, "image/jpeg", { width: 800, height: 600 }],
+    [
+      "WebP lossy",
+      webp("VP8 ", (b) => {
+        b.writeUInt16LE(800, 26);
+        b.writeUInt16LE(600, 28);
+      }),
+      "image/webp",
+      { width: 800, height: 600 },
+    ],
+    [
+      "WebP lossless",
+      webp("VP8L", (b) => b.writeUInt32LE((799 | (599 << 14)) >>> 0, 21)),
+      "image/webp",
+      { width: 800, height: 600 },
+    ],
+    [
+      "WebP extended",
+      webp("VP8X", (b) => {
+        b.writeUIntLE(9999, 24, 3);
+        b.writeUIntLE(599, 27, 3);
+      }),
+      "image/webp",
+      { width: 10_000, height: 600 },
+    ],
+  ] as const)("reads %s", (_name, data, mime, size) => {
+    expect(readImageSize(data, mime)).toEqual(size);
+  });
+
+  it("refuses too many pixels and an unreadable header, and allows the limit", () => {
+    expect(validateImageUpload(png(4096, 4096)).ok).toBe(true);
+    expect(validateImageUpload(png(4097, 10))).toMatchObject({
+      ok: false,
+      status: 413,
+      message: expect.stringContaining("this one is 4097 x 10") as string,
+    });
+    for (const broken of [png(0, 10), PNG.subarray(0, 20), jpeg.subarray(0, 12)]) {
+      expect(validateImageUpload(broken)).toMatchObject({ ok: false, status: 415 });
+    }
+  });
+});
 
 describe("meeting branding (#272)", () => {
   it("lets RS and RD write, audits it, and keeps Judge and Live Screen read-only", async () => {
