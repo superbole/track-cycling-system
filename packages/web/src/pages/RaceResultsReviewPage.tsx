@@ -268,6 +268,11 @@ export function RaceResultsReviewPage({ meetingId, raceId }: RaceResultsReviewPa
           {recordCheck.message}
         </p>
       ) : null}
+      {recordCheck.provincialMessage ? (
+        <p className="status__body" role="note" data-testid="record-province-note">
+          {recordCheck.provincialMessage}
+        </p>
+      ) : null}
       {recordCheck.pendingSignOff ? (
         <p className="status__body" role="status" data-testid="record-pending">
           Record? — awaiting sign-off by the PC or Judge Referee.
