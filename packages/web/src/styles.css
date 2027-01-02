@@ -912,7 +912,8 @@ body {
   right: 0;
   bottom: 0.35rem;
   float: right;
-  margin-top: -1.75rem;
+  /* On its own line: over the last row it hid what that row says. */
+  margin-top: var(--space-1);
   padding: var(--space-1) var(--space-2);
   font-size: 0.7rem;
   font-weight: 600;
