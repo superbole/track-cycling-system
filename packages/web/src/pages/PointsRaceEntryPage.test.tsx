@@ -237,19 +237,38 @@ describe("PointsRaceEntryPage", () => {
     expect(await screen.findByTestId("points-closed")).toBeTruthy();
     expect(screen.queryByTestId("final-save")).toBeNull();
   });
-  it("reorders the final-lap order by dragging a row onto another", async () => {
+  it("reorders the final-lap order by dragging a handle, or with its arrow keys (#513)", async () => {
     setup("judge");
     const pad = await screen.findByTestId("final-pad");
     for (const n of [1, 2, 3]) {
       fireEvent.click(within(pad).getByRole("button", { name: new RegExp(`Rider ${n} `) }));
     }
-    fireEvent.dragStart(screen.getByTestId("final-row-3"));
-    fireEvent.drop(screen.getByTestId("final-row-1"));
     const list = screen.getByTestId("final-order-list");
+    within(list)
+      .getAllByRole("listitem")
+      .forEach((row, i) => {
+        row.getBoundingClientRect = () => ({ top: i * 50, bottom: i * 50 + 50 }) as DOMRect;
+      });
+    const handle = screen.getByTestId("final-drag-3");
+    handle.setPointerCapture = vi.fn();
+    const at = (clientY: number) => ({ pointerId: 1, button: 0, clientX: 5, clientY });
+    fireEvent.pointerDown(handle, at(125));
+    fireEvent.pointerMove(handle, at(5));
+    expect(screen.getByTestId("final-row-1").dataset.dropLine).toBe("before");
+    // A cancelled touch moves nothing.
+    fireEvent.pointerCancel(handle, at(5));
+    fireEvent.pointerUp(handle, at(5));
+    expect(within(list).getAllByRole("listitem")[0]?.textContent).toContain("#1");
+
+    fireEvent.pointerDown(handle, at(125));
+    fireEvent.pointerUp(handle, at(5));
     expect(within(list).getAllByRole("listitem")[0]?.textContent).toContain("#3");
     // The dragged order is part of the draft kept on the phone.
     const draft = Object.entries(localStorage).find(([k]) => k.includes("points-order"));
     expect(JSON.parse(draft![1] as string).values[0]).toBe(riderIds[2]);
+
+    fireEvent.keyDown(screen.getByTestId("final-drag-1"), { key: "ArrowDown" });
+    expect(within(list).getAllByRole("listitem")[1]?.textContent).toContain("#3");
   });
 
   it("does not offer provisional while work is unsaved or the phone is offline", async () => {

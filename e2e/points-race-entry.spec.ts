@@ -60,6 +60,44 @@ test.describe("Points Race entry screens (#33)", () => {
         await finalPad.getByRole("button", { name: new RegExp(`Rider ${n} `) }).click();
       }
       await expect(page.getByTestId("final-missing")).toContainText("#15");
+
+      // Drag the last rider to the front by the handle, and back (#513): by touch on the phone.
+      const touch = testInfo.project.name === "phone-375";
+      const cdp = touch ? await page.context().newCDPSession(page) : null;
+      const dragRow = async (from: number, to: number) => {
+        await page.getByTestId("final-order-list").scrollIntoViewIfNeeded();
+        const start = (await page.getByTestId(`final-drag-${from}`).boundingBox())!;
+        const end = (await page.getByTestId(`final-row-${to}`).boundingBox())!;
+        const x = start.x + start.width / 2;
+        const ys = [
+          start.y + start.height / 2,
+          (start.y + end.y) / 2,
+          to < from ? end.y + 4 : end.y + end.height - 4,
+        ];
+        for (const [step, y] of ys.entries()) {
+          if (cdp) {
+            await cdp.send("Input.dispatchTouchEvent", {
+              type: step === 0 ? "touchStart" : "touchMove",
+              touchPoints: [{ x, y }],
+            });
+          } else {
+            await page.mouse.move(x, y);
+            if (step === 0) await page.mouse.down();
+          }
+        }
+        await expect(page.getByTestId(`final-row-${to}`)).toHaveAttribute("data-drop-line", /./);
+        if (cdp) {
+          await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+        } else {
+          await page.mouse.up();
+        }
+      };
+      const last = touch ? "#14" : "#12";
+      await dragRow(4, 1);
+      await expect(page.getByTestId("final-row-1")).toContainText(last);
+      await dragRow(1, 4);
+      await expect(page.getByTestId("final-row-4")).toContainText(last);
+
       await page.getByTestId("final-save").click();
       await expect(page.getByTestId("points-notice")).toContainText("Final-lap order saved");
 

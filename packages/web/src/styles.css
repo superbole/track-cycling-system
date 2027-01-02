@@ -1162,12 +1162,12 @@ body {
   box-shadow: inset 0 0 0 2px var(--brand);
 }
 
-/* Drop line while a race is dragged; drawn on the row, so it also works as a card. */
-tr[data-drop-line] {
+/* Drop line while a race or rider is dragged; drawn on the row, so it also works as a card. */
+[data-drop-line] {
   position: relative;
 }
 
-tr[data-drop-line]::after {
+[data-drop-line]::after {
   content: "";
   position: absolute;
   left: 0;
@@ -1179,11 +1179,11 @@ tr[data-drop-line]::after {
   z-index: 1;
 }
 
-tr[data-drop-line="before"]::after {
+[data-drop-line="before"]::after {
   top: -2px;
 }
 
-tr[data-drop-line="after"]::after {
+[data-drop-line="after"]::after {
   bottom: -2px;
 }
 
