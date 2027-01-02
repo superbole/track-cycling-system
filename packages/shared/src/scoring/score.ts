@@ -282,15 +282,17 @@ export function scoreRace(input: ScoreRaceInput): ScoreRaceOutput {
 
   if (input.race.discipline === "points") {
     const scoringIds = input.startList.map((e) => e.entryId);
-    const totals = totalPointsByEntry(
-      input.sprints,
-      input.finalLapOrder,
-      input.lapEvents,
-      scoringIds,
-    );
+    // The final sprint goes to the first four riders still on track (SPEC.md 4.2, #496): a rider
+    // out of the race who is left in the order neither scores nor holds a place back.
+    const byId = statusByEntryId(input.startList);
+    const finalSprintOrder = input.finalLapOrder.filter((row) => {
+      const entry = byId.get(row.entryId);
+      return entry === undefined || isOnTrackStatus(entry.status);
+    });
+    const totals = totalPointsByEntry(input.sprints, finalSprintOrder, input.lapEvents, scoringIds);
     for (const [entryId, total] of totals) {
       const row = results.get(entryId);
-      // Points are kept for DSQ (sprints stand, #18) and others who scored.
+      // Points from earlier sprints are kept for DSQ (sprints stand, #18) and others who scored.
       if (row) row.totalPoints = total;
     }
 

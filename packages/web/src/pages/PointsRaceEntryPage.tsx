@@ -236,6 +236,11 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
   const finalOrder = orderDraft ?? points.finalLapOrder.entryIds;
   const orderDirty = !sameList(finalOrder, points.finalLapOrder.entryIds);
   const onTrack = riders.filter(isStillInRace);
+  /** Status of a rider who left the race after being saved in the order; null while in it. */
+  const outStatus = (id: string): string | null => {
+    const rider = byId.get(id);
+    return rider && !isStillInRace(rider) ? rider.status : null;
+  };
   const orderConflict =
     orderDirty && orderDraft !== null && (orderBase ?? 0) !== points.finalLapOrder.version;
   const missing = onTrack.filter((r) => !finalOrder.includes(r.entryId));
@@ -731,6 +736,7 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
               <span className="points-order__place">{index + 1}.</span>
               <span className="points-order__rider">
                 {label(id)} {byId.get(id)?.name}
+                {outStatus(id) ? ` (${outStatus(id)}, no final sprint points)` : ""}
               </span>
               {editable ? (
                 <span className="points-order__actions">

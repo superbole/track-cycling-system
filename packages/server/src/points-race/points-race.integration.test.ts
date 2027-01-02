@@ -685,6 +685,63 @@ describe("Points Race entry (issue #33, server slice)", () => {
     }
   });
 
+  it("keeps riders out of the race out of a new final-lap order and its sprint points (#496)", async () => {
+    const { app, db, race, riders: r, pc } = await setup();
+    try {
+      const url = `/api/v1/races/${race.id}/final-lap-order`;
+      const save = (numbers: string[], version: number) =>
+        put(app, url, pc, { entryIds: numbers.map((n) => r[n]) }, version);
+      const setStatus = (n: string, status: string | null) =>
+        db
+          .prepare(`UPDATE StartListEntry SET status = ? WHERE race_id = ? AND entry_id = ?`)
+          .run(status, race.id, r[n]);
+      const totals = () =>
+        Object.fromEntries(
+          (
+            db
+              .prepare(
+                `SELECT e.race_number AS n, rr.total_points AS points
+                 FROM RaceResult rr JOIN Entry e ON e.id = rr.entry_id WHERE rr.race_id = ?`,
+              )
+              .all(race.id) as Array<{ n: string; points: number }>
+          ).map((row) => [row.n, row.points]),
+        );
+
+      for (const status of ["DNS", "WD", "DNQ", "DNF", "DSQ", "WBC"]) {
+        setStatus("11", status);
+        const refused = await save(["11", "12", "13", "14", "15"], 0);
+        expect(refused.statusCode).toBe(422);
+        const { error } = ApiErrorResponseSchema.parse(refused.json());
+        expect(error.code).toBe("rider_out_of_race");
+        expect(error.message).toBe(
+          `Rider 11 has status ${status} and cannot be given a place in the final-lap order`,
+        );
+      }
+      expect(totals()).toEqual({});
+
+      // A relegated rider is still in the race and can score the final sprint.
+      setStatus("11", "REL");
+      expect((await save(["11", "12", "13", "14", "15"], 0)).statusCode).toBe(200);
+      expect(totals()).toMatchObject({ "11": 10, "12": 6, "13": 4, "14": 2, "15": 0 });
+
+      // Saved first, then disqualified: the rest can still be corrected, and the points move up.
+      setStatus("11", "DSQ");
+      const corrected = await save(["11", "13", "12", "14", "15"], 1);
+      expect(corrected.statusCode).toBe(200);
+      expect(FinalLapOrderWriteResponseSchema.parse(corrected.json()).finalSprintEntryIds).toEqual(
+        ["13", "12", "14", "15"].map((n) => r[n]),
+      );
+      expect(totals()).toMatchObject({ "11": 0, "13": 10, "12": 6, "14": 4, "15": 2 });
+
+      // Once taken out, the rider cannot come back while out of the race.
+      expect((await save(["13", "12", "14", "15"], 2)).statusCode).toBe(200);
+      expect((await save(["11", "13", "12", "14", "15"], 3)).statusCode).toBe(422);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
   it("places WBC riders last in the stored results, the rider withdrawn first lowest (#467)", async () => {
     const { app, db, race, riders: r, pc } = await setup();
     try {

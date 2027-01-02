@@ -475,7 +475,7 @@ The scoring engine is a pure TypeScript module with no I/O, fully unit-tested wi
 - **Tiebreaker (21 Dec):** if two riders finish on the same total points, the rider placed higher across the line on the final lap wins the position.
 - **Therefore V1 must capture every rider's position across the line on the final lap**, not just the top four sprint places. If the final-lap order is incomplete, the race cannot move to `provisional` without a warning, and ties that cannot be resolved are flagged for the commissaires (**proposed default**).
 - One judge calls all four sprint places on a single form (V1).
-- **The final sprint is not entered separately (decided 24 Dec 2026).** The judge enters the final-lap order once, and its first four riders score the final sprint. The two can then never disagree. The points show as soon as the first four riders are saved.
+- **The final sprint is not entered separately (decided 24 Dec 2026).** The judge enters the final-lap order once, and its first four riders score the final sprint. The two can then never disagree. The points show as soon as the first four riders are saved. Only riders still on track count: a rider with DNS, WD, DNQ, DNF, DSQ or WBC cannot be added to the order (422 `rider_out_of_race`). One saved before leaving the race may stay in it, but scores no final sprint points, and the next riders move up (#496).
 - Lap gains and losses: recorded by the Judge Referee (maintainer's understanding, to confirm) with PC override (**proposed default** until confirmed).
 - Winner's time is optional in V1.
 - Riders with DNS, WD or DNQ do not appear in the result order. DNF and DSQ riders are listed after placed riders without a place. WBC riders take the last position still available on the track (section 4.5).

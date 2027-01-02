@@ -683,6 +683,36 @@ describe("WBC in a Points Race keeps points but places after on-track riders", (
   });
 });
 
+describe("final sprint skips riders out of the race (#496)", () => {
+  it.each(["DNS", "WD", "DNQ", "DNF", "DSQ", "WBC"] as const)(
+    "%s left first in the final-lap order scores nothing and shifts no award",
+    (status) => {
+      const ids = ["x", "1", "2", "3", "4", "5"];
+      const { results } = scoreRace(
+        baseInput({
+          startList: ids.map((id) => entry(id, "elite-men", id === "x" ? status : null)),
+          finalLapOrder: ids.map((entryId, i) => ({ entryId, position: i + 1 })),
+        }),
+      );
+      const points = Object.fromEntries(results.map((r) => [r.entryId, r.totalPoints]));
+      expect(points).toEqual({ x: 0, "1": 10, "2": 6, "3": 4, "4": 2, "5": 0 });
+    },
+  );
+
+  it("a relegated rider still scores the final sprint", () => {
+    const { results } = scoreRace(
+      baseInput({
+        startList: [entry("r", "elite-men", "REL", { relToPlace: 2 }), entry("1", "elite-men")],
+        finalLapOrder: [
+          { entryId: "r", position: 1 },
+          { entryId: "1", position: 2 },
+        ],
+      }),
+    );
+    expect(results.find((r) => r.entryId === "r")?.totalPoints).toBe(10);
+  });
+});
+
 describe("review fixes — provincial records by rider province", () => {
   const recordMs = 110_000;
 

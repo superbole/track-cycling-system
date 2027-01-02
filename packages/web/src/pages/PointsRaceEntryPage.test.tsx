@@ -329,6 +329,18 @@ describe("PointsRaceEntryPage", () => {
     expect(screen.getByTestId("final-missing").textContent).not.toContain("#1");
   });
 
+  it("marks a saved rider who has since left the race in the final-lap order (#496)", async () => {
+    setup("pc", "racing", undefined, {
+      ...startList,
+      entries: startList.entries.map((row, i) => (i === 0 ? { ...row, status: "DSQ" } : row)),
+    });
+    vi.mocked(api.fetchPointsRace).mockResolvedValue(points(riderIds.slice(0, 2)));
+    expect((await screen.findByTestId("final-row-1")).textContent).toContain(
+      "(DSQ, no final sprint points)",
+    );
+    expect(screen.getByTestId("final-row-2").textContent).not.toContain("no final sprint points");
+  });
+
   it("asks for a reason in a reopened race and sends it with every change (#482)", async () => {
     vi.mocked(api.putSprint).mockResolvedValue({} as never);
     vi.mocked(api.createLapEvent).mockRejectedValueOnce(new TypeError("Failed to fetch"));
