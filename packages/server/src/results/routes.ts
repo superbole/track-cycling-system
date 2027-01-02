@@ -7,6 +7,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { ResolveAuth } from "../auth/index.js";
 import { auditActorFromOfficialRequest } from "../audit/request-actor.js";
 import type { SqliteDatabase } from "../db/open.js";
+import { canViewCsaId } from "../entries/privacy.js";
 import { sendApiError, validateRequest } from "../http/index.js";
 import { createRbacGuards } from "../rbac/index.js";
 import {
@@ -60,7 +61,12 @@ export async function registerResultsRoutes(
         return sendApiError(reply, 403, "forbidden", "Race is outside your meeting scope");
       }
       try {
-        return reply.send(RaceResultsResponseSchema.parse(buildRaceResultsResponse(db, race.id)));
+        const body = buildRaceResultsResponse(db, race.id);
+        // The skipped-province note is for officials, never the live screen (SPEC.md 4.4, #574).
+        if (!canViewCsaId(request.rbac?.roles ?? [])) {
+          delete body.recordCheck.provincialMessage;
+        }
+        return reply.send(RaceResultsResponseSchema.parse(body));
       } catch (error) {
         if (error instanceof RaceWriteError) {
           return sendApiError(reply, error.status, error.code, error.message);
