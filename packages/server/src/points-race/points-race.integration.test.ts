@@ -1197,8 +1197,27 @@ describe("Combined Points Race stores split results (issue #36)", () => {
       body = await results();
       expect(body.resultsVersion).toBe(version + 1);
 
+      // Reopening works the race out again from the categories as they are now (#511).
+      for (const [categoryId, place] of [
+        ["elite-men", null],
+        ["u23-men", 1],
+      ] as const) {
+        setStatus("official");
+        db.prepare(`UPDATE Entry SET category_id = ? WHERE id = ?`).run(categoryId, ids["33"]);
+        const before = (await results()).resultsVersion;
+        const res = await app.inject({
+          method: "POST",
+          url: `${base}/reopen`,
+          headers: { cookie: pc, [IDEMPOTENCY_KEY_HEADER]: key() },
+          payload: { reason: "Old category split" },
+        });
+        expect(res.statusCode).toBe(200);
+        body = await results();
+        expect(body.resultsVersion).toBe(before + 1);
+        expect(body.overall.find((r) => r.raceNumber === "33")?.subClassificationPlace).toBe(place);
+      }
+
       // A reopened race counts as started: only the PC may change the list.
-      setStatus("corrected");
       const denied = await saveList(["31", "33"], secretary);
       expect(denied.statusCode).toBe(409);
       expect(ApiErrorResponseSchema.parse(denied.json()).error.code).toBe(

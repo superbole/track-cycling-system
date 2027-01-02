@@ -9,7 +9,7 @@ import type { SqliteDatabase } from "../db/open.js";
 import { RaceWriteError } from "../races/errors.js";
 import { getRaceById } from "../races/store.js";
 import { applyRecordMapping, loadScoringRecords } from "./scoring-records.js";
-import { replaceRaceResults } from "./store.js";
+import { replaceRaceResults, type BumpVersion } from "./store.js";
 
 /** Race states in which Scratch and 1500m results are stored and rescored. */
 const RESCORE_STATUSES = new Set(["racing", "provisional", "corrected"]);
@@ -22,13 +22,13 @@ const RESCORE_STATUSES = new Set(["racing", "provisional", "corrected"]);
  * loaded, the flag is `none`. Call inside the write's transaction.
  *
  * `bumpVersion: false` when the caller already bumped `results_version`.
- * Returns false (and writes nothing) for Points Races and for races that
- * are not racing, provisional or corrected.
+ * Returns false (and writes nothing) for Points Races, for races that are not
+ * racing, provisional or corrected, and for `"if-changed"` with the same result.
  */
 export function recomputeFinishOrderRaceResults(
   db: SqliteDatabase,
   raceId: string,
-  options: { bumpVersion: boolean },
+  options: { bumpVersion: BumpVersion },
 ): boolean {
   const race = getRaceById(db, raceId);
   if (!race) throw new RaceWriteError("not_found", 404, "Race not found");
@@ -112,15 +112,15 @@ export function recomputeFinishOrderRaceResults(
     winnerTimeMs: race.discipline === "1500m" ? (overall?.timeMs ?? null) : null,
     records: race.discipline === "1500m" ? loadScoringRecords(db, race.meetingId) : [],
   };
-  replaceRaceResults(db, raceId, scoreRace(input).results, options);
-  return true;
+  return replaceRaceResults(db, raceId, scoreRace(input).results, options);
 }
 
 /**
  * Rescore a meeting's Scratch and 1500m races after its records or record mapping changed, so
  * stored record flags match them (SPEC.md 4.4). Official and cancelled races are left alone, and
- * so are races with nothing entered yet. Call inside the write's transaction.
- * Returns the event numbers of the rescored races.
+ * so are races with nothing entered yet. Only a race whose result changed gets a new
+ * `results_version`. Call inside the write's transaction.
+ * Returns the event numbers of the races whose result changed.
  */
 export function rescoreRacesAfterRecordsChange(db: SqliteDatabase, meetingId: string): number[] {
   const races = db
@@ -132,6 +132,6 @@ export function rescoreRacesAfterRecordsChange(db: SqliteDatabase, meetingId: st
     )
     .all(meetingId) as Array<{ id: string; eventNo: number }>;
   return races
-    .filter((race) => recomputeFinishOrderRaceResults(db, race.id, { bumpVersion: true }))
+    .filter((race) => recomputeFinishOrderRaceResults(db, race.id, { bumpVersion: "if-changed" }))
     .map((race) => race.eventNo);
 }

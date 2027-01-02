@@ -2,6 +2,7 @@ import type { SqliteDatabase } from "../db/open.js";
 import { isOpenForResults, recomputePointsRaceResults } from "../points-race/store.js";
 import { getRaceById } from "../races/store.js";
 import { recomputeFinishOrderRaceResults } from "./recompute.js";
+import type { BumpVersion } from "./store.js";
 
 /** True once the race has stored results, so a change elsewhere can leave them stale. */
 export function hasStoredResults(db: SqliteDatabase, raceId: string): boolean {
@@ -11,12 +12,13 @@ export function hasStoredResults(db: SqliteDatabase, raceId: string): boolean {
 /**
  * Rescore one race of any discipline from everything stored. Does nothing unless the race is
  * racing, provisional or corrected. Pass `bumpVersion: false` when the caller already raised
- * `results_version`. Call inside the write's transaction.
+ * `results_version`, and `"if-changed"` to raise it only for a different result.
+ * Call inside the write's transaction.
  */
 export function rescoreRace(
   db: SqliteDatabase,
   raceId: string,
-  options: { bumpVersion: boolean },
+  options: { bumpVersion: BumpVersion },
 ): void {
   const race = getRaceById(db, raceId);
   if (!race) return;
