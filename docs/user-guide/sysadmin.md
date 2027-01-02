@@ -66,7 +66,7 @@ The Docker image defines a `HEALTHCHECK` against the same path. Compose publishe
 - The database uses SQLite **WAL** mode via `better-sqlite3` (SPEC.md 2.2). Foreign keys are on.
 - Data lives on the named volume `tcs-data` at `/data` in Docker, or under `TCS_DATA_DIR` for bare Node.
 - Numbered migrations run on start. Upgrades take an automatic pre-migration backup first.
-- Automatic snapshots: every 15 minutes while a meeting is open, and before upgrades; kept under `$TCS_DATA_DIR/backups` (last 48). Snapshots use SQLite's online backup API so they stay consistent in WAL mode. Sign-off snapshots are not implemented yet (tracked in #43 once #38 lands).
+- Automatic snapshots: every 15 minutes while a meeting is open, after every sign-off, and before upgrades; kept under `$TCS_DATA_DIR/backups` (last 48). Snapshots use SQLite's online backup API so they stay consistent in WAL mode.
 - Each backup bundle includes the SQLite snapshot, the QR signing key and the session secret (file mode 600). Prefer an encrypted USB for the second copy.
 
 ### Manual backup / restore
@@ -89,24 +89,24 @@ Revocations from the database being replaced are carried over so revoked tokens 
 
 ### Backup warnings on Admin home
 
-Admin home (`/admin`) shows a red **Backup warning** box when backups are not safely on the second disk. The server checks at start-up and after every automatic backup. The state is kept in memory, so it resets when the server restarts and is re-checked at once.
+Admin home (`/admin`) shows a red **Backup warning** box when backups are not safely on the second disk. The server checks at start-up, after every automatic or sign-off backup, and after **Back up now**. The state is kept in memory, so it resets when the server restarts and is re-checked at once.
 
 | Warning | Meaning | What to do |
 |---|---|---|
 | `TCS_BACKUP_DIR` is unset (local mode only) | Backups exist only on the laptop; losing the laptop loses them. | Set `TCS_BACKUP_DIR` to the second disk and restart. |
-| `TCS_BACKUP_DIR` is missing | The folder does not exist (USB not plugged in or not mounted). The app does not create it. | Plug in and mount the drive, then wait for the next backup (up to 15 minutes) or run `npm run backup`. |
-| Secondary backup copy failed | The copy to the second disk raised an error (full, read-only, permissions). | Read the message, fix the disk, then back up again. |
+| `TCS_BACKUP_DIR` is missing | The folder does not exist (USB not plugged in or not mounted). The app does not create it. | Plug in and mount the drive, then tap **Back up now**. |
+| Secondary backup copy failed | The copy to the second disk raised an error (full, read-only, permissions). | Read the message, fix the disk, then tap **Back up now**. |
 | `TCS_BACKUP_DIR` is on the same disk as `TCS_DATA_DIR` | Both copies would be lost together. | Use a different physical disk. |
-| Automatic backup failed | Even the local snapshot failed. | Check free space and the server log. |
+| Automatic backup failed | Even the local snapshot failed. | Check free space and the server log, then tap **Back up now**. |
 | Could not read backup status | Admin home could not ask the server. | Reload; check the server is running. |
 
-The warning clears after the next backup that reaches the second disk. Automatic backups only run while a meeting is open, so a warning can stay until then or until you run `npm run backup` by hand. Treat any warning as a stop-and-fix before race day.
+The warning clears after the next backup that reaches the second disk. Tap **Back up now** on Admin home to try at once; the same box shows when the last backup and the last second-disk copy were made. A backup made with `npm run backup` is just as good, but it runs outside the server, so it does not clear the warning. Treat any warning as a stop-and-fix before race day.
 
 ### Restore drill on a spare laptop
 
 Run this at the dry run, before race day, with the real spare laptop and the real second disk. Use synthetic or test meeting data only.
 
-1. On the main laptop, open Admin home and confirm there is no backup warning. Make a small change, then run `npm run backup` (Docker: `docker compose exec tcs npm run backup`).
+1. On the main laptop, open Admin home and confirm there is no backup warning. Make a small change, then tap **Back up now** and check that **Last copy on the second disk** shows the time just now.
 2. Unplug the second disk and plug it into the spare laptop. Confirm the newest bundle folder (a UTC timestamp) holds `tcs.sqlite`, `qr_signing_key`, `session_secret` and `manifest.json`.
 3. On the spare, install the app as in Option 2 below, with the **same `TCS_PUBLIC_URL`** (the same address and port) and the spare's **own** local CA already trusted on the phones (see Local HTTPS, step 10). Start it once so `/data` exists, then stop it.
 4. Restore the bundle: `npm run restore -- <path-to-bundle>` (Docker: mount the disk, then `docker compose exec tcs npm run restore -- /backup/<timestamp>`).

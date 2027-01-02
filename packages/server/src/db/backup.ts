@@ -250,7 +250,7 @@ export type ActiveMeetingBackupScheduler = {
 
 /**
  * Snapshot every 15 minutes while at least one meeting is open (`closed_at` IS NULL).
- * Sign-off-triggered backups call `createBackup` directly from that flow later.
+ * Sign-off and "Back up now" call `createBackup` directly.
  */
 export function startMeetingBackupScheduler(options: {
   paths: DataPaths;

@@ -104,7 +104,7 @@ const resolveAuth = createResolveAuth({
 const backupStatus = createBackupStatusTracker(paths);
 
 const app = await buildApp({
-  getBackupStatus: () => backupStatus.get(),
+  backupStatus,
   ...(config.webDistPath === undefined ? {} : { webDistPath: config.webDistPath }),
   db,
   resolveAuth,

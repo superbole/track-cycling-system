@@ -5,12 +5,7 @@ import type { KeyObject } from "node:crypto";
 import cookie from "@fastify/cookie";
 import rateLimit from "@fastify/rate-limit";
 import fastifyStatic from "@fastify/static";
-import {
-  APP_VERSION,
-  HealthResponseSchema,
-  apiErrorResponse,
-  type BackupStatusResponse,
-} from "@tcs/shared";
+import { APP_VERSION, HealthResponseSchema, apiErrorResponse } from "@tcs/shared";
 import Fastify, { type FastifyInstance } from "fastify";
 import { registerAuditRoutes } from "./audit/index.js";
 import {
@@ -20,7 +15,7 @@ import {
   type ResolveAuth,
 } from "./auth/index.js";
 import type { SqliteDatabase } from "./db/open.js";
-import type { DataPaths } from "./db/paths.js";
+import type { BackupStatusTracker, DataPaths } from "./db/index.js";
 import { registerEntryRoutes } from "./entries/index.js";
 import { LiveHub, registerLiveRoutes } from "./live/index.js";
 import { registerRecordRoutes } from "./records/index.js";
@@ -78,7 +73,8 @@ export type BuildAppOptions = {
   /** Test hook: SSE heartbeat period in ms (default 15 000). */
   liveHeartbeatIntervalMs?: number;
   /** Backup health for GET /api/v1/admin/backup/status. */
-  getBackupStatus?: () => BackupStatusResponse;
+  /** Backup health for the System Admin; every backup the app takes reports to it. */
+  backupStatus?: BackupStatusTracker;
 };
 
 const NOT_FOUND_BODY = apiErrorResponse("not_found", "Not found");
@@ -168,7 +164,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         qrPrivateKey,
         ...(options.dataPaths !== undefined ? { dataPaths: options.dataPaths } : {}),
         ...(options.onWiped !== undefined ? { onWiped: options.onWiped } : {}),
-        getBackupStatus: options.getBackupStatus,
+        backupStatus: options.backupStatus,
       });
 
       await registerOfficialRoutes(app, {
@@ -204,7 +200,11 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
 
     await registerPointsRaceRoutes(app, routeOpts);
 
-    await registerSignOffRoutes(app, { ...routeOpts, dataPaths: options.dataPaths });
+    await registerSignOffRoutes(app, {
+      ...routeOpts,
+      dataPaths: options.dataPaths,
+      backupStatus: options.backupStatus,
+    });
 
     await registerRecordRoutes(app, routeOpts);
 
