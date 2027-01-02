@@ -37,6 +37,21 @@ describe("theme tokens", () => {
     expect(stylesCss.match(/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/g)).toBeNull();
   });
 
+  it("spacing in styles.css uses a token wherever one has that value (#358)", () => {
+    const sizes = new Map(
+      [...tokens()]
+        .filter(([name]) => /^--space-\d$/.test(name))
+        .map(([name, size]) => [size, name]),
+    );
+    expect(sizes.size).toBe(6);
+    const spacing = /^\s*(?:padding|margin|gap|row-gap|column-gap)(?:-[a-z-]+)?:([^;]*);/gm;
+    const literals = [...stylesCss.matchAll(spacing)].flatMap(
+      (m) => m[1]!.match(/(?<![\w.-])[\d.]+rem\b/g) ?? [],
+    );
+    for (const size of literals)
+      expect(sizes.get(size), `use var(${sizes.get(size)})`).toBeUndefined();
+  });
+
   it("every var() used in styles.css is defined", () => {
     const map = tokens();
     const used = new Set([...stylesCss.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]!));
