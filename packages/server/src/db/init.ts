@@ -11,6 +11,7 @@ import type { DataPaths } from "./paths.js";
 import { resolveDataPaths } from "./paths.js";
 import { backfillLiveScreenOfficials } from "../auth/meetings.js";
 import { ensureQrSigningKey } from "../auth/keys.js";
+import { interruptedRestoreWarning } from "./interrupted-restore.js";
 import { ensureSessionSecret } from "./secrets.js";
 
 export type InitDatabaseResult = {
@@ -18,6 +19,8 @@ export type InitDatabaseResult = {
   paths: DataPaths;
   migrateResult: MigrateResult;
   secondaryBackupWarning: string | undefined;
+  /** Set when an interrupted restore left an empty database. */
+  restoreWarning: string | undefined;
 };
 
 export type InitDatabaseOptions = {
@@ -53,6 +56,7 @@ export async function initDatabase(options: InitDatabaseOptions = {}): Promise<I
       backedUp: migrateResult.backedUp,
     },
     secondaryBackupWarning: migrateResult.backupWarning,
+    restoreWarning: interruptedRestoreWarning(paths, db),
   };
 }
 

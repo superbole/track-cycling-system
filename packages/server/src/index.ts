@@ -65,6 +65,9 @@ try {
   paths = opened.paths;
   migrateResult = opened.migrateResult;
   secondaryBackupWarning = opened.secondaryBackupWarning;
+  if (opened.restoreWarning) {
+    console.error(opened.restoreWarning);
+  }
 } catch (error) {
   serverLock.release();
   throw error;

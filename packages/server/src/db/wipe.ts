@@ -23,6 +23,7 @@ function isWipeableLeftover(name: string): boolean {
   return (
     name.startsWith(".restore-staging-") ||
     name.startsWith(`${DB_FILENAME}.damaged-`) ||
+    name.startsWith(`${DB_FILENAME}.replaced-`) ||
     name.startsWith(`${DB_FILENAME}-wal.damaged-`) ||
     name.startsWith(`${DB_FILENAME}-shm.damaged-`) ||
     name.startsWith(RESTORE_REQUEST_FILENAME) ||

@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  renameSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -13,6 +14,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { createMeeting } from "../auth/index.js";
 import {
   createBackup,
   defaultMigrationsDir,
@@ -1132,6 +1134,40 @@ describe("backup and restore", () => {
     expect(paths.mode).toBe("cloud");
     expect(paths.secondaryBackupDir).toBe("/mnt/usb");
     expect(paths.dbPath).toBe(path.join(path.resolve(root), "tcs.sqlite"));
+  });
+
+  it("warns when an interrupted restore left an empty database (#106)", async () => {
+    const root = makeTempDir();
+    const paths = makePaths(root);
+    const first = await initDatabase({ paths });
+    expect(first.restoreWarning).toBeUndefined();
+    createMeeting(first.db, {
+      name: "Synthetic Meeting",
+      startDate: "2001-01-01",
+      endDate: "2001-01-01",
+      venue: "Synthetic Velodrome",
+      trackLengthM: 250,
+      level: "national",
+    });
+    const before = await createBackup({ paths, db: first.db });
+    first.db.close();
+
+    // The power goes between the two renames in restore.
+    const replaced = `${paths.dbPath}.replaced-${path.basename(before.bundlePath)}`;
+    renameSync(paths.dbPath, replaced);
+
+    // Also on a later start, when the empty database already exists.
+    for (let start = 0; start < 2; start += 1) {
+      const { db, restoreWarning } = await initDatabase({ paths });
+      db.close();
+      expect(restoreWarning).toContain(replaced);
+      expect(restoreWarning).toContain(`npm run restore -- ${before.bundlePath}`);
+    }
+
+    await restoreFromBackup({ paths, bundlePath: before.bundlePath });
+    const { db, restoreWarning } = await initDatabase({ paths });
+    expect(restoreWarning).toBeUndefined();
+    db.close();
   });
 
   it("prunes the second backup location to the same retention", async () => {

@@ -306,6 +306,7 @@ describe("POST /api/v1/admin/wipe", () => {
       const { token, officialSession } = await seed(db, keys);
       await createBackup({ paths, db });
       writeFileSync(path.join(paths.dataDir, "tcs.sqlite.damaged-20260101T000000Z"), "old");
+      writeFileSync(path.join(paths.dataDir, "tcs.sqlite.replaced-20260101T000000Z"), "old");
       mkdirSync(path.join(paths.dataDir, ".restore-staging-x"));
       expect(readdirSync(paths.backupsDir).length).toBeGreaterThan(0);
       const secondaryBefore = readdirSync(secondary!);
@@ -354,6 +355,9 @@ describe("POST /api/v1/admin/wipe", () => {
       expect(existsSync(paths.qrSigningKeyPath)).toBe(false);
       expect(existsSync(paths.sessionSecretPath)).toBe(false);
       expect(existsSync(path.join(paths.dataDir, "tcs.sqlite.damaged-20260101T000000Z"))).toBe(
+        false,
+      );
+      expect(existsSync(path.join(paths.dataDir, "tcs.sqlite.replaced-20260101T000000Z"))).toBe(
         false,
       );
       expect(existsSync(path.join(paths.dataDir, ".restore-staging-x"))).toBe(false);
