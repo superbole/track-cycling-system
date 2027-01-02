@@ -12,18 +12,24 @@ HOST_PORT="${TCS_SMOKE_PORT:-18080}"
 VOLUME_NAME="${TCS_SMOKE_VOLUME:-tcs-ci-smoke-data}"
 HEALTH_URL="http://127.0.0.1:${HOST_PORT}/api/v1/health"
 READY_TIMEOUT_SEC="${TCS_SMOKE_TIMEOUT:-90}"
+HEALTH_FILE="$(mktemp)"
 
 cleanup() {
   docker rm -f "$CONTAINER_NAME" >/dev/null 2>&1 || true
   docker volume rm -f "$VOLUME_NAME" >/dev/null 2>&1 || true
 }
-trap cleanup EXIT
+trap 'cleanup; rm -f "$HEALTH_FILE"' EXIT
 
 echo "==> Building ${IMAGE_TAG}"
 docker build -t "$IMAGE_TAG" .
 
 echo "==> Starting container on port ${HOST_PORT}"
 cleanup
+# Checked after the cleanup, so a container left by an earlier run does not count.
+if (exec 3<>"/dev/tcp/127.0.0.1/${HOST_PORT}") 2>/dev/null; then
+  echo "Port ${HOST_PORT} is already in use. Choose another: TCS_SMOKE_PORT=18081 $0" >&2
+  exit 1
+fi
 docker volume create "$VOLUME_NAME" >/dev/null
 docker run -d \
   --name "$CONTAINER_NAME" \
@@ -38,7 +44,7 @@ docker run -d \
 
 echo "==> Waiting for ${HEALTH_URL}"
 deadline=$((SECONDS + READY_TIMEOUT_SEC))
-until curl -fsS "$HEALTH_URL" >/tmp/tcs-smoke-health.json 2>/dev/null; do
+until curl -fsS "$HEALTH_URL" >"$HEALTH_FILE" 2>/dev/null; do
   if (( SECONDS >= deadline )); then
     echo "Timed out waiting for health endpoint" >&2
     docker logs "$CONTAINER_NAME" >&2 || true
@@ -52,9 +58,9 @@ until curl -fsS "$HEALTH_URL" >/tmp/tcs-smoke-health.json 2>/dev/null; do
   sleep 2
 done
 
-python3 - <<'PY'
+python3 - "$HEALTH_FILE" <<'PY'
 import json, sys
-with open("/tmp/tcs-smoke-health.json", encoding="utf-8") as fh:
+with open(sys.argv[1], encoding="utf-8") as fh:
     payload = json.load(fh)
 if payload.get("status") != "ok":
     print("Unexpected health payload:", payload, file=sys.stderr)
