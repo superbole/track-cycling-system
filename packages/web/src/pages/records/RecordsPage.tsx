@@ -142,9 +142,7 @@ export function RecordsPage({ meetingId }: RecordsPageProps) {
       {phase.kind === "ready" && records ? (
         <section className="status">
           <h2 className="status__heading">Imported records</h2>
-          {records.records.length === 0 ? (
-            <p className="status__body">No records imported yet.</p>
-          ) : records.allLocked ? (
+          {records.records.length === 0 ? null : records.allLocked ? (
             <p className="status__body">All records are locked for this meeting.</p>
           ) : (
             <p className="status__body">Records are unlocked until the PC locks them.</p>

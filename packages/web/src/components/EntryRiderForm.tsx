@@ -318,6 +318,15 @@ export function EntryRiderForm({
       fail(nationalIdError);
       return;
     }
+    // The browser accepts a name made of spaces; the server does not.
+    if (values.firstName.trim() === "") {
+      fail({ field: "firstName", message: "Enter a first name." });
+      return;
+    }
+    if (values.lastName.trim() === "") {
+      fail({ field: "lastName", message: "Enter a last name." });
+      return;
+    }
     if (values.events.length === 0) {
       fail({ field: "events", message: "Select at least one event" });
       return;
