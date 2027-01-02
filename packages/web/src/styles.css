@@ -382,6 +382,11 @@ body {
   white-space: nowrap;
 }
 
+.programme-col-actions .button + .button,
+.programme-move-button + .programme-move-button {
+  margin-left: var(--space-2);
+}
+
 @media (max-width: 640px) {
   .programme-races .entries-table thead {
     display: none;
@@ -403,13 +408,12 @@ body {
     background: var(--surface-solid);
   }
 
+  /* Label on the left; everything in the cell, however many items, in the column beside it. */
   .programme-races .entries-table td {
-    display: grid;
-    grid-template-columns: minmax(5.5rem, 38%) 1fr;
-    gap: var(--space-2);
-    align-items: start;
+    position: relative;
+    min-height: 2.5rem;
     border-bottom: 1px solid var(--line-faint);
-    padding: var(--space-2) 0.65rem;
+    padding: var(--space-2) 0.65rem var(--space-2) 6.75rem;
   }
 
   .programme-races .entries-table td:last-child {
@@ -418,6 +422,9 @@ body {
 
   .programme-races .entries-table td::before {
     content: attr(data-label);
+    position: absolute;
+    left: 0.65rem;
+    top: var(--space-3);
     font-size: 0.72rem;
     font-weight: 600;
     text-transform: uppercase;
@@ -436,9 +443,13 @@ body {
     width: 100%;
   }
 
+  .programme-races .programme-col-actions {
+    white-space: normal;
+  }
+
   .programme-races .programme-col-actions .button {
     width: 100%;
-    margin-bottom: 0.35rem;
+    margin: 0 0 0.35rem;
   }
 }
 
@@ -780,6 +791,11 @@ body {
 
 .shell--wide {
   max-width: 48rem;
+}
+
+/* Pages built around a wide table use the room a laptop or big screen has. */
+.shell--table {
+  max-width: 80rem;
 }
 
 .import-actions {
