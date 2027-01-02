@@ -7,6 +7,7 @@ import {
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { LiveContext } from "../live/liveContext";
 import { RaceFinishOrderPage } from "./RaceFinishOrderPage";
 
 const meetingId = "00000000-0000-4000-8000-0000000000aa";
@@ -133,6 +134,24 @@ describe("RaceFinishOrderPage", () => {
     const call = vi.mocked(api.putFinishOrder).mock.calls[0]!;
     expect(call[1].entries.map((row) => row.position)).toEqual([1, 2, 2, 4]);
     expect(call[3]).toBe(0);
+  });
+
+  it("sends nothing while offline and keeps the draft (#509)", async () => {
+    mockLoad(judge);
+    const user = userEvent.setup();
+    render(
+      <LiveContext.Provider
+        value={{ status: "offline", writesBlocked: true, subscribe: () => () => undefined }}
+      >
+        <RaceFinishOrderPage meetingId={meetingId} raceId={raceId} />
+      </LiveContext.Provider>,
+    );
+    await user.click(await screen.findByTestId(`finish-order-add-${ids[0]}`));
+    const save = screen.getByTestId("finish-order-save");
+    expect(save).toBeDisabled();
+    await user.click(save);
+    expect(api.putFinishOrder).not.toHaveBeenCalled();
+    expect(screen.queryByTestId(`finish-order-add-${ids[0]}`)).toBeNull();
   });
 
   it("asks for the reason once the race turns out to be reopened (#482)", async () => {

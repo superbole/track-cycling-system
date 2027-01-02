@@ -262,6 +262,10 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
     if (page.kind !== "ok" || !draft || !canEditRows) {
       return;
     }
+    if (writesBlocked) {
+      showToolbarError("Offline — not saved. Nothing was sent.");
+      return;
+    }
     if (reasonMissing) {
       setToolbarError(CORRECTION_REASON_MISSING);
       focusCorrectionReason();
@@ -307,6 +311,10 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
 
   const toggleClose = async (close: boolean) => {
     if (page.kind !== "ok" || !canCloseOpen) {
+      return;
+    }
+    if (writesBlocked) {
+      showToolbarError("Offline — not saved. Nothing was sent.");
       return;
     }
     if (close && dirty) {
@@ -360,6 +368,10 @@ export function StartListPage({ meetingId, raceId }: StartListPageProps) {
       return;
     }
     if (!canChangeRiderStatus(roles, row.status, nextStatus, page.race.status)) {
+      return;
+    }
+    if (writesBlocked) {
+      setRowError({ entryId: row.entryId, message: "Offline — not saved. Nothing was sent." });
       return;
     }
     if (reasonMissing) {

@@ -379,6 +379,10 @@ export function RaceFinishOrderPage({ meetingId, raceId }: RaceFinishOrderPagePr
     setNotice(null);
     setOfferAcknowledge(false);
     setOrderNotConfirmed(false);
+    if (writesBlocked) {
+      setOrderError("Offline — not saved. Nothing was sent.");
+      return;
+    }
     if (reasonMissing(setOrderError)) return;
     setPending(true);
     try {
@@ -417,6 +421,10 @@ export function RaceFinishOrderPage({ meetingId, raceId }: RaceFinishOrderPagePr
     setTimeError(null);
     setNotice(null);
     setTimeNotConfirmed(false);
+    if (writesBlocked) {
+      setTimeError("Offline — not saved. Nothing was sent.");
+      return;
+    }
     if (reasonMissing(setTimeError)) return;
     const overallMs = overallText.trim() === "" ? null : parseWinnerTime(overallText);
     if (overallText.trim() !== "" && overallMs === null) {
@@ -467,6 +475,10 @@ export function RaceFinishOrderPage({ meetingId, raceId }: RaceFinishOrderPagePr
   const moveToProvisional = async (acknowledgeWarnings: boolean) => {
     setStatusError(null);
     setNotice(null);
+    if (writesBlocked) {
+      setStatusError("Offline — not saved. Nothing was sent.");
+      return;
+    }
     setPending(true);
     try {
       const updated = await updateRaceStatus(
