@@ -167,7 +167,9 @@ export async function registerLiveRoutes(
   ];
 
   registerPublishHook(app, options);
-  app.addHook("onClose", async () => {
+  // Before the HTTP server drains, not after: an open stream never ends by itself, so `onClose`
+  // would wait for it until the container is killed (#41).
+  app.addHook("preClose", async () => {
     options.hub.closeAll();
   });
 
