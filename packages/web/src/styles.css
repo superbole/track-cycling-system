@@ -96,6 +96,10 @@ body {
   color: var(--muted);
 }
 
+.status__body + .button {
+  margin-top: var(--space-3);
+}
+
 .status__body--error {
   color: var(--error);
 }

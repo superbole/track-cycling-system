@@ -1001,6 +1001,13 @@ export async function fetchBackupStatus(): Promise<BackupStatusResponse> {
   );
 }
 
+/** Take a backup now (System Admin) and return the new backup status. */
+export async function createBackupNow(): Promise<BackupStatusResponse> {
+  return requestJson("/api/v1/admin/backup", { method: "POST" }, (data) =>
+    BackupStatusResponseSchema.parse(data),
+  );
+}
+
 /** 409 from sign-off: the results changed under the official, or gaps need confirming. */
 export type SignOffConflictError =
   | (ApiError & { code: "results_version_conflict"; results: RaceResultsResponse })

@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { BackupStatusResponseSchema, IDEMPOTENCY_KEY_HEADER } from "@tcs/shared";
@@ -6,7 +6,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import * as qrSvg from "./qr-svg.js";
 import { listAuditEntries } from "../audit/index.js";
 import { buildApp } from "../app.js";
-import { initDatabase, resolveDataPaths, type SqliteDatabase } from "../db/index.js";
+import {
+  createBackupStatusTracker,
+  initDatabase,
+  resolveDataPaths,
+  type SqliteDatabase,
+} from "../db/index.js";
 import {
   SESSION_COOKIE_NAME,
   adminPasswordsEqual,
@@ -567,11 +572,7 @@ describe("first-run bootstrap", () => {
       adminPassword: ADMIN_PASSWORD,
       publicUrl: PUBLIC_URL,
       demoMode: false,
-      getBackupStatus: () => ({
-        warnings: [{ code: "secondary_unset", message: "TCS_BACKUP_DIR is unset" }],
-        lastBackupAt: null,
-        lastSecondaryCopyAt: null,
-      }),
+      backupStatus: createBackupStatusTracker(paths),
     });
     try {
       const anonymous = await app.inject({ method: "GET", url: "/api/v1/admin/backup/status" });
@@ -595,6 +596,67 @@ describe("first-run bootstrap", () => {
     } finally {
       await app.close();
       db.close();
+    }
+  });
+
+  it("backs up on request: clears a fixed warning, audits it, and refuses everyone else (#43)", async () => {
+    const { db, sessionSecret, paths } = await openTestDb();
+    const secondDisk = mkdtempSync(path.join(tmpdir(), "tcs-second-disk-"));
+    const keys = loadQrSigningKey(paths);
+    const dataPaths = { ...paths, secondaryBackupDir: path.join(secondDisk, "usb") };
+    const app = await buildApp({
+      db,
+      resolveAuth: createResolveAuth({ getDb: () => db, sessionSecret }),
+      sessionSecret,
+      qrPublicKey: keys.publicKey,
+      qrPrivateKey: keys.privateKey,
+      cookieSecure: false,
+      adminPassword: ADMIN_PASSWORD,
+      publicUrl: PUBLIC_URL,
+      demoMode: false,
+      dataPaths,
+      backupStatus: createBackupStatusTracker(dataPaths),
+    });
+    const url = "/api/v1/admin/backup";
+    try {
+      expect((await app.inject({ method: "POST", url })).statusCode).toBe(401);
+      const login = await app.inject({
+        method: "POST",
+        url: "/api/v1/admin/login",
+        payload: { password: ADMIN_PASSWORD },
+      });
+      const cookie = cookieHeader(
+        readSetCookieSessionId(login.headers["set-cookie"], sessionSecret),
+        sessionSecret,
+      );
+      const backUp = async () => {
+        const res = await app.inject({ method: "POST", url, headers: { cookie } });
+        expect(res.statusCode).toBe(200);
+        return BackupStatusResponseSchema.parse(res.json());
+      };
+      // USB drive not plugged in: the local backup is made, and the warning says what is missing.
+      const unplugged = await backUp();
+      expect(unplugged.warnings.map((w) => w.code)).toEqual(["secondary_missing"]);
+      expect(unplugged.lastBackupAt).not.toBeNull();
+      expect(unplugged.lastSecondaryCopyAt).toBeNull();
+
+      mkdirSync(dataPaths.secondaryBackupDir);
+      const plugged = await backUp();
+      // The test folder is on the same disk, which is a warning of its own; the copy was made.
+      expect(plugged.warnings.map((w) => w.code)).not.toContain("secondary_missing");
+      expect(plugged.lastSecondaryCopyAt).not.toBeNull();
+      expect(readdirSync(dataPaths.secondaryBackupDir)).toHaveLength(1);
+
+      const audit = db
+        .prepare(`SELECT after FROM AuditLog WHERE action = 'admin.backup' ORDER BY id`)
+        .all() as Array<{ after: string }>;
+      expect(
+        audit.map((row) => (JSON.parse(row.after) as { secondDisk: boolean }).secondDisk),
+      ).toEqual([false, true]);
+    } finally {
+      await app.close();
+      db.close();
+      rmSync(secondDisk, { recursive: true, force: true });
     }
   });
 
@@ -642,6 +704,12 @@ describe("first-run bootstrap", () => {
         headers: { cookie: cookieHeader(officialSession.id, sessionSecret) },
       });
       expect(forbidden.statusCode).toBe(403);
+      const forbiddenBackup = await app.inject({
+        method: "POST",
+        url: "/api/v1/admin/backup",
+        headers: { cookie: cookieHeader(officialSession.id, sessionSecret) },
+      });
+      expect(forbiddenBackup.statusCode).toBe(403);
 
       const login = await app.inject({
         method: "POST",

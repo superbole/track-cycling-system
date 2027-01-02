@@ -7,6 +7,7 @@ import {
   expectWithinViewportWidth,
   trackConsoleErrors,
 } from "./checks";
+import { createDraftMeeting, createEntry, createRace } from "./helpers";
 
 const { meetingId, programmeMeetingId } = JSON.parse(readFileSync(SEED_PATH, "utf8")) as SeedData;
 
@@ -152,6 +153,14 @@ test.describe("officials pages at phone and big-screen widths", () => {
   });
 
   test("rider form: Edit rider and server duplicate message (#324)", async ({ page }, testInfo) => {
+    // Its own meeting: the form only offers events once the category has a race.
+    const { meetingId } = await createDraftMeeting(
+      page.request,
+      `Rider form meeting ${testInfo.project.name}`,
+    );
+    await createRace(page.request, meetingId, { eventNo: 1, raceGroup: "Elite Men Scratch" });
+    await createEntry(page.request, meetingId, "1");
+
     const errors = trackConsoleErrors(page);
     await page.goto(`/meetings/${meetingId}/entries`);
 
