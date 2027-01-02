@@ -44,6 +44,7 @@ import {
   canShortenPublishedRace,
 } from "../lib/racePermissions";
 import { dropIndexFromPointer, dropLineForRow, moveItem } from "../lib/programmeReorder";
+import { formatLocalDateTime } from "../lib/formatTime";
 import { effectiveOfficialRoles } from "../lib/entryPermissions";
 import { officialRolesEyebrow } from "../lib/officialRoleLabels.js";
 import { loadWorkflowExtras } from "../lib/meetingWorkflowData";
@@ -790,7 +791,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
         </p>
         {page.meeting.publishedAt ? (
           <p className="status__body">
-            Published {page.meeting.publishedAt}. Distances are locked.
+            Published {formatLocalDateTime(page.meeting.publishedAt)}. Distances are locked.
           </p>
         ) : (
           <p className="status__body">Draft programme — publish to lock distances.</p>

@@ -20,6 +20,7 @@ import { RaceResultsReviewPage } from "./pages/RaceResultsReviewPage";
 import { StartListPage } from "./pages/StartListPage";
 import { WorkflowChecklist } from "./components/WorkflowChecklist";
 import { loadMeetingWorkflow } from "./lib/meetingWorkflowData";
+import { roleDisplayLabel } from "./lib/officialRoleLabels";
 import { canBuildProgramme } from "./lib/racePermissions";
 import { canManageStartList } from "./lib/startListPermissions";
 import type { WorkflowData } from "./lib/workflowGuidance";
@@ -180,7 +181,8 @@ function HomePage() {
             </p>
           ) : null}
           <p className="status__body">
-            Signed in to <strong>{session.name ?? "Official"}</strong> ({session.roles.join(", ")})
+            Signed in to <strong>{session.name ?? "Official"}</strong> (
+            {session.roles.map(roleDisplayLabel).join(", ")})
           </p>
           <p className="shell__nav">
             <a href={`/meetings/${session.meetingId}/entries`}>Entries</a>

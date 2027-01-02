@@ -1,3 +1,8 @@
+/** A stored UTC time as local date and time, for example "6 Mar 2027, 14:05". */
+export function formatLocalDateTime(iso: string): string {
+  return new Date(iso).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
+}
+
 export function formatDurationMs(timeMs: number): string {
   const totalSeconds = timeMs / 1000;
   const minutes = Math.floor(totalSeconds / 60);
