@@ -38,6 +38,15 @@ test.describe("default theme on the main officials' screens (#388)", () => {
       // Contrast and sideways scrolling are part of the shared check.
       await checkPage(page, testInfo, { name: `theme-${name}`, keyControls: [], errors });
 
+      // Small buttons are still a full tap target both ways (SPEC.md 6.5).
+      const tooSmall = await page.locator(".button--small").evaluateAll((buttons) =>
+        buttons
+          .map((button) => ({ text: button.textContent, box: button.getBoundingClientRect() }))
+          .filter(({ box }) => box.width > 0 && (box.width < 44 || box.height < 44))
+          .map(({ text, box }) => `${text} ${Math.round(box.width)}x${Math.round(box.height)}`),
+      );
+      expect(tooSmall).toEqual([]);
+
       // Only main actions are filled; the other buttons are outlined with a line that shows.
       const outlined = page.locator(".button--ghost, .button--secondary");
       const wrong = await outlined.evaluateAll((buttons) =>
