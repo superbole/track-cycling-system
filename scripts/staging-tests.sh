@@ -11,13 +11,12 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 : "${E2E_BASE_URL:?Set E2E_BASE_URL to the staging address}"
 : "${E2E_ADMIN_PASSWORD:?Set E2E_ADMIN_PASSWORD to the staging System Admin password}"
-case "$E2E_BASE_URL" in
-  https://* | http://127.0.0.1:* | http://localhost:*) ;;
-  *)
-    echo "E2E_BASE_URL must start with https:// (the admin password is sent to it)" >&2
-    exit 1
-    ;;
-esac
+# The admin password is sent here, so plain http is for this computer only. The whole address is
+# matched: http://localhost:1@other-host/ would go to other-host.
+if ! [[ $E2E_BASE_URL =~ ^(https://[^@]+|http://(localhost|127\.0\.0\.1)(:[0-9]+)?/?)$ ]]; then
+  echo "E2E_BASE_URL must start with https:// (the admin password is sent to it)" >&2
+  exit 1
+fi
 
 npm run build -w @tcs/shared >/dev/null
 exec npx playwright test --config playwright.staging.config.ts "$@"
