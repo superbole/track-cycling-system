@@ -75,24 +75,6 @@ export const RevokeTokenResponseSchema = z.object({
 
 export type RevokeTokenResponse = z.infer<typeof RevokeTokenResponseSchema>;
 
-export const PrintableQrSheetItemSchema = z.object({
-  officialId: UuidSchema,
-  personName: z.string().nullable(),
-  roles: z.array(OfficialRoleSchema),
-  isLiveScreen: z.boolean(),
-  token: IssuedTokenResponseSchema.nullable(),
-});
-
-export type PrintableQrSheetItem = z.infer<typeof PrintableQrSheetItemSchema>;
-
-export const PrintableQrSheetResponseSchema = z.object({
-  meetingId: UuidSchema,
-  meetingName: z.string(),
-  items: z.array(PrintableQrSheetItemSchema),
-});
-
-export type PrintableQrSheetResponse = z.infer<typeof PrintableQrSheetResponseSchema>;
-
 /** Most slot codes minted in one request. */
 export const MAX_SLOT_CODES_PER_MINT = 20;
 
@@ -134,3 +116,31 @@ export const MintSlotCodesResponseSchema = z.object({
 });
 
 export type MintSlotCodesResponse = z.infer<typeof MintSlotCodesResponseSchema>;
+
+/**
+ * One issued slot code. `login` is there only while the code is still unused: once a device has
+ * claimed it the code is dead and is never shown again.
+ */
+export const IssuedSlotCodeSchema = z.object({
+  id: UuidSchema,
+  officialId: UuidSchema,
+  roles: z.array(OfficialRoleSchema),
+  label: z.string().nullable(),
+  issuedAt: z.string(),
+  expiresAt: z.string(),
+  status: z.enum(["unused", "in_use", "expired"]),
+  claimedAt: z.string().nullable(),
+  lastSeenAt: z.string().nullable(),
+  login: z.object({ loginUrl: z.string().url(), qrSvg: z.string().min(1) }).nullable(),
+});
+
+export type IssuedSlotCode = z.infer<typeof IssuedSlotCodeSchema>;
+
+/** GET /api/v1/meetings/{id}/slot-codes (SPEC.md 5.1, 6.2). Revoked codes are left out. */
+export const IssuedCodesResponseSchema = z.object({
+  codes: z.array(IssuedSlotCodeSchema),
+  /** The anonymous read-only live-screen login, or null when it has no active code. */
+  liveScreen: IssuedTokenResponseSchema.nullable(),
+});
+
+export type IssuedCodesResponse = z.infer<typeof IssuedCodesResponseSchema>;

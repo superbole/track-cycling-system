@@ -28,24 +28,61 @@ test.describe("officials pages at phone and big-screen widths", () => {
     });
   });
 
-  test("officials QR sheet with Copy link and Open on this device (#321)", async ({
+  test("issued codes: generate, scan one, and show the rest again (#208)", async ({
     page,
+    browser,
+    baseURL,
   }, testInfo) => {
     const errors = trackConsoleErrors(page);
+    const { meetingId } = await createDraftMeeting(
+      page.request,
+      `Codes meeting ${testInfo.project.name}`,
+    );
     await page.goto(`/meetings/${meetingId}/officials`);
-    await page.getByTestId("open-print-sheet").click();
-    await expect(page.getByTestId("qr-sheet")).toBeVisible();
+    await page.getByLabel(/Number of slots/).fill("2");
+    await page.getByLabel("Label for slot 1").fill("Judge 1");
+    await page.getByLabel("Label for slot 2").fill("Judge 2");
+    await page.getByTestId("slot-mint").click();
+    const cards = page.getByTestId("slot-code");
+    await expect(cards).toHaveCount(2);
 
-    const copy = page.getByTestId("qr-copy-link");
-    const open = page.getByTestId("qr-open-here");
-    await expect(copy.first()).toBeVisible();
-    await expect(open.first()).toBeVisible();
+    // One phone scans the first code.
+    const link = await cards.first().getByTestId("qr-open-here").getAttribute("href");
+    const phone = await browser.newContext({
+      baseURL: baseURL!,
+      storageState: { cookies: [], origins: [] },
+    });
+    const official = await phone.newPage();
+    await official.goto(link!);
+    await expect(official).toHaveURL(/\/entries/);
+    await phone.close();
+
+    // After leaving the page, the used code has no link any more and the other one still has.
+    await page.reload();
+    await page.getByTestId("slot-show-issued").click();
+    await expect(cards).toHaveCount(2);
+    const used = cards.filter({ hasText: "Judge 1" });
+    await expect(used).toContainText("In use since");
+    await expect(used.getByTestId("qr-copy-link")).toHaveCount(0);
+    await expect(cards.filter({ hasText: "Judge 2" }).getByTestId("qr-copy-link")).toBeVisible();
 
     await checkPage(page, testInfo, {
-      name: "officials-qr-sheet",
-      keyControls: [copy, open, page.getByRole("button", { name: "Print", exact: true })],
+      name: "officials-issued-codes",
+      keyControls: [
+        page.getByTestId("qr-copy-link"),
+        page.getByTestId("slot-reissue"),
+        page.getByRole("button", { name: "Print codes" }),
+      ],
       errors,
     });
+
+    // Paper shows the unused codes only, without buttons or the form.
+    await page.emulateMedia({ media: "print" });
+    await expect(cards.filter({ hasText: "Judge 2" })).toBeVisible();
+    await expect(used).toBeHidden();
+    await expect(page.getByTestId("qr-login-actions").first()).toBeHidden();
+    await expect(page.getByTestId("slot-mint")).toBeHidden();
+    await page.emulateMedia({ media: "screen" });
   });
 
   test("rider form race number message and next free suggestion (#324)", async ({
@@ -95,19 +132,6 @@ test.describe("officials pages at phone and big-screen widths", () => {
       ],
       errors,
     });
-  });
-
-  test("QR sheet actions are hidden when printing (#321)", async ({ page }) => {
-    await page.goto(`/meetings/${meetingId}/officials`);
-    await page.getByTestId("open-print-sheet").click();
-    await expect(page.getByTestId("qr-sheet")).toBeVisible();
-    await expect(page.getByTestId("qr-copy-link").first()).toBeVisible();
-
-    await page.emulateMedia({ media: "print" });
-    await expect(page.getByTestId("qr-login-actions").first()).toBeHidden();
-    await expect(page.getByTestId("qr-copy-link").first()).toBeHidden();
-    await expect(page.getByTestId("qr-open-here").first()).toBeHidden();
-    await page.emulateMedia({ media: "screen" });
   });
 
   test("setup QR step: Copy link, Open on this device, status and warning (#321)", async ({

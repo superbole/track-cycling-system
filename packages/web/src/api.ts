@@ -25,7 +25,7 @@ import {
   OfficialsListResponseSchema,
   MeetingResponseSchema,
   OfficialResponseSchema,
-  PrintableQrSheetResponseSchema,
+  IssuedCodesResponseSchema,
   RevokeTokenBodySchema,
   RevokeTokenResponseSchema,
   RaceResponseSchema,
@@ -82,7 +82,7 @@ import {
   type OfficialsListResponse,
   type MeetingResponse,
   type OfficialResponse,
-  type PrintableQrSheetResponse,
+  type IssuedCodesResponse,
   type RevokeTokenBody,
   type RevokeTokenResponse,
   type UpdateOfficialBody,
@@ -502,11 +502,10 @@ export async function fetchOfficials(meetingId: string): Promise<OfficialsListRe
   );
 }
 
-export async function fetchPrintableQrSheet(meetingId: string): Promise<PrintableQrSheetResponse> {
-  return requestJson(
-    `/api/v1/meetings/${meetingId}/officials/printable-qr-sheet`,
-    { method: "GET" },
-    (data) => PrintableQrSheetResponseSchema.parse(data),
+/** Shows the login links of unused codes, so each call is written to the audit log. */
+export async function fetchIssuedCodes(meetingId: string): Promise<IssuedCodesResponse> {
+  return requestJson(`/api/v1/meetings/${meetingId}/slot-codes`, { method: "GET" }, (data) =>
+    IssuedCodesResponseSchema.parse(data),
   );
 }
 

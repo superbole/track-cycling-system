@@ -158,23 +158,20 @@ API: `GET/PUT /api/v1/races/{id}/start-list`, `POST .../start-list/close` and `.
 - [x] Open **Officials & QR** at `/meetings/{meetingId}/officials` after QR sign-in (Race Secretary, Race Director, PC, or System Admin per SPEC.md 5.6).
 - [x] **Add official** with one or more roles. The combined live-screen row is created automatically when the meeting is created.
 - [x] **Edit** name and roles; unchanged saves are a no-op and do not block later edits after the meeting closes.
-- [x] **Generate QR** or **Re-issue QR** (revokes the previous active token and issues a new one). **Revoke** invalidates a leaked token without re-issuing. Both actions ask you to confirm and name the official; confirming your own login warns that you will be logged out on this device.
-- [x] **Printable QR sheet** shows every official with an active token, including the anonymous combined live screen card.
+- [x] **Generate QR** or **Re-issue QR** (revokes the previous active token and issues a new one). The new code appears below the list, with **Print** and **Copy link**. Hand it out then: a named person's code is not shown again. **Revoke** invalidates a leaked token without re-issuing. Both actions ask you to confirm and name the official; confirming your own login warns that you will be logged out on this device.
 - [ ] Check active session counts on each token; more than one device may mean a copied QR code.
 
-#### Single-use role codes (API; screen to follow)
+#### Single-use role codes
 
-- [x] Mint one code per slot for a role, for example three Judge codes, one PC code and one Commentator code: `POST /api/v1/meetings/{id}/slot-codes` with `{ role, slots, labels? }` (needs `Idempotency-Key`). Codes are not tied to a person.
-- [x] In the app, open **Officials and QR** and use **Single-use slot codes**: pick a role, set the number of slots, optionally label each one (a number such as "Judge 1" or initials; avoid full names, never phone numbers), then **Generate**. Each code shows as a QR with **Copy link**. Use **Re-issue slot** on a card to replace a lost code. Codes are shown only on this screen until you leave it, so print or share them first.
+- [x] Under **Single-use slot codes**, pick a role and the number of slots, label each one if you like, then **Generate**: for example three Judge codes and one PC code. Codes are not tied to a person. Each one shows as a QR code with **Copy link**.
+- [x] **Show issued codes** brings them back later, with the live screen code. Unused codes show their QR code again; a code in use shows since when and when it was last seen. **Print codes** prints the unused ones. Each viewing is written to the audit log.
 - [x] The **first device that scans a code claims it**. The code is bound to that device, and every later scan, from any device, is refused with "This code has already been used".
 - [x] **Labels are optional.** Use the least information that helps: a number such as "Judge 1" or initials. Avoid full names and never enter phone numbers (POPIA).
 - [x] If a phone is lost, or the browser data is cleared, **Re-issue** that slot: the old code, its device binding and its sessions are ended and a fresh code is created.
-- [x] Single-use codes never appear on the printable QR sheet. The live screen keeps its anonymous read-only token.
+- [x] The live screen keeps its own read-only code, which works on any number of screens.
 - [x] If a phone scans its own code a second time (for example after the login cookie was lost), it is still refused. Do not try again: **Re-issue** the slot and give the official the new code.
-- [x] Slot codes will replace the printable QR sheet. The sheet is removed in a follow-up.
-- [ ] A mint screen in the app is still to come; until then use the API.
 
-QR login (API): scan opens `https://<host>/login#t=<token>` (fragment only). Writes use `Idempotency-Key`. Endpoints: `GET/POST/PATCH /api/v1/meetings/{id}/officials`, `GET .../officials/printable-qr-sheet`, `POST .../tokens/generate`, `POST /api/v1/tokens/{id}/revoke` (optional `reissue`).
+QR login (API): scan opens `https://<host>/login#t=<token>` (fragment only). Writes use `Idempotency-Key`. Endpoints: `GET/POST/PATCH /api/v1/meetings/{id}/officials`, `GET/POST .../slot-codes`, `POST .../tokens/generate`, `POST /api/v1/tokens/{id}/revoke` (optional `reissue`).
 
 ## Meeting branding (event name, logo, colours, sponsors)
 

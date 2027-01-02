@@ -136,7 +136,7 @@ export default async function globalSetup(config: FullConfig) {
     "create official",
   );
 
-  // Issue QR tokens for every official so the printable sheet shows Copy link actions.
+  // Issue QR tokens for every official for the specs that sign in as an official.
   const officials = await expectOk(
     await api.get(`/api/v1/meetings/${meetingId}/officials`),
     "list officials",

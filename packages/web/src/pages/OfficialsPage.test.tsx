@@ -34,7 +34,7 @@ vi.mock("../api", () => ({
   fetchAuthMe: vi.fn(),
   fetchMeeting: vi.fn(),
   fetchOfficials: vi.fn(),
-  fetchPrintableQrSheet: vi.fn(),
+  fetchIssuedCodes: vi.fn(),
   createOfficial: vi.fn(),
   generateOfficialToken: vi.fn(),
   revokeOfficialToken: vi.fn(),
@@ -175,18 +175,6 @@ describe("OfficialsPage confirmations", () => {
     expect(screen.getByTestId("officials-list")).toContainElement(error);
   });
 
-  it("shows a failed printable sheet load next to its button", async () => {
-    vi.mocked(api.fetchPrintableQrSheet).mockRejectedValue({ message: "Sheet unavailable" });
-    render(<OfficialsPage meetingId={meetingId} />);
-    await screen.findByTestId("officials-list");
-
-    fireEvent.click(screen.getByTestId("open-print-sheet"));
-
-    expect(await screen.findByTestId("officials-print-error")).toHaveTextContent(
-      "Sheet unavailable",
-    );
-  });
-
   it("shows a failed revoke inside the confirm panel", async () => {
     vi.mocked(api.revokeOfficialToken).mockRejectedValue({ message: "Revoke failed upstream" });
     render(<OfficialsPage meetingId={meetingId} />);
@@ -200,60 +188,32 @@ describe("OfficialsPage confirmations", () => {
     expect(screen.getByTestId("officials-confirm")).toContainElement(error);
   });
 
-  it("shows copy link and open on this device on each printable sheet card", async () => {
-    vi.mocked(api.fetchPrintableQrSheet).mockResolvedValue({
-      meetingId,
-      meetingName: "Synthetic Meeting",
-      items: [
-        {
-          officialId: judge.id,
-          personName: judge.personName,
-          roles: ["judge"],
-          isLiveScreen: false,
-          token: {
-            id: judge.token!.tokenId,
-            officialId: judge.id,
-            meetingId,
-            issuedAt: new Date(Date.now() - 86_400_000).toISOString(),
-            loginUrl: "https://tcs.example.test/login?t=synthetic",
-            qrSvg: "<svg xmlns='http://www.w3.org/2000/svg'/>",
-            expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
-            roles: ["judge"],
-            name: judge.personName,
-          },
-        },
-        {
-          officialId: "00000000-0000-4000-8000-0000000000a2",
-          personName: "Synthetic Referee",
-          roles: ["judge_referee"],
-          isLiveScreen: false,
-          token: {
-            id: "00000000-0000-4000-8000-0000000000b2",
-            officialId: "00000000-0000-4000-8000-0000000000a2",
-            meetingId,
-            issuedAt: new Date(Date.now() - 86_400_000).toISOString(),
-            loginUrl: "https://tcs.example.test/login?t=synthetic2",
-            qrSvg: "<svg xmlns='http://www.w3.org/2000/svg'/>",
-            expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
-            roles: ["judge_referee"],
-            name: "Synthetic Referee",
-          },
-        },
-      ],
+  it("shows the new code after a re-issue, even when it ends your own login", async () => {
+    vi.mocked(api.revokeOfficialToken).mockResolvedValue({
+      tokenId: judge.token!.tokenId,
+      revokedAt: revokedAtFixture,
+      reissued: {
+        id: "00000000-0000-4000-8000-000000000021",
+        officialId: judge.id,
+        meetingId,
+        loginUrl: "https://example.test/login#t=new",
+        qrSvg: "<svg></svg>",
+        issuedAt: issuedAtFixture,
+        expiresAt: expiresAtFixture,
+        roles: ["judge"],
+        name: judge.personName,
+      },
     });
     render(<OfficialsPage meetingId={meetingId} />);
     await screen.findByTestId("officials-list");
-    fireEvent.click(screen.getByTestId("open-print-sheet"));
-    await screen.findByTestId("qr-sheet");
-    expect(screen.getAllByTestId("qr-sheet-warning")).toHaveLength(1);
-    expect(screen.queryByTestId("qr-sign-in-warning")).not.toBeInTheDocument();
-    expect(screen.getAllByTestId("qr-copy-link")).toHaveLength(2);
-    expect(screen.getAllByTestId("qr-open-here")).toHaveLength(2);
+    vi.mocked(api.fetchAuthMe).mockRejectedValue({ message: "Authentication required" });
+
+    fireEvent.click(screen.getByTestId(`official-reissue-${judge.id}`));
+    fireEvent.click(screen.getByTestId("officials-confirm-accept"));
+
+    const card = await screen.findByTestId("issued-code");
+    expect(card).toHaveTextContent("New login code for Synthetic Judge");
+    expect(card).toHaveTextContent("https://example.test/login#t=new");
     expect(screen.getByLabelText("Copy link for Synthetic Judge")).toBeInTheDocument();
-    expect(screen.getByLabelText("Copy link for Synthetic Referee")).toBeInTheDocument();
-    expect(screen.getAllByTestId("qr-open-here")[0]).toHaveAttribute(
-      "href",
-      "https://tcs.example.test/login?t=synthetic",
-    );
   });
 });

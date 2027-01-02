@@ -564,11 +564,11 @@ Results appear on the live screen as soon as they are entered, marked **Provisio
   - **No personal data at mint time:** no names, phone numbers or device IDs. Each slot is an anonymous `Official` with the role assigned. An **optional label** (initials, a number such as "Judge 1") may be set; the generation screen suggests the least information needed (POPIA). Phone numbers are never required.
   - **First scan claims the code and binds it to that device** (`QrToken.claimed_at`, `QrToken.device_public_key`). Any later scan, from any device, is refused (`token_already_claimed`). A photo of a code therefore cannot be used once the real device has scanned it.
   - **Device binding is an in-browser key, not an IMEI.** A browser or PWA cannot read an IMEI or hardware ID. At scan time the app creates an ECDSA P-256 key pair (WebCrypto, private key non-extractable, kept in IndexedDB) and registers the public key with the claim. Clearing browser data or switching browsers loses the binding; the Race Secretary or PC re-issues that slot.
-  - **Replaces the printable QR sheet (decided, #208).** Slot codes replace the printable sheet fully. Slot codes are already excluded from the sheet; the sheet and `GET .../officials/printable-qr-sheet` are removed in a follow-up once the mint screen ships.
+  - **Replaces the printable QR sheet (decided, #208).** The sheet and its endpoint are removed. The Officials page lists the issued slot codes on request (`GET .../slot-codes`): an unused code with its QR and link, so it can be printed or shared again; a code in use or expired without them. A named person's code works more than once, so it is shown only when it is made; if it is lost, re-issue it. The live-screen code can always be shown again.
   - **Re-scan after losing the cookie is refused (decided, #208).** If the same device scans its own code again (for example after the session cookie is lost), the scan is still refused with `token_already_claimed`. Allowing it would need a signed challenge from the device key, which is not planned. The official asks the Race Secretary or PC to **re-issue** the slot.
   - **Revoke and re-issue per slot.** Re-issuing revokes the old code, its device binding and its sessions, and mints a fresh single-use code with the same label.
   - **Audit:** every mint (`token.issue`), claim (`auth.claim`), rejected scan (`auth.login_failed` with a `code`), revoke and re-issue (`token.revoke`) is written to the audit log.
-  - **Status:** minting, claiming, rejection and re-issue are implemented. The mint screen is on the Officials page (role, slot count, optional labels with the POPIA hint, QR plus copy link, re-issue). Per-request proof that the device still holds its key is a follow-up on #208.
+  - **Status:** minting, claiming, rejection and re-issue are implemented. The Officials page mints, lists, prints and re-issues codes. Per-request proof that the device still holds its key is a follow-up on #208.
 - **A photographed QR code works like the original** (for legacy per-person codes), so each login is recorded as a `Session` (**design review**). The officials screen shows how many devices use each token and when each was last seen. Revoking or re-issuing a token ends all of its sessions.
 
 ### 5.2 Token format (decided 24 Dec 2026)
@@ -739,11 +739,11 @@ Pending TD notes:
 | PUT | `/api/v1/meetings/{id}/branding`, `.../branding/logo` (`DELETE` removes the logo) | `manage_meeting_branding` | Event name, colours and logo. PNG, JPEG or WebP, max 256 KiB; no SVG. One version covers all branding |
 | POST/PATCH/DELETE | `/api/v1/meetings/{id}/branding/sponsors`, `.../sponsors/{sponsorId}` | `manage_meeting_branding` | Up to 8 sponsor logos, in order |
 | GET/POST/PATCH | `/api/v1/meetings/{id}/officials` | `manage_officials_and_qr` | Officials list and role assignments (anonymous live-screen row created with the meeting) |
-| GET | `/api/v1/meetings/{id}/officials/printable-qr-sheet` | `manage_officials_and_qr` | Printable QR sheet for officials with active tokens; each read that exposes live login links is audited |
+| GET/POST | `/api/v1/meetings/{id}/slot-codes` | `manage_officials_and_qr` | List issued slot codes and the live-screen code, or mint slot codes (section 5.1). Each read that shows a live login link is audited |
 | POST | `/api/v1/meetings/{id}/tokens/generate` | `manage_officials_and_qr` | Generate QR tokens |
 | POST | `/api/v1/tokens/{id}/revoke` | `invalidate_qr_token` | Revoke and optionally re-issue |
 
-**Officials writes:** `PATCH .../officials/{id}` on the anonymous live-screen official (name or roles) returns **409** with code `live_screen_immutable`. `GET .../officials/printable-qr-sheet` writes an `official.qr_sheet_view` audit row only when at least one active login link is returned on the sheet.
+**Officials writes:** `PATCH .../officials/{id}` on the anonymous live-screen official (name or roles) returns **409** with code `live_screen_immutable`. `GET .../slot-codes` writes an `official.codes_view` audit row only when it returns at least one working login link.
 
 Entry and rider GET responses include **CSA ID only for official roles** (not Live Screen). Live SSE and live-screen payloads **never** include CSA ID (sections 6.3 and 6.5 D).
 

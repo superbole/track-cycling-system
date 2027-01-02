@@ -2,6 +2,7 @@ import {
   CreateMeetingOfficialBodySchema,
   GenerateMeetingTokenBodySchema,
   IdempotencyKeySchema,
+  IssuedCodesResponseSchema,
   IssuedTokenResponseSchema,
   MintSlotCodesBodySchema,
   MintSlotCodesResponseSchema,
@@ -9,7 +10,6 @@ import {
   OfficialsListResponseSchema,
   OfficialIdParamsSchema,
   OfficialResponseSchema,
-  PrintableQrSheetResponseSchema,
   RevokeTokenBodySchema,
   RevokeTokenResponseSchema,
   TokenIdParamsSchema,
@@ -19,7 +19,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { KeyObject } from "node:crypto";
 import { writeAuditEntry } from "../audit/write.js";
 import { auditActorFromOfficialRequest } from "../audit/request-actor.js";
-import type { PermissionAction } from "@tcs/shared";
+import type { IssuedSlotCode, PermissionAction } from "@tcs/shared";
 import {
   createOfficialWithRoles,
   getMeetingById,
@@ -126,6 +126,8 @@ function sendOfficialWriteError(reply: FastifyReply, error: unknown): FastifyRep
   return sendApiError(reply, 500, "internal_error", "Internal server error");
 }
 
+const isPast = (iso: string) => new Date(iso).getTime() <= Date.now();
+
 async function issuedTokenHttpResponse(
   record: QrTokenRecord | Awaited<ReturnType<typeof materializeActiveQrToken>>,
 ): Promise<IssuedTokenHttpResponse> {
@@ -203,7 +205,7 @@ export async function registerOfficialRoutes(
   );
 
   app.get(
-    "/api/v1/meetings/:meetingId/officials/printable-qr-sheet",
+    "/api/v1/meetings/:meetingId/slot-codes",
     {
       preHandler: [
         attachAuth,
@@ -212,7 +214,8 @@ export async function registerOfficialRoutes(
       ],
     },
     async (request, reply) => {
-      if (!options.publicUrl) {
+      const publicUrl = options.publicUrl;
+      if (!publicUrl) {
         return sendApiError(
           reply,
           503,
@@ -229,51 +232,55 @@ export async function registerOfficialRoutes(
       if (!meeting) {
         return sendApiError(reply, 404, "not_found", "Meeting not found");
       }
-      const officials = listMeetingOfficials(db, params.data.meetingId);
-      const items = await Promise.all(
-        officials.map(async (official) => {
-          let token = null;
-          // Single-use slot codes are never part of the printable sheet.
-          const activeId =
-            official.token?.revokedAt || official.token?.singleUse ? null : official.token?.tokenId;
-          if (activeId) {
-            const materialized = await materializeActiveQrToken(
-              db,
-              options.qrPrivateKey,
-              activeId,
-              options.publicUrl!,
-            );
-            if (materialized) {
-              token = await issuedTokenHttpResponse(materialized);
-            }
-          }
-          return {
-            officialId: official.id,
-            personName: official.personName,
-            roles: official.roles,
-            isLiveScreen: official.isLiveScreen,
-            token,
-          };
-        }),
-      );
-      const body = PrintableQrSheetResponseSchema.parse({
-        meetingId: meeting.id,
-        meetingName: meeting.name,
-        items,
-      });
-      const tokensShown = items.filter((item) => item.token !== null).length;
-      if (tokensShown > 0) {
+      // Null for a revoked, expired or already claimed code.
+      const loginFor = async (tokenId: string) => {
+        const record = await materializeActiveQrToken(db, options.qrPrivateKey, tokenId, publicUrl);
+        return record ? issuedTokenHttpResponse(record) : null;
+      };
+
+      const codes: IssuedSlotCode[] = [];
+      let liveScreen: IssuedTokenHttpResponse | null = null;
+      for (const official of listMeetingOfficials(db, meeting.id)) {
+        const token = official.token;
+        if (!token || token.revokedAt) {
+          continue;
+        }
+        if (official.isLiveScreen) {
+          liveScreen = await loginFor(token.tokenId);
+          continue;
+        }
+        // A named person's code works more than once, so it is only shown when it is made.
+        if (!token.singleUse) {
+          continue;
+        }
+        const login = await loginFor(token.tokenId);
+        codes.push({
+          id: token.tokenId,
+          officialId: official.id,
+          roles: official.roles,
+          label: token.label ?? null,
+          issuedAt: token.issuedAt,
+          expiresAt: token.expiresAt,
+          status: login ? "unused" : isPast(token.expiresAt) ? "expired" : "in_use",
+          claimedAt: token.claimedAt ?? null,
+          lastSeenAt: token.lastSeenAt,
+          login: login ? { loginUrl: login.loginUrl, qrSvg: login.qrSvg } : null,
+        });
+      }
+
+      const shown = codes.filter((code) => code.login !== null).length + (liveScreen ? 1 : 0);
+      if (shown > 0) {
         writeAuditEntry(db, {
           meetingId: meeting.id,
           actor: auditActorWithName(request, db, "manage_officials_and_qr"),
-          action: "official.qr_sheet_view",
+          action: "official.codes_view",
           entity: "meeting",
           entityId: meeting.id,
-          after: { tokensShown },
+          after: { codesShown: shown },
         });
       }
       applyCredentialNoStore(reply);
-      return reply.send(body);
+      return reply.send(IssuedCodesResponseSchema.parse({ codes, liveScreen }));
     },
   );
 

@@ -161,11 +161,11 @@ Use `restore --new-key`. It restores the bundle, then replaces `qr_signing_key` 
 - [ ] Create the meeting, add the first official (normally the Race Secretary) and generate their QR code. They do the rest: the System Admin only creates the meeting and first official; the Race Secretary continues the setup (entries, programme, start lists) from their own login.
 - [ ] On step 3, "Hand out the login", pick whichever suits: **Print** the QR code, **Copy link** (a "Copied" note confirms) to send the login link, or **Open on this device** to open the link in a new tab. Printing is optional; the QR and link are already on screen.
 
-**Warning:** "Open on this device" signs this browser in as that official. Use a private window if you want to stay signed in as System Admin. The same two buttons appear on each card of the Officials printable QR sheet, with this warning shown once above the cards (neither the buttons nor the warning print).
+**Warning:** "Open on this device" signs this browser in as that official. Use a private window if you want to stay signed in as System Admin. The same two buttons appear next to every login code on the Officials page; they do not print.
 
 ### When something fails
 
-Errors on forms (admin sign-in, the officials editor, QR actions and the printable sheet button, entries and records import, record lock and mapping) appear **inline next to the button or form that caused them**, not at the top of the page. A failed QR action shows under that official's card.
+Errors on forms (admin sign-in, the officials editor, QR actions, entries and records import, record lock and mapping) appear **inline next to the button or form that caused them**, not at the top of the page. A failed QR action shows under that official's card.
 
 ### Local HTTPS (multi-device at a venue)
 
