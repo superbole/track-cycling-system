@@ -1,6 +1,8 @@
+import { useState } from "react";
 import {
   addRider,
   moveRider,
+  moveRiderToPlace,
   positionsOf,
   removeRider,
   toggleDraw,
@@ -18,6 +20,53 @@ type Props = {
   disabled: boolean;
 };
 
+/** Type a place to move the rider there, on Enter or when leaving the box. */
+function PlaceInput({
+  name,
+  place,
+  max,
+  disabled,
+  onPlace,
+}: {
+  name: string;
+  place: number;
+  max: number;
+  disabled: boolean;
+  onPlace: (place: number) => void;
+}) {
+  // Null while nobody is typing: the box then shows the place the rider really has.
+  const [text, setText] = useState<string | null>(null);
+  const commit = () => {
+    const typed = Number(text);
+    setText(null);
+    if (text !== null && text.trim() !== "" && Number.isInteger(typed) && typed !== place) {
+      onPlace(typed);
+    }
+  };
+  return (
+    <label>
+      <span className="visually-hidden">Place for {name}</span>
+      <input
+        type="number"
+        inputMode="numeric"
+        min={1}
+        max={max}
+        className="points-order__input"
+        value={text ?? String(place)}
+        disabled={disabled}
+        onChange={(event) => setText(event.target.value)}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            commit();
+          }
+        }}
+      />
+    </label>
+  );
+}
+
 /** Reorder, add and remove riders in a finishing or final-lap order. */
 export function OrderEditor({ rows, onChange, candidates, label, allowDraws, disabled }: Props) {
   const positions = positionsOf(rows);
@@ -31,6 +80,13 @@ export function OrderEditor({ rows, onChange, candidates, label, allowDraws, dis
             <span className="finish-order__place">{positions[index]}</span>
             <span>{label(row.entryId)}</span>
             <span className="finish-order__actions">
+              <PlaceInput
+                name={label(row.entryId)}
+                place={positions[index]!}
+                max={rows.length}
+                disabled={disabled}
+                onPlace={(place) => onChange(moveRiderToPlace(rows, row.entryId, place))}
+              />
               <button
                 type="button"
                 className="button button--secondary button--small"
