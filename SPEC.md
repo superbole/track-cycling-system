@@ -147,7 +147,7 @@ Secrets never go in the image, the repo or logs.
 ### 2.4 Data persistence, backup and restore (decided 24 Dec 2026)
 
 - The SQLite file lives on a named Docker volume (for example `tcs-data`) mounted at `/data`, so restarts and upgrades keep data.
-- **Automatic backups:** a snapshot every 15 minutes during a meeting, after every sign-off (**design review**) and before every upgrade, kept as timestamped files in `/data/backups`, last 48 kept. Snapshots use SQLite's online backup API, so they are consistent in WAL mode.
+- **Automatic backups:** a snapshot every 15 minutes during a meeting, after every sign-off (**design review**) and before every upgrade, kept as timestamped files in `/data/backups`, last 48 kept. The newest backup from just before an update is kept as well, outside that count, until the next update (#529). Snapshots use SQLite's online backup API, so they are consistent in WAL mode.
 - **Second location (design review):** each backup is also copied to `TCS_BACKUP_DIR`, on a different disk. A backup kept only on the laptop's own disk is lost with the laptop. If the copy fails, the app keeps running and shows the System Admin a warning.
 - **Backup contents (design review):** a backup is a bundle of the SQLite snapshot, the QR signing key and the session secret. The keys are separate files, so a database snapshot alone does not include them. Bundles are written with file mode 600, and the USB drive should be encrypted.
 - **Restore:** `docker compose exec tcs npm run restore -- <backup-file>` (System Admin on the laptop). Restore stops writes, takes a backup of the current state, swaps the database, ends all sessions, then restarts. It is logged in the audit log of the restored database.
