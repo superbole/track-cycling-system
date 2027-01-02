@@ -158,7 +158,7 @@ Secrets never go in the image, the repo or logs.
 ### 2.5 Local HTTPS guidance (decided 24 Dec 2026)
 
 1. At home, create a local certificate authority with mkcert (or use Caddy's `tls internal`).
-2. Issue a certificate for the laptop's LAN name and IP (for example `tcs.local` and `192.168.10.1`).
+2. Issue a certificate for the laptop's LAN name and IP (for example `tcs.local` and `192.168.10.1`). Browsers send no server name for an IP address, so the proxy must fall back to the IP certificate (`TCS_HTTPS_IP`).
 3. Install the local CA certificate on each official's phone once (Android: Settings → Security → Install certificate; iPhone: install profile, then enable full trust). This is done at home or at the officials' briefing, never relied on mid-race.
 4. Fallback: the phone's built-in camera app opens the QR login link; if the browser warns about the certificate, the official can still use the normal camera flow only if the certificate is trusted, so test this at the dry run.
 5. Cloud pilot: use the cloud provider's normal HTTPS certificate; no phone setup needed.

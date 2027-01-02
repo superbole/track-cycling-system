@@ -432,6 +432,17 @@ describe("live snapshot and events (SPEC.md 6.3)", () => {
     expect(retry.status).toBe(401);
   });
 
+  it("ends open streams and shuts down at once when the app stops", async () => {
+    const { app, db, keys, base } = await setup();
+    const meeting = seedMeeting(db);
+    const { cookie } = await login(db, keys, meeting.id, ["judge"]);
+    const stream = await openStream(`${base}/api/v1/live/${meeting.id}/events`, { cookie });
+    const closed = app.close().then(() => "closed");
+    const timeout = new Promise((resolve) => setTimeout(() => resolve("still open"), 3_000));
+    expect(await Promise.race([closed, timeout])).toBe("closed");
+    expect(await stream.ended()).toBe(true);
+  });
+
   it("serves several open streams for the same meeting (several tabs)", async () => {
     const { db, keys, base } = await setup();
     const meeting = seedMeeting(db);

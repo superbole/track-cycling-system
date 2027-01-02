@@ -101,4 +101,7 @@ echo "Served asset ${asset_path}"
 echo "==> Verifying sample entries CSV is present in the image"
 docker exec "$CONTAINER_NAME" test -r /app/docs/sample-entries.csv
 
+echo "==> Verifying local HTTPS through Caddy"
+TCS_SMOKE_IMAGE="$IMAGE_TAG" bash scripts/https-smoke.sh
+
 echo "Docker smoke test passed."

@@ -108,7 +108,7 @@ Run this at the dry run, before race day, with the real spare laptop and the rea
 
 1. On the main laptop, open Admin home and confirm there is no backup warning. Make a small change, then run `npm run backup` (Docker: `docker compose exec tcs npm run backup`).
 2. Unplug the second disk and plug it into the spare laptop. Confirm the newest bundle folder (a UTC timestamp) holds `tcs.sqlite`, `qr_signing_key`, `session_secret` and `manifest.json`.
-3. On the spare, install the app as in Option 2 below, with the **same `TCS_PUBLIC_URL`** (the same address and port) and the local CA already trusted on the phones. Start it once so `/data` exists, then stop it.
+3. On the spare, install the app as in Option 2 below, with the **same `TCS_PUBLIC_URL`** (the same address and port) and the spare's **own** local CA already trusted on the phones (see Local HTTPS, step 10). Start it once so `/data` exists, then stop it.
 4. Restore the bundle: `npm run restore -- <path-to-bundle>` (Docker: mount the disk, then `docker compose exec tcs npm run restore -- /backup/<timestamp>`).
 5. Start the server and check:
    - Meetings, entries and start lists match the last backup (at most 15 minutes older than the failure).
@@ -176,19 +176,22 @@ Phone cameras need a secure context to scan QR codes in-app (SPEC.md 2.5).
 1. At home, set in `.env`:
    ```
    TCS_HTTPS_HOSTS=tcs.local, 192.168.10.1   # laptop LAN name and IP
+   TCS_HTTPS_IP=192.168.10.1                 # the IP on its own, for phones that open it by IP
    TCS_PUBLIC_URL=https://tcs.local          # address encoded in the QR codes
    ```
    Give the laptop a fixed LAN IP (or DHCP reservation) so the certificate stays valid.
-2. Start with `docker compose --profile https up -d`. Caddy listens on 443 (port 80 redirects to HTTPS). Check `https://tcs.local/api/v1/health` from the laptop.
+2. Start with `docker compose --profile https up -d`. Caddy listens on 443 (port 80 redirects to HTTPS). Check both `https://tcs.local/api/v1/health` and `https://192.168.10.1/api/v1/health` (your IP) from another device. If only the IP fails, `TCS_HTTPS_IP` is missing or wrong.
 3. Export the local root certificate: `docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt ./tcs-root.crt`. This is the **public** certificate only; share it by USB or a local file share. Never copy `root.key`.
 4. Install `tcs-root.crt` on each official's phone once, at home or the briefing, never mid-race:
    - **Android:** Settings → Security (or Security & privacy) → More security settings → Encryption & credentials → Install a certificate → **CA certificate** → choose the file (accept the warning).
    - **iPhone:** open the file (AirDrop/Files/local link) → Settings → "Profile Downloaded" → Install. Then Settings → General → About → Certificate Trust Settings → enable full trust for the Caddy local CA.
-5. Name resolution: `tcs.local` needs mDNS on the venue LAN (iPhones support it; some Android versions do not). If it fails, use the IP address in `TCS_HTTPS_HOSTS` and `TCS_PUBLIC_URL` instead.
+5. Name resolution: `tcs.local` needs mDNS on the venue LAN (iPhones support it; some Android versions do not). If it fails, set `TCS_PUBLIC_URL` to `https://` plus the laptop IP, which must also be in `TCS_HTTPS_HOSTS` and `TCS_HTTPS_IP`, and print new QR codes.
 6. Cloud pilots use the provider's normal HTTPS certificate; no phone CA install needed, and the `https` profile is not used.
 7. Fallback: the phone's built-in camera app opens the QR login link; the certificate must still be trusted for a clean login.
 8. `TCS_TRUST_PROXY` is optional: forwarded client IPs are only trusted if you set it to Caddy's address on the compose network. Leave it empty if unsure.
-9. If the laptop IP or name changes, update `TCS_HTTPS_HOSTS` and `TCS_PUBLIC_URL`, restart, and print new QR codes.
+9. If the laptop IP or name changes, update `TCS_HTTPS_HOSTS`, `TCS_HTTPS_IP` and `TCS_PUBLIC_URL`, restart, and print new QR codes.
+10. **Spare laptop:** each laptop's Caddy makes its own certificate authority, so phones that trust the main laptop do not trust the spare. At home, start the spare once with the `https` profile, export its `root.crt` as in step 3, and install **both** certificates on every phone.
+11. **Lost or stolen laptop:** whoever has it also has its certificate authority key. Ask every official to remove that laptop's certificate from their phone.
 
 Without the `https` profile the app serves plain HTTP on port `8080`. If the venue provides a real domain with a publicly trusted certificate, use that in place of the local CA (no phone setup).
 
@@ -292,6 +295,7 @@ cp .env.example .env
 #   TCS_ADMIN_PASSWORD=...
 #   TCS_PUBLIC_URL=https://tcs.local   # or https://<laptop-lan-ip>
 #   TCS_HTTPS_HOSTS=tcs.local, 192.168.10.1
+#   TCS_HTTPS_IP=192.168.10.1
 #   TCS_BACKUP_HOST_DIR=/mnt/usb-backup
 #   TCS_BACKUP_DIR=/backup
 #   TCS_DEMO_MODE=false
