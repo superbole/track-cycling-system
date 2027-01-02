@@ -15,18 +15,17 @@ export function CorrectionReasonField({
   value,
   onChange,
   disabled,
+  label = "This race was reopened. Reason for the correction (kept in the audit log with every change you save here)",
 }: {
   value: string;
   onChange: (value: string) => void;
   disabled: boolean;
+  label?: string;
 }) {
   return (
     <div className="correction" data-testid="correction-reason-panel">
       <label className="correction__field" htmlFor={FIELD_ID}>
-        <span>
-          This race was reopened. Reason for the correction (kept in the audit log with every change
-          you save here)
-        </span>
+        <span>{label}</span>
         <textarea
           id={FIELD_ID}
           className="form-field__input"

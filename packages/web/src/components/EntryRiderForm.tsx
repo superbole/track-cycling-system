@@ -11,6 +11,7 @@ import {
 } from "@tcs/shared";
 import { OFFLINE_NOT_SAVED_MESSAGE, useLiveStatus } from "../live/liveContext";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { CorrectionReasonField, focusCorrectionReason } from "./CorrectionReasonField";
 import { InlineError } from "./InlineError";
 import { deleteDraft, loadDraft, saveDraft } from "../lib/drafts";
 import { describedBy, focusFirstError } from "../lib/formErrors";
@@ -72,6 +73,11 @@ export type EntryRiderFormProps = {
   raceNumberServerError?: string | null;
   /** localStorage key for the phone draft (SPEC.md 6.4). */
   draftKey?: string;
+  /** Reason for a change that alters a reopened race the rider is in (#504). */
+  correctionReason?: string;
+  onCorrectionReasonChange?: (value: string) => void;
+  /** The server refused the last save for want of a reason. */
+  reasonRequired?: boolean;
   onSubmit: (payload: SubmitPayload) => void;
   onCancel: () => void;
   /** Called when the official picks the server copy over their draft. */
@@ -149,6 +155,9 @@ export function EntryRiderForm({
   entries = [],
   raceNumberServerError = null,
   draftKey = "tcs:draft:entry:default",
+  correctionReason = "",
+  onCorrectionReasonChange = () => undefined,
+  reasonRequired = false,
   onSubmit,
   onCancel,
   onUseServerCopy,
@@ -215,6 +224,13 @@ export function EntryRiderForm({
     }
   }, [focusTick, serverFocusKey]);
 
+  // The reason field is what the official has to fill in next, so it wins over the error text.
+  useEffect(() => {
+    if (reasonRequired && formError) {
+      focusCorrectionReason();
+    }
+  }, [reasonRequired, formError]);
+
   const fail = (error: FieldError) => {
     setLocalError(error);
     setFocusTick((tick) => tick + 1);
@@ -243,6 +259,21 @@ export function EntryRiderForm({
     values.events,
   );
   const canEditCategory = canChangeEntryCategory(roles, categoryLocked);
+  // Shown early when the programme suggests it. The server decides, from the start lists, and its
+  // refusal shows the field too.
+  const categoryChanged = initial !== undefined && values.categoryId !== initial.categoryId;
+  const provinceChanged =
+    initial !== undefined && values.provinceOrClub.trim() !== initial.provinceOrClub;
+  const askReason =
+    (categoryChanged || provinceChanged) &&
+    (reasonRequired ||
+      races.some(
+        (race) =>
+          race.status === "corrected" &&
+          (categoryChanged || race.discipline === "1500m") &&
+          initial!.events.includes(race.discipline) &&
+          race.categories.includes(initial!.categoryId),
+      ));
   const canEditProgramme = canChangeEntryProgramme(roles, programmeLocked);
 
   const programmeExists = hasProgramme(races);
@@ -619,6 +650,15 @@ export function EntryRiderForm({
         })}
         {fieldError("events")}
       </fieldset>
+
+      {askReason ? (
+        <CorrectionReasonField
+          value={correctionReason}
+          onChange={onCorrectionReasonChange}
+          disabled={pending}
+          label="This change affects a reopened race. Reason for the correction (kept in the audit log)"
+        />
+      ) : null}
 
       <InlineError id="entry-form-action-error" message={generalError} testId="entry-form-error" />
 

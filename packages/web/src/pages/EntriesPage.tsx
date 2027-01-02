@@ -95,6 +95,9 @@ export function EntriesPage({ meetingId }: EntriesPageProps) {
   const [conflict, setConflict] = useState<ConflictState | null>(null);
   const [editVersionOverride, setEditVersionOverride] = useState<EditVersionOverride | null>(null);
   const [notConfirmed, setNotConfirmed] = useState(false);
+  const [correctionReason, setCorrectionReason] = useState("");
+  /** The server asked for a reason: the rider is in a reopened race (#504). */
+  const [reasonRequired, setReasonRequired] = useState(false);
   const [formResetCount, setFormResetCount] = useState(0);
   const idempotencyBindingRef = useRef<IdempotentWriteBinding | null>(null);
   const lastPayloadRef = useRef<Parameters<EntryRiderFormProps["onSubmit"]>[0] | null>(null);
@@ -106,6 +109,8 @@ export function EntriesPage({ meetingId }: EntriesPageProps) {
   const resetWriteState = () => {
     idempotencyBindingRef.current = clearIdempotentWriteBinding();
     setEditVersionOverride(null);
+    setCorrectionReason("");
+    setReasonRequired(false);
   };
 
   const loadEntries = useCallback(
@@ -227,6 +232,7 @@ export function EntriesPage({ meetingId }: EntriesPageProps) {
               body: payload.body,
               canEditCategory,
               showCsaId: permissions.showCsaId,
+              reason: correctionReason,
             });
             const riderVersion =
               editVersionOverride?.riderVersion ??
@@ -278,6 +284,7 @@ export function EntriesPage({ meetingId }: EntriesPageProps) {
         body: payload.body,
         canEditCategory,
         showCsaId: permissions.showCsaId,
+        reason: correctionReason,
       });
       if (patch.riderVersion !== undefined) {
         patch.riderVersion = editVersionOverride?.riderVersion ?? payload.riderVersion;
@@ -306,6 +313,9 @@ export function EntriesPage({ meetingId }: EntriesPageProps) {
         // No answer: keep the same idempotency key so a retry cannot double-save.
         setNotConfirmed(true);
         return;
+      }
+      if (isApiError(error) && error.code === "correction_reason_required") {
+        setReasonRequired(true);
       }
       setFormError(isApiError(error) ? error.message : "Save failed");
     } finally {
@@ -494,6 +504,9 @@ export function EntriesPage({ meetingId }: EntriesPageProps) {
               pending={pending}
               formError={formError}
               raceNumberServerError={raceNumberServerError}
+              correctionReason={correctionReason}
+              onCorrectionReasonChange={setCorrectionReason}
+              reasonRequired={reasonRequired}
               onSubmit={onSubmit}
               setEditor={(state) => {
                 if (state.kind !== "closed") {
@@ -576,6 +589,9 @@ function Form({
   pending,
   formError,
   raceNumberServerError,
+  correctionReason,
+  onCorrectionReasonChange,
+  reasonRequired,
   onSubmit,
   setEditor,
   meetingId,
@@ -593,6 +609,9 @@ function Form({
   pending: boolean;
   formError: string | null;
   raceNumberServerError: string | null;
+  correctionReason: string;
+  onCorrectionReasonChange: (value: string) => void;
+  reasonRequired: boolean;
   onSubmit: EntryRiderFormProps["onSubmit"];
   setEditor: (state: EditorState) => void;
 }) {
@@ -634,6 +653,9 @@ function Form({
       formError={formError}
       entries={page.entries}
       raceNumberServerError={raceNumberServerError}
+      correctionReason={correctionReason}
+      onCorrectionReasonChange={onCorrectionReasonChange}
+      reasonRequired={reasonRequired}
       onSubmit={onSubmit}
       onCancel={() => setEditor({ kind: "closed" })}
     />

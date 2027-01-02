@@ -1211,6 +1211,28 @@ describe("Combined Points Race stores split results (issue #36)", () => {
         "correction_reason_required",
       );
       expect((await overall()).map(([n]) => n)).toContain("34");
+      // So does a category change on Entries, because it works the race out again (#504).
+      const reopened = await results();
+      const noEntryReason = await entryPatch({ categoryId: "elite-men" });
+      expect(noEntryReason.statusCode).toBe(400);
+      expect(ApiErrorResponseSchema.parse(noEntryReason.json()).error.code).toBe(
+        "correction_reason_required",
+      );
+      expect(await results()).toEqual(reopened);
+      // A club correction cannot change a Points Race, so it needs none.
+      expect((await entryPatch({ provinceOrClub: "WC" })).statusCode).toBe(200);
+      expect((await results()).resultsVersion).toBe(reopened.resultsVersion);
+      const reason = "Entered in the wrong category";
+      expect((await entryPatch({ categoryId: "elite-men", reason })).statusCode).toBe(200);
+      body = await results();
+      expect(body.resultsVersion).toBe(reopened.resultsVersion + 1);
+      expect(body.overall.find((r) => r.raceNumber === "33")?.subClassificationPlace).toBeNull();
+      const audit = db
+        .prepare(
+          `SELECT reason FROM AuditLog WHERE action = 'entry.change_category' ORDER BY id DESC LIMIT 1`,
+        )
+        .get() as { reason: string | null };
+      expect(audit.reason).toBe(reason);
       expect((await saveList(["31", "33"], pc, "Rider did not start")).statusCode).toBe(200);
       expect((await overall()).map(([n]) => n)).toEqual(["31", "33"]);
     } finally {
