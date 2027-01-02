@@ -107,6 +107,13 @@ describe("PWA static serving", () => {
       "//.env",
       "/.env?x=1",
       "/backup%2Esql",
+      "/%252eenv",
+      "/%25252eenv",
+      "/%2525252525252eenv",
+      "/%252egit%252fconfig",
+      "/backup%252Esql",
+      "/tcs%25252Edb",
+      "/%252eenv%25",
       "/officials/.env",
       "/.git/",
       "/.well-known/.env",
@@ -119,6 +126,19 @@ describe("PWA static serving", () => {
         expect(response.body).not.toContain("private content");
         expect(response.body).not.toContain("<html");
       }
+    }
+  });
+
+  it("refuses malformed encoding without a server error (#540)", async () => {
+    const response = await app.inject("/%E0%A4%A");
+    expect(response.statusCode).toBe(400);
+    expect(response.body).not.toContain("<html");
+  });
+
+  it("still serves addresses with ordinary encoded characters (#540)", async () => {
+    for (const url of ["/100%25", "/a%20b", "/J%C3%BCdge", "/50%2525", "/%E2%82%AC/x%25zz"]) {
+      expect(isPrivatePath(url), url).toBe(false);
+      expect((await app.inject(url)).statusCode, url).toBe(200);
     }
   });
 
