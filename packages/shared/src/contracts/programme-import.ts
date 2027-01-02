@@ -10,7 +10,7 @@ export const PROGRAMME_IMPORT_MAX_FILE_BYTES = 4 * 1024 * 1024;
 export const PROGRAMME_IMPORT_BODY_LIMIT_BYTES =
   Math.ceil((PROGRAMME_IMPORT_MAX_FILE_BYTES * 4) / 3) + 4096;
 
-/** Reject `.xlsx` whose ZIP central directory sums above this uncompressed total. */
+/** Reject `.xlsx` files that unpack to more than this, counted while unpacking. */
 export const PROGRAMME_IMPORT_XLSX_MAX_UNCOMPRESSED_BYTES = 16 * 1024 * 1024;
 
 /** Upper bound on data rows (races) per import, dry run and commit. */

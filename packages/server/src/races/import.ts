@@ -10,7 +10,7 @@ import { readSheet } from "read-excel-file/node";
 import type { MeetingRow } from "../auth/meetings.js";
 import type { SqliteDatabase } from "../db/open.js";
 import { listCategories } from "../entries/store.js";
-import { sumXlsxZipUncompressedBytes } from "../records/xlsx-budget.js";
+import { unpackXlsx } from "../records/xlsx-budget.js";
 import { RaceWriteError } from "./errors.js";
 import { createRace, listRacesForMeeting } from "./store.js";
 
@@ -62,15 +62,15 @@ export async function readProgrammeSheet(
       "Only .xlsx and .csv files are supported",
     );
   }
-  const uncompressed = sumXlsxZipUncompressedBytes(buffer);
-  if (uncompressed === null) {
+  const unpacked = unpackXlsx(buffer, PROGRAMME_IMPORT_XLSX_MAX_UNCOMPRESSED_BYTES);
+  if (unpacked.kind === "unreadable") {
     throw new RaceWriteError(
       "programme_import_invalid",
       400,
       "Workbook is not a readable .xlsx ZIP archive",
     );
   }
-  if (uncompressed > PROGRAMME_IMPORT_XLSX_MAX_UNCOMPRESSED_BYTES) {
+  if (unpacked.kind === "too_large") {
     throw new RaceWriteError(
       "programme_import_file_too_large",
       413,
@@ -79,7 +79,7 @@ export async function readProgrammeSheet(
   }
   let matrix: unknown[][];
   try {
-    matrix = (await readSheet(buffer)) as unknown[][];
+    matrix = (await readSheet(unpacked.buffer)) as unknown[][];
   } catch {
     throw new RaceWriteError("programme_import_invalid", 400, "Workbook could not be read");
   }
