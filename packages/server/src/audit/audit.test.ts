@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
@@ -231,6 +231,35 @@ describe("AuditLog append-only", () => {
     expect(exportedNames).not.toContain("deleteAuditEntry");
     expect(exportedNames).toContain("writeAuditEntry");
     expect(exportedNames).toContain("listAuditEntries");
+  });
+
+  // The database triggers are the real guarantee; this catches a mistake before it ships (#111).
+  // The laptop wipe (db/wipe.ts) drops and rebuilds every table, so it holds no such statement.
+  const CHANGES_AUDIT_ROWS =
+    /\b(?:UPDATE(?:\s+OR\s+\w+)?|DELETE\s+FROM|REPLACE\s+INTO|INSERT\s+OR\s+REPLACE\s+INTO|DROP\s+TABLE(?:\s+IF\s+EXISTS)?)\s+["'`[]?AuditLog\b/i;
+
+  it("has no SQL in the source or migrations that changes or deletes audit rows", () => {
+    const serverRoot = path.resolve(import.meta.dirname, "../..");
+    const files = ["src", "migrations"].flatMap((folder) =>
+      readdirSync(path.join(serverRoot, folder), { recursive: true, encoding: "utf8" })
+        .filter((name) => /\.(ts|sql)$/.test(name) && !name.endsWith(".test.ts"))
+        .map((name) => path.join(serverRoot, folder, name)),
+    );
+    expect(files.length).toBeGreaterThan(50);
+    expect(files.some((file) => file.endsWith(path.join("db", "wipe.ts")))).toBe(true);
+    const offenders = files.filter((file) => CHANGES_AUDIT_ROWS.test(readFileSync(file, "utf8")));
+    expect(offenders).toEqual([]);
+  });
+
+  it.each([
+    "UPDATE AuditLog SET reason = 'x'",
+    "delete from\n  AuditLog WHERE id = 1",
+    'DELETE FROM "AuditLog"',
+    "INSERT OR REPLACE INTO AuditLog VALUES (1)",
+    "DROP TABLE IF EXISTS AuditLog",
+  ])("the check recognises %s", (sql) => {
+    expect(CHANGES_AUDIT_ROWS.test(sql)).toBe(true);
+    expect(CHANGES_AUDIT_ROWS.test("CREATE TRIGGER x BEFORE UPDATE ON AuditLog")).toBe(false);
   });
 });
 
