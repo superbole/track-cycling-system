@@ -8,7 +8,7 @@ import { getMeetingById } from "../auth/meetings.js";
 import type { SqliteDatabase } from "../db/open.js";
 import { RaceWriteError } from "../races/errors.js";
 import { getRaceById } from "../races/store.js";
-import { applyRecordMapping, loadScoringRecords } from "./scoring-records.js";
+import { applyRecordMapping, loadScoringRecords, riderProvince } from "./scoring-records.js";
 import { replaceRaceResults } from "./store.js";
 
 /** Race states in which Scratch and 1500m results are stored and rescored. */
@@ -36,7 +36,8 @@ export function recomputeFinishOrderRaceResults(
   const meeting = getMeetingById(db, race.meetingId);
   if (!meeting) throw new RaceWriteError("not_found", 404, "Meeting not found");
 
-  const startList = db
+  const records = race.discipline === "1500m" ? loadScoringRecords(db, race.meetingId) : [];
+  const startListRows = db
     .prepare(
       `SELECT s.entry_id AS entryId, e.category_id AS categoryId, s.status,
               s.rel_to_place AS relToPlace, s.rel_sequence AS relSequence,
@@ -44,7 +45,11 @@ export function recomputeFinishOrderRaceResults(
        FROM StartListEntry s JOIN Entry e ON e.id = s.entry_id
        WHERE s.race_id = ? ORDER BY s.start_position`,
     )
-    .all(raceId) as ScoringStartListEntry[];
+    .all(raceId) as Array<ScoringStartListEntry & { province: string | null }>;
+  const startList = startListRows.map((row) => ({
+    ...row,
+    province: riderProvince(row.province, records),
+  }));
 
   const categories: ScoringCategory[] = applyRecordMapping(
     db,
@@ -110,7 +115,7 @@ export function recomputeFinishOrderRaceResults(
     finishOrder,
     lappedOrder: [],
     winnerTimeMs: race.discipline === "1500m" ? (overall?.timeMs ?? null) : null,
-    records: race.discipline === "1500m" ? loadScoringRecords(db, race.meetingId) : [],
+    records,
   };
   replaceRaceResults(db, raceId, scoreRace(input).results, options);
   return true;

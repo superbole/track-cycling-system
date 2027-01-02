@@ -32,3 +32,22 @@ export function applyRecordMapping(
     mapped.has(c.id) ? { ...c, recordCategory: mapped.get(c.id) ?? null } : c,
   );
 }
+
+/**
+ * The province to check provincial records for, or null when the value is not one (#423).
+ * `province_or_club` is free text and holds a province or a club. The provinces the meeting's
+ * provincial records were loaded for are the only ones that can match, so the value counts as a
+ * province only when it names one of them, whatever its case or spacing.
+ */
+export function riderProvince(
+  provinceOrClub: string | null,
+  records: ScoringRecord[],
+): string | null {
+  const key = (value: string) => value.trim().replace(/\s+/g, " ").toLowerCase();
+  const wanted = key(provinceOrClub ?? "");
+  if (wanted === "") return null;
+  return (
+    records.find((r) => r.scope === "provincial" && r.province && key(r.province) === wanted)
+      ?.province ?? null
+  );
+}
