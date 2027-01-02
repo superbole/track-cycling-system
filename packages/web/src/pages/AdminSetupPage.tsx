@@ -23,6 +23,14 @@ const ROLE_LABELS: Record<OfficialRole, string> = {
   live_screen: "Live Screen",
 };
 
+/** Today plus some days, as the date input wants it, on this device's own calendar. */
+function localDate(daysFromNow: number): string {
+  const date = new Date();
+  date.setDate(date.getDate() + daysFromNow);
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
 export function AdminSetupPage() {
   const [step, setStep] = useState<Step>("loading");
   const [message, setMessage] = useState<string | null>(null);
@@ -35,8 +43,8 @@ export function AdminSetupPage() {
   const [pending, setPending] = useState(false);
 
   const [meetingName, setMeetingName] = useState("Pilot Meeting");
-  const [startDate, setStartDate] = useState("2026-12-25");
-  const [endDate, setEndDate] = useState("2026-12-26");
+  const [startDate, setStartDate] = useState(() => localDate(0));
+  const [endDate, setEndDate] = useState(() => localDate(1));
   const [venue, setVenue] = useState("Synthetic Velodrome");
   const [trackLengthM, setTrackLengthM] = useState("250");
   const [level, setLevel] = useState<"national" | "provincial">("national");

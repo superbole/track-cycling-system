@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { AdminSetupPage } from "./AdminSetupPage";
 
 const meetingId = "00000000-0000-4000-8000-000000000001";
@@ -15,6 +15,30 @@ vi.mock("../api", () => ({
 }));
 
 import * as api from "../api";
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("AdminSetupPage dates", () => {
+  it("offers today and tomorrow, so the first login code is not already out of date", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2030, 1, 28, 9, 0));
+    vi.mocked(api.fetchAuthMe).mockResolvedValue({
+      kind: "system_admin",
+      demoMode: false,
+      demoRole: null,
+    } as never);
+    vi.mocked(api.fetchSetupStatus).mockResolvedValue({
+      empty: true,
+      meetingCount: 0,
+      publicUrlConfigured: true,
+    } as never);
+    render(<AdminSetupPage />);
+    expect(await screen.findByLabelText("Start date")).toHaveValue("2030-02-28");
+    expect(screen.getByLabelText("End date")).toHaveValue("2030-03-01");
+  });
+});
 
 describe("AdminSetupPage QR step", () => {
   it("offers print, copy link and open on this device", async () => {

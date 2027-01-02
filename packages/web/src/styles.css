@@ -1751,7 +1751,8 @@ body {
 
 .live__next {
   margin: 0;
-  padding-left: var(--space-5);
+  /* Follows the text size, so the numbers stay inside the panel on a big screen. */
+  padding-left: 1.6em;
   font-size: 1.15rem;
 }
 
