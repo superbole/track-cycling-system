@@ -90,7 +90,7 @@ API: `GET /api/v1/programme/sample.csv`, `POST /api/v1/meetings/{id}/programme/i
 2. Tap **Add rider** or **Edit** on an existing row.
 3. Fill in race number, names, gender (Men or Women), category, province/club, optional CSA ID, and events. **Build the programme first:** the form offers only the events (Points Race, Scratch Race, 1500) that have a non-cancelled race for the chosen category, and updates when the category changes. A new rider defaults to Points Race only if the category has one. If no programme exists yet, all three events are shown with a note and a link to **Programme**; entries and CSV imports still work, and riders appear as eligible once matching races are created. When editing, a stored event with no matching race stays selected and is marked "no matching race in the programme". There is no national ID field; a 13-digit lookalike in any text box is rejected.
    While you type the race number, the form checks it against the meeting: if another rider already has it, a message under the field names that rider and **Add entry** / **Save changes** stays disabled until you change it (typing `12` while `1` is used is fine). On a new rider, **Use next free number** fills in the lowest unused number. If the server still rejects a duplicate (for example two officials saving at once), the message appears under Race number and your other entries are kept.
-4. **Category, gender, and events:** The app loads programme races and locks category, gender, and events when a relevant start list is closed or racing has started (same category and discipline eligibility as the start list). Race Secretary may still fix names, club, race number, and CSA ID after close. Only the PC may add or remove riders, change events, or change category or gender once locked.
+4. **Category, gender, and events:** The app loads programme races and locks category, gender, and events when a relevant start list is closed or racing has started (same category and discipline eligibility as the start list). Race Secretary may still fix names, club, race number, and CSA ID after close. Only the PC may add or remove riders, change events, or change category or gender once locked. The province or club of a rider in an **official** 1500 cannot be changed until the PC reopens that race, because the record check uses it. In a reopened 1500 the form asks for a reason, which is kept in the audit log.
 5. Tap **Save**. The app sends an `Idempotency-Key` and the entry `version` (and `If-Match`). The PATCH includes only fields you changed. When a rider field (name, gender, or CSA ID) changes, the request also sends `riderVersion` from the version you last loaded or reloaded from the server.
 
 #### Safe saving and 409 conflicts
@@ -174,6 +174,14 @@ API: `GET/PUT /api/v1/races/{id}/start-list`, `POST .../start-list/close` and `.
 - [ ] A mint screen in the app is still to come; until then use the API.
 
 QR login (API): scan opens `https://<host>/login#t=<token>` (fragment only). Writes use `Idempotency-Key`. Endpoints: `GET/POST/PATCH /api/v1/meetings/{id}/officials`, `GET .../officials/printable-qr-sheet`, `POST .../tokens/generate`, `POST /api/v1/tokens/{id}/revoke` (optional `reissue`).
+
+## Meeting branding (event name, logo, colours, sponsors)
+
+Race Secretary, Race Director, System Admin (and the PC as override) can set the meeting's branding; every other role, including the Live Screen, can only read it.
+
+- Event name, primary and accent colour (`#rrggbb`). Text colour on each brand colour (black or white) is chosen automatically. If the accent is too close to the primary (WCAG AA, 3:1) the save is refused with `brand_contrast_failed`; pick a more distinct accent.
+- Event logo and up to 8 sponsor logos: **PNG, JPEG or WebP only, 256 KiB each**. SVG is not accepted. Images are stored on the laptop/server and shown without internet.
+- Open **Branding** from Home or from **Officials & QR**. Each part (name and colours, logo, sponsors) is saved on its own. Use ↑ and ↓ to set the order of the sponsors. Check the result on the live screen: the event logo sits on the main colour, and the sponsor logos sit on white. Every change is written to the audit log.
 
 ## Tips
 

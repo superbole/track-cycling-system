@@ -52,7 +52,7 @@ The same legend is shown under the start list on officials' screens. Use the **R
 - [ ] Record lap gains and losses on Points Race (confirm with PC/TD if unsure): on **Enter points**, tap the rider's number, then **Lap gain +1** or **Lap loss −1**. A mistake is corrected with **Void** next to the entry, which keeps it in the audit log; record the right one again. Points update at once.
 - [ ] Review computed results and category split.
 - [ ] Sign off provisional → official; confirm record flags on 1500m when shown.
-- [ ] Assist with sprint / finish / final-lap entry when covering for a judge (proposed). The Points Race screen is described in the Judge guide.
+- [ ] Assist with sprint / finish / final-lap entry when covering for a judge (proposed). The Points Race screen is described in the Judge guide; its **Move to provisional** button warns about riders missing from the final-lap order.
 
 ### Signing off
 
@@ -60,7 +60,7 @@ You can sign off a provisional race, and confirm record flags with it. If you we
 
 On the results page (**Programme** → **Results**), the **Race state** box shows the state. While the race is **Provisional**, tap **Sign off as official**. If a 1500m record flag is waiting, tick **Confirm the record flags** first. If the page lists gaps, tick the confirmation and tap the button again. If you are told the results changed, check the new results, then sign off again.
 
-The same page lists the entries and statuses, sprints, lap gains and losses, final-lap order, finishing order and winner's time, so you can check them before you sign off. Only the PC can correct them there, with a reason. You correct on the entry screens and the start list.
+The same page lists the entries and statuses, sprints, lap gains and losses, final-lap order, finishing order and winner's time, so you can check them before you sign off. Only the PC can correct them there, with a reason. You correct on the entry screens and the start list. When the PC has reopened the race (`corrected`), the screen asks for the **reason for the correction**. Type it once; it is kept in the audit log with every change you save there. Without it nothing is saved.
 
 ## Screenshots
 

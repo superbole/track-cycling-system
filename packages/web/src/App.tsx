@@ -6,6 +6,7 @@ import { AdminHomePage } from "./pages/AdminHomePage";
 import { AdminLoginPage } from "./pages/AdminLoginPage";
 import { AdminSetupPage } from "./pages/AdminSetupPage";
 import { AuditLogPage } from "./pages/AuditLogPage";
+import { BrandingPage } from "./pages/BrandingPage";
 import { EntriesImportPage } from "./pages/EntriesImportPage";
 import { EntriesPage } from "./pages/EntriesPage";
 import { LiveScreenPage } from "./pages/LiveScreenPage";
@@ -117,6 +118,8 @@ function HomePage() {
 
   const showImportLink =
     session?.kind === "official" && canPerform(session.roles, "import_entries_or_records");
+  const showBrandingLink =
+    session?.kind === "official" && canPerform(session.roles, "manage_meeting_branding");
   const showOfficialsLink =
     session?.kind === "official" && canPerform(session.roles, "manage_officials_and_qr");
 
@@ -189,6 +192,12 @@ function HomePage() {
                 <a href={`/meetings/${session.meetingId}/officials`}>Officials &amp; QR</a>
               </>
             ) : null}
+            {showBrandingLink ? (
+              <>
+                {" · "}
+                <a href={`/meetings/${session.meetingId}/branding`}>Branding</a>
+              </>
+            ) : null}
             {showImportLink ? (
               <>
                 {" · "}
@@ -235,6 +244,11 @@ function matchProgrammeImportMeetingId(pathname: string): string | null {
 
 function matchOfficialsMeetingId(pathname: string): string | null {
   const match = pathname.match(/^\/meetings\/([^/]+)\/officials\/?$/);
+  return match?.[1] ?? null;
+}
+
+function matchBrandingMeetingId(pathname: string): string | null {
+  const match = pathname.match(/^\/meetings\/([^/]+)\/branding\/?$/);
   return match?.[1] ?? null;
 }
 
@@ -310,6 +324,10 @@ function AppRoutes() {
   const officialsMeetingId = matchOfficialsMeetingId(pathname);
   if (officialsMeetingId) {
     return <OfficialsPage meetingId={officialsMeetingId} />;
+  }
+  const brandingMeetingId = matchBrandingMeetingId(pathname);
+  if (brandingMeetingId) {
+    return <BrandingPage meetingId={brandingMeetingId} />;
   }
   const startListRoute = matchStartListRoute(pathname);
   if (startListRoute) {

@@ -37,7 +37,8 @@ const RACE_PATH = /^\/api\/v1\/races\/([^/?]+)(?:\/([^?]*))?/;
 const MEETING_RACES_PATH = /^\/api\/v1\/meetings\/([^/?]+)\/(?:races|programme)/;
 const MEETING_RECORDS_PATH = /^\/api\/v1\/meetings\/([^/?]+)\/records(?:\/([^?]*))?/;
 const TOKEN_REVOKE_PATH = /^\/api\/v1\/tokens\/([^/?]+)\/revoke/;
-const MEETING_PATH = /^\/api\/v1\/meetings\/([^/?]+)(?:\/publish)?\/?(?:\?.*)?$/;
+const MEETING_PATH =
+  /^\/api\/v1\/meetings\/([^/?]+)(?:\/publish|\/branding(?:\/[^?]*)?)?\/?(?:\?.*)?$/;
 
 /** `record.flagged` when a race still has a record flag waiting for sign-off (SPEC.md 4.4, 6.3). */
 export function publishRecordFlagged(

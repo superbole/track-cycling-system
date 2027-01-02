@@ -54,6 +54,8 @@ const V02_TABLES = [
   "Record",
   "MeetingCategoryRecordMapping",
   "RaceResult",
+  "MeetingBranding",
+  "MeetingSponsor",
   "SprintResult",
   "LapEvent",
   "FinalLapOrder",
@@ -227,6 +229,7 @@ describe("migrations", () => {
         "017_v03_sign_off.sql",
         "019_v03_rel_sequence.sql",
         "021_v03_wbc_sequence.sql",
+        "022_v03_branding.sql",
       ]);
       expect(migrateResult.backedUp).toBe(false);
 

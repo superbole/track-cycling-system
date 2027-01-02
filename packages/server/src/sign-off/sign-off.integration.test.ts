@@ -207,7 +207,14 @@ const raceVersion = (db: SqliteDatabase, id: string) =>
 const raceStatus = (db: SqliteDatabase, id: string) =>
   (db.prepare(`SELECT status AS s FROM Race WHERE id = ?`).get(id) as { s: string }).s;
 
-function setStatus(app: App, db: SqliteDatabase, raceId: string, cookie: string, status: string) {
+function setStatus(
+  app: App,
+  db: SqliteDatabase,
+  raceId: string,
+  cookie: string,
+  status: string,
+  acknowledgeWarnings = false,
+) {
   return app.inject({
     method: "PATCH",
     url: `/api/v1/races/${raceId}/status`,
@@ -216,7 +223,7 @@ function setStatus(app: App, db: SqliteDatabase, raceId: string, cookie: string,
       [IDEMPOTENCY_KEY_HEADER]: key(),
       [IF_MATCH_HEADER]: String(raceVersion(db, raceId)),
     },
-    payload: { status },
+    payload: acknowledgeWarnings ? { status, acknowledgeWarnings: true } : { status },
   });
 }
 
@@ -275,7 +282,8 @@ async function provisionalRace(ctx: Awaited<ReturnType<typeof setup>>, complete 
     0,
   );
   expect(saved.statusCode).toBe(200);
-  expect((await setStatus(app, db, race.id, judge, "provisional")).statusCode).toBe(200);
+  // An incomplete order warns (SPEC.md 4.2); the gap tests acknowledge it on purpose.
+  expect((await setStatus(app, db, race.id, judge, "provisional", !complete)).statusCode).toBe(200);
 }
 
 describe("Sign-off, reopen and race state rules (issue #38, server slice)", () => {
@@ -447,7 +455,7 @@ describe("Sign-off, reopen and race state rules (issue #38, server slice)", () =
           .statusCode,
       ).toBe(200);
 
-      const sprint = (cookie: string) =>
+      const sprint = (cookie: string, reason?: string) =>
         app.inject({
           method: "PUT",
           url: `/api/v1/races/${race.id}/sprints/1`,
@@ -457,6 +465,7 @@ describe("Sign-off, reopen and race state rules (issue #38, server slice)", () =
             secondEntryId: r["12"],
             thirdEntryId: null,
             fourthEntryId: null,
+            ...(reason ? { reason } : {}),
           },
         });
       for (const cookie of [judge, referee, pc]) {
@@ -474,7 +483,49 @@ describe("Sign-off, reopen and race state rules (issue #38, server slice)", () =
       expect(ApiErrorResponseSchema.parse(lap.json()).error.code).toBe("race_locked");
 
       expect((await reopen(app, race.id, pc)).statusCode).toBe(200);
-      expect((await sprint(judge)).statusCode).toBe(200);
+
+      // A reopened race takes no change without a reason, from any role (#482).
+      const send = (
+        method: "POST" | "PUT" | "PATCH",
+        path: string,
+        cookie: string,
+        payload: object,
+      ) =>
+        app.inject({
+          method,
+          url: `/api/v1/races/${race.id}/${path}`,
+          headers: { cookie, [IDEMPOTENCY_KEY_HEADER]: key() },
+          payload,
+        });
+      const before = resultsVersion(db, race.id);
+      const refused = [
+        await sprint(judge),
+        await sprint(referee),
+        await sprint(pc),
+        await send("POST", "lap-events", pc, { entryId: r["11"], delta: 1 }),
+        await send("PUT", "final-lap-order", judge, { entryIds: [r["12"], r["11"]], version: 1 }),
+        await send("PATCH", `riders/${r["14"]}/status`, pc, { status: "DNF", version: 0 }),
+      ];
+      for (const res of refused) {
+        expect(res.statusCode).toBe(400);
+        expect(ApiErrorResponseSchema.parse(res.json()).error.code).toBe(
+          "correction_reason_required",
+        );
+      }
+      expect(resultsVersion(db, race.id)).toBe(before);
+
+      expect((await sprint(judge, "Photo finish")).statusCode).toBe(200);
+      const lapOk = await send("POST", "lap-events", pc, {
+        entryId: r["11"],
+        delta: 1,
+        reason: "Lap missed",
+      });
+      expect(lapOk.statusCode).toBe(201);
+      const lapId = (lapOk.json() as { id: string }).id;
+      expect((await send("POST", `lap-events/${lapId}/void`, pc, {})).statusCode).toBe(400);
+      expect(
+        (await send("POST", `lap-events/${lapId}/void`, pc, { reason: "Wrong rider" })).statusCode,
+      ).toBe(200);
     } finally {
       await app.close();
       db.close();
@@ -562,7 +613,9 @@ describe("Sign-off, reopen and race state rules (issue #38, server slice)", () =
       expect((await setStatus(app, db, race.id, secretary, "provisional")).statusCode).toBe(403);
       // Judge, Judge Referee and PC: racing and provisional.
       expect((await setStatus(app, db, race.id, judge, "racing")).statusCode).toBe(200);
-      expect((await setStatus(app, db, race.id, referee, "provisional")).statusCode).toBe(200);
+      expect((await setStatus(app, db, race.id, referee, "provisional", true)).statusCode).toBe(
+        200,
+      );
       expect((await setStatus(app, db, race.id, pc, "racing")).statusCode).toBe(200);
       // Judge cannot move a race back to the start list; PC can.
       expect((await setStatus(app, db, race.id, judge, "start_list")).statusCode).toBe(403);

@@ -25,6 +25,10 @@ import {
   sendSafeWriteOutcome,
   changedByMessage,
 } from "../safe-write/index.js";
+import {
+  assertCorrectionReason,
+  CorrectionReasonRequiredError,
+} from "../results/correction-reason.js";
 import { PointsRaceError } from "./errors.js";
 import {
   applyFinalLapOrderPut,
@@ -64,7 +68,7 @@ export async function registerPointsRaceRoutes(
   };
 
   const sendError = (reply: FastifyReply, error: unknown) => {
-    if (error instanceof PointsRaceError) {
+    if (error instanceof PointsRaceError || error instanceof CorrectionReasonRequiredError) {
       return sendApiError(reply, error.status, error.code, error.message);
     }
     throw error;
@@ -133,6 +137,7 @@ export async function registerPointsRaceRoutes(
           conflictMessage: changedByMessage(db, "sprint_result", `${raceId}:${sprintNo}`),
           loadCurrent: () => getSprint(db, race, sprintNo),
           apply: (current) => {
+            assertCorrectionReason(db, raceId, reason);
             const saved = applySprintPut(db, race, current, places);
             if (!saved) return null;
             return SprintWriteResponseSchema.parse({
@@ -191,6 +196,7 @@ export async function registerPointsRaceRoutes(
           body: request.body ?? {},
           successStatus: 201,
           apply: () => {
+            assertCorrectionReason(db, raceId, parsed.data.reason);
             const event = insertLapEvent(
               db,
               race,
@@ -256,6 +262,7 @@ export async function registerPointsRaceRoutes(
           path: `/api/v1/races/${raceId}/lap-events/${lapEventId}/void`,
           body: request.body ?? {},
           apply: () => {
+            assertCorrectionReason(db, raceId, parsed.data.reason);
             const result = voidLapEvent(db, race, lapEventId);
             before = result.before;
             return LapEventWriteResponseSchema.parse({
@@ -315,6 +322,7 @@ export async function registerPointsRaceRoutes(
           conflictMessage: changedByMessage(db, "final_lap_order", raceId),
           loadCurrent: () => getFinalLapOrder(db, raceId),
           apply: (current) => {
+            assertCorrectionReason(db, raceId, parsed.data.reason);
             const saved = applyFinalLapOrderPut(db, race, current.version, parsed.data.entryIds);
             if (!saved) return null;
             return FinalLapOrderWriteResponseSchema.parse({

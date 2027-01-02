@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { isOpenForResults, recomputePointsRaceResults } from "../points-race/store.js";
-import { recomputeFinishOrderRaceResults } from "../results/recompute.js";
+import { hasStoredResults, rescoreRace } from "../results/rescore.js";
 import {
   type PutStartListInput,
   type RaceStatus,
@@ -55,7 +54,8 @@ function assertStartListEditable(startListClosedAt: string | null, roles: readon
 }
 
 function assertStartListBeforeRacing(status: RaceStatus, roles: readonly Role[]): void {
-  if (status !== "racing" && status !== "provisional") {
+  // A reopened race counts as started too (SPEC.md 5.6).
+  if (status !== "racing" && status !== "provisional" && status !== "corrected") {
     return;
   }
   if (roles.includes("pc")) {
@@ -316,7 +316,11 @@ export function applyStartListPut(
       .run(now, raceId, expectedRaceVersion);
     if (raceUpdate.changes === 0) {
       versionConflict = true;
+      return;
     }
+    // The PC may add or remove riders after the start, so stored results must follow (#483).
+    // With nothing entered yet there is nothing to rescore.
+    if (hasStoredResults(db, raceId)) rescoreRace(db, raceId, { bumpVersion: false });
   });
 
   applyTx();
@@ -566,13 +570,7 @@ export function applyStartListRiderStatus(
     `UPDATE Race SET results_version = results_version + 1, updated_at = ? WHERE id = ?`,
   ).run(now, raceId);
   // Results depend on rider statuses in every discipline (SPEC.md 4.5).
-  if (race.discipline === "points") {
-    if (isOpenForResults(race.status)) {
-      recomputePointsRaceResults(db, raceId, { bumpVersion: false });
-    }
-  } else {
-    recomputeFinishOrderRaceResults(db, raceId, { bumpVersion: false });
-  }
+  rescoreRace(db, raceId, { bumpVersion: false });
 
   return toStartListResponse(db, raceId, includeCsaId);
 }

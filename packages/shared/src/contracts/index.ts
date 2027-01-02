@@ -337,6 +337,7 @@ export {
   LIVE_EVENT_TYPES,
   LIVE_HEARTBEAT_INTERVAL_MS,
   LIVE_STALE_AFTER_MS,
+  LiveDisplayBrandingSchema,
   LiveDisplayQuerySchema,
   LiveDisplayResponseSchema,
   LiveDisplayRaceSchema,
@@ -346,6 +347,7 @@ export {
   LiveEventsQuerySchema,
   LiveSnapshotRaceSchema,
   LiveSnapshotResponseSchema,
+  type LiveDisplayBranding,
   type LiveDisplayQuery,
   type LiveDisplayRace,
   type LiveDisplayResponse,
@@ -374,6 +376,7 @@ export {
   type RecordSignOffResponse,
 } from "./results.js";
 
+export * from "./branding.js";
 export {
   SETUP_BUNDLE_FORMAT_VERSION,
   SETUP_BUNDLE_IMPORTABLE_RACE_STATUSES,

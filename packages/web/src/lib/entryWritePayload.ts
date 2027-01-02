@@ -13,8 +13,11 @@ export function buildEntryUpdatePatch(options: {
   body: CreateEntryInput;
   canEditCategory: boolean;
   showCsaId: boolean;
+  /** Sent only with a change that can rescore a reopened race (#504). */
+  reason?: string;
 }): UpdateEntryInput {
   const { initial, body, canEditCategory, showCsaId } = options;
+  const reason = options.reason?.trim();
   const patch: UpdateEntryInput = {};
 
   if (body.raceNumber !== initial.raceNumber) {
@@ -59,6 +62,9 @@ export function buildEntryUpdatePatch(options: {
   }
   if (riderFieldChange) {
     patch.riderVersion = initial.riderVersion;
+  }
+  if (reason && (patch.categoryId !== undefined || patch.provinceOrClub !== undefined)) {
+    patch.reason = reason;
   }
 
   return patch;

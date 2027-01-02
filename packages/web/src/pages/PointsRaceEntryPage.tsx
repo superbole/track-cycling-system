@@ -1,9 +1,10 @@
-import type {
-  AuthMeResponse,
-  PointsRaceEntryResponse,
-  RaceResponse,
-  RaceResultsResponse,
-  StartListResponse,
+import {
+  canPerform,
+  type AuthMeResponse,
+  type PointsRaceEntryResponse,
+  type RaceResponse,
+  type RaceResultsResponse,
+  type StartListResponse,
 } from "@tcs/shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -16,8 +17,15 @@ import {
   isApiError,
   putFinalLapOrder,
   putSprint,
+  updateRaceStatus,
   voidLapEvent,
 } from "../api";
+import {
+  CORRECTION_REASON_MISSING,
+  CorrectionReasonField,
+  focusCorrectionReason,
+} from "../components/CorrectionReasonField";
+import { PointsRaceList } from "../components/PointsRaceList";
 import { OfflineNotice } from "../components/OfflineNotice";
 import { useLiveStatus, useLiveUpdates } from "../live/liveContext";
 import { DraftConflictPanel, NotConfirmedPanel, NotSavedBadge } from "../components/DraftPanels";
@@ -78,7 +86,7 @@ function errorText(error: unknown, fallback: string): string {
   return isApiError(error) ? error.message : fallback;
 }
 
-type PendingLap = { entryId: string; delta: 1 | -1; key: string };
+type PendingLap = { entryId: string; delta: 1 | -1; key: string; reason?: string };
 
 /**
  * Judge / Judge Referee / PC phone screen for Points Race entry (SPEC.md 6.5 B, 4.2):
@@ -92,6 +100,8 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
   const [activeSlot, setActiveSlot] = useState<{ sprintNo: number; index: number } | null>(null);
   const [orderDraft, setOrderDraft] = useState<string[] | null>(null);
   const [lapRider, setLapRider] = useState<string | null>(null);
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [offerAcknowledge, setOfferAcknowledge] = useState(false);
   /** Server version each phone draft was started from (SPEC.md 6.4). */
   const [sprintBase, setSprintBase] = useState<Record<number, number>>({});
   const [orderBase, setOrderBase] = useState<number | null>(null);
@@ -100,6 +110,7 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
   const [conflictMessage, setConflictMessage] = useState<string | null>(null);
   /** A lap gain or loss sent but not confirmed; kept across a reload with its key (issue #463). */
   const [pendingLap, setPendingLap] = useState<PendingLap | null>(null);
+  const [reason, setReason] = useState("");
   const { writesBlocked } = useLiveStatus();
   /** One idempotency key per distinct payload, so a retry after a dropped reply is safe. */
   const keys = useRef(new Map<string, string>());
@@ -218,15 +229,72 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
   );
   const canEnter = canEnterSprintsAndFinalLap(roles);
   const canLap = canRecordLapEvents(roles);
+  const canMoveStatus = canPerform(roles, "move_race_to_racing_or_provisional");
   const open = isPointsRaceOpenForResults(race.status);
   const editable = open && canEnter;
   const intermediateLaps = points.sprintLaps.slice(0, -1);
   const finalOrder = orderDraft ?? points.finalLapOrder.entryIds;
   const orderDirty = !sameList(finalOrder, points.finalLapOrder.entryIds);
   const onTrack = riders.filter(isStillInRace);
+  /** Status of a rider who left the race after being saved in the order; null while in it. */
+  const outStatus = (id: string): string | null => {
+    const rider = byId.get(id);
+    return rider && !isStillInRace(rider) ? rider.status : null;
+  };
   const orderConflict =
     orderDirty && orderDraft !== null && (orderBase ?? 0) !== points.finalLapOrder.version;
   const missing = onTrack.filter((r) => !finalOrder.includes(r.entryId));
+
+  /** Goes into every change while the race is reopened; the server refuses it otherwise. */
+  const needsReason = race.status === "corrected";
+  const correction: { reason?: string } = needsReason ? { reason: reason.trim() } : {};
+  const reasonMissing = (): boolean => {
+    if (!needsReason || reason.trim()) return false;
+    setNotice({ kind: "error", text: CORRECTION_REASON_MISSING });
+    focusCorrectionReason();
+    return true;
+  };
+
+  const moveToProvisional = async (acknowledge: boolean) => {
+    if (writesBlocked) return;
+    setBusy(true);
+    setNotice(null);
+    setNotConfirmed(null);
+    try {
+      const payload = {
+        status: "provisional" as const,
+        ...(acknowledge ? { acknowledgeWarnings: true } : {}),
+      };
+      await withSaveTimeout(
+        updateRaceStatus(
+          raceId,
+          payload,
+          keyFor(`provisional-${race.version}`, payload),
+          race.version,
+        ),
+      );
+      setOfferAcknowledge(false);
+      const data = await refresh();
+      setPage({ kind: "ok", auth, ...data });
+      setNotice({ kind: "ok", text: "Race moved to provisional." });
+    } catch (error) {
+      setOfferAcknowledge(isApiError(error) && error.code === "results_incomplete");
+      if (isNoAnswerError(error)) {
+        setNotConfirmed({ retry: () => void moveToProvisional(acknowledge) });
+        return;
+      }
+      if (isApiError(error) && error.status === 409) {
+        // Someone else may have changed the race: show its state now.
+        await refresh().then(
+          (data) => setPage({ kind: "ok", auth, ...data }),
+          () => undefined,
+        );
+      }
+      setNotice({ kind: "error", text: errorText(error, "Could not change the race status.") });
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const run = async (
     action: () => Promise<unknown>,
@@ -256,6 +324,14 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
         return false;
       }
       onFailed?.();
+      const reopened = isApiError(error) && error.code === "correction_reason_required";
+      if (reopened) {
+        // The race was reopened while this page was open: show the reason field.
+        await refresh().then(
+          (data) => setPage({ kind: "ok", auth, ...data }),
+          () => undefined,
+        );
+      }
       if (isApiError(error) && error.status === 409) {
         try {
           const data = await refresh();
@@ -333,6 +409,7 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
   };
 
   const saveSprint = (sprintNo: number) => {
+    if (reasonMissing()) return;
     const slots = slotsFor(sprintNo);
     const version = points.sprints.find((s) => s.sprintNo === sprintNo)?.version ?? 0;
     const body = {
@@ -341,6 +418,7 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
       thirdEntryId: slots[2],
       fourthEntryId: slots[3],
       version,
+      ...correction,
     };
     void run(
       () => putSprint(raceId, sprintNo, body, keyFor(`sprint-${sprintNo}`, body)),
@@ -350,6 +428,7 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
   };
 
   const saveOrder = () => {
+    if (reasonMissing()) return;
     const version = points.finalLapOrder.version;
     void run(
       () =>
@@ -357,7 +436,8 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
           raceId,
           finalOrder,
           version,
-          keyFor("final-order", { finalOrder, version }),
+          keyFor("final-order", { finalOrder, version, ...correction }),
+          correction.reason,
         ),
       "Final-lap order saved. The final sprint points are now included.",
       dropOrderDraft,
@@ -366,7 +446,16 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
 
   const sendLap = (lap: PendingLap) => {
     void run(
-      () => createLapEvent(raceId, { entryId: lap.entryId, delta: lap.delta }, lap.key),
+      () =>
+        createLapEvent(
+          raceId,
+          {
+            entryId: lap.entryId,
+            delta: lap.delta,
+            ...(lap.reason ? { reason: lap.reason } : {}),
+          },
+          lap.key,
+        ),
       `${lap.delta === 1 ? "Lap gain" : "Lap loss"} recorded for ${label(lap.entryId)}.`,
       clearPendingLap,
       clearPendingLap,
@@ -379,13 +468,30 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
   };
 
   const addLap = (delta: 1 | -1) => {
-    if (!lapRider || pendingLap || writesBlocked) return;
+    if (!lapRider || pendingLap || writesBlocked || reasonMissing()) return;
     // Stored before sending: after a reload the retry reuses this key, so it cannot save twice.
-    const lap: PendingLap = { entryId: lapRider, delta, key: newIdempotencyKey() };
+    const lap: PendingLap = {
+      entryId: lapRider,
+      delta,
+      key: newIdempotencyKey(),
+      ...correction,
+    };
     saveDraft(draftKey("points-lap-pending", raceId), lap, 0);
     setPendingLap(lap);
     sendLap(lap);
   };
+
+  /** Work kept only on this phone would be missing from the provisional result. */
+  const unsaved =
+    orderDirty ||
+    pendingLap !== null ||
+    Object.entries(drafts).some(([sprintNo, slots]) => {
+      const saved = points.sprints.find((s) => s.sprintNo === Number(sprintNo));
+      const places = saved
+        ? [saved.firstEntryId, saved.secondEntryId, saved.thirdEntryId, saved.fourthEntryId]
+        : EMPTY_SLOTS;
+      return !sameList(slots, places);
+    });
 
   const riderPad = ({
     onPick,
@@ -452,6 +558,9 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
           disabled={writesBlocked}
           onRetry={() => sendLap(pendingLap)}
         />
+      ) : null}
+      {needsReason && (canEnter || canLap) ? (
+        <CorrectionReasonField value={reason} onChange={setReason} disabled={busy} />
       ) : null}
       {!open ? (
         <p className="status__body status__body--error" data-testid="points-closed">
@@ -597,7 +706,7 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
         <h2 id="final-heading">Final-lap order</h2>
         <p className="status__body">
           Tap riders in the order they cross the line on the final lap. The first four also score
-          the final sprint.
+          the final sprint. To fix the order, drag a row (big screens), use ↑ / ↓, or type a place.
         </p>
         {missing.length > 0 ? (
           <p className="status__body status__body--error" role="status" data-testid="final-missing">
@@ -606,10 +715,28 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
         ) : null}
         <ol className="points-order" data-testid="final-order-list">
           {finalOrder.map((id, index) => (
-            <li key={id} className="points-order__row">
+            <li
+              key={id}
+              className="points-order__row"
+              draggable={editable && !busy}
+              data-testid={`final-row-${index + 1}`}
+              onDragStart={() => setDragId(id)}
+              onDragOver={(event) => {
+                if (dragId) event.preventDefault();
+              }}
+              onDrop={(event) => {
+                event.preventDefault();
+                if (dragId && dragId !== id) {
+                  setOrder(placeInOrder(finalOrder, dragId, index + 1));
+                }
+                setDragId(null);
+              }}
+              onDragEnd={() => setDragId(null)}
+            >
               <span className="points-order__place">{index + 1}.</span>
               <span className="points-order__rider">
                 {label(id)} {byId.get(id)?.name}
+                {outStatus(id) ? ` (${outStatus(id)}, no final sprint points)` : ""}
               </span>
               {editable ? (
                 <span className="points-order__actions">
@@ -702,6 +829,46 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
         ) : null}
       </section>
 
+      {canMoveStatus && race.status === "racing" ? (
+        <section aria-labelledby="provisional-heading" data-testid="provisional-section">
+          <h2 id="provisional-heading">Finish the race</h2>
+          {missing.length > 0 ? (
+            <p className="status__body status__body--error" role="status">
+              The final-lap order is missing {missing.map((r) => `#${r.number}`).join(", ")}.
+            </p>
+          ) : null}
+          <p>
+            <button
+              type="button"
+              className="button"
+              disabled={busy || writesBlocked || unsaved}
+              data-testid="points-provisional"
+              onClick={() => void moveToProvisional(false)}
+            >
+              Move to provisional
+            </button>
+          </p>
+          {unsaved ? (
+            <p className="status__body">Save or clear your unsaved changes first.</p>
+          ) : null}
+          {offerAcknowledge ? (
+            <p>
+              <button
+                type="button"
+                className="button button--secondary"
+                disabled={busy || writesBlocked || unsaved}
+                data-testid="points-provisional-anyway"
+                onClick={() => void moveToProvisional(true)}
+              >
+                Move to provisional anyway
+              </button>
+            </p>
+          ) : null}
+        </section>
+      ) : null}
+
+      <PointsRaceList meetingId={meetingId} currentRaceId={raceId} />
+
       {canLap ? (
         <section aria-labelledby="lap-heading" data-testid="lap-section">
           <h2 id="lap-heading">Lap gains and losses</h2>
@@ -741,12 +908,20 @@ export function PointsRaceEntryPage({ meetingId, raceId }: PointsRaceEntryPagePr
                         type="button"
                         className="button button--secondary"
                         disabled={busy || writesBlocked}
-                        onClick={() =>
+                        onClick={() => {
+                          if (reasonMissing()) return;
+                          const body = { id: event.id, ...correction };
                           void run(
-                            () => voidLapEvent(raceId, event.id, keyFor("void", event.id)),
+                            () =>
+                              voidLapEvent(
+                                raceId,
+                                event.id,
+                                keyFor("void", body),
+                                correction.reason,
+                              ),
                             "Lap event voided.",
-                          )
-                        }
+                          );
+                        }}
                       >
                         Void
                       </button>

@@ -47,13 +47,15 @@ The same legend is shown under the start list on officials' screens. Use the **R
 
 ### Points Race
 
-Open **Programme**, then **Enter points** on the Points Race. The race must be `racing`, `provisional` or `corrected`; before that the screen is read-only.
+Open **Programme**, then **Enter points** on the Points Race. The race must be `racing`, `provisional` or `corrected`; before that the screen is read-only. In a reopened race (`corrected`) the screen first asks for the reason for the correction.
 
 1. **Sprints.** Each intermediate sprint has four slots (1st to 4th). Tap rider numbers in order; each tap fills the next empty slot. Tap a slot first to change just that place. A rider can only hold one place per sprint. Places may be left empty. Press **Save sprint**. Riders who have left the race (DNS, WD, DNQ, DNF, DSQ or WBC) cannot be given a new sprint place or a lap; places saved before they left stand.
-2. **Final sprint.** There is no form for it. Its points come from the first four riders in the final-lap order.
+2. **Final sprint.** There is no form for it. Its points come from the first four riders in the final-lap order who are still in the race. If one of them is later given DNS, WD, DNQ, DNF, DSQ or WBC, they lose the final sprint points and the next riders move up. Points from earlier sprints stand.
 3. **Running points.** The table at the top updates after every save.
-4. **Final-lap order.** On the final lap, tap **every** rider still on track in the order they cross the line. To fix a mistake, use the ↑ ↓ buttons, type a place number in the box beside a rider, or press ✕ to remove them. Riders not yet in the list are shown under "Not in the order yet". Press **Save final-lap order**; the points include the final sprint straight away.
-5. If someone else saved first, the screen shows the latest values and asks you to check and save again.
+4. **Final-lap order.** On the final lap, tap **every** rider still on track in the order they cross the line. To fix a mistake, drag a row onto another (mouse or big screen), use the ↑ ↓ buttons (phones), type a place number in the box beside a rider, or press ✕ to remove them. Riders not yet in the list are shown under "Not in the order yet". Riders who have left the race cannot be added; one saved before they left is marked with the status and can stay. Press **Save final-lap order**; the points include the final sprint straight away.
+5. **Move to provisional.** Under **Finish the race**, tap **Move to provisional**. If riders are missing from the final-lap order, a warning lists them; tap **Move to provisional anyway** only if that is correct.
+6. **Other Points races.** When the meeting has several Points races, a **Points races** list at the bottom shows each with its state and links to its entry screen.
+7. If someone else saved first, the screen shows the latest values and asks you to check and save again.
 
 Lap gains and losses are not on the Judge screen (Judge Referee / PC).
 
@@ -62,7 +64,7 @@ Lap gains and losses are not on the Judge screen (Judge Referee / PC).
 - [ ] Enter finishing order (top 3 required; every finisher in a combined race).
 - [ ] Mark draws when riders cannot be separated.
 - [ ] Enter the winner's time for 1500 (required); optional for Scratch in V1.
-- [ ] In a combined 1500, add a time for each category winner if you have one (optional; combined races cannot set records).
+- [ ] In a combined 1500, add a time for each category winner if you have one, shown by category name such as "Elite Men winner" (optional; combined races cannot set records).
 
 How to enter results on your phone:
 
@@ -76,8 +78,9 @@ How to enter results on your phone:
 
 What the system checks:
 
+- When the PC has reopened the race (`corrected`), the screen asks for the **reason for the correction**. Type it once; it is kept in the audit log with every change you save there. Without it nothing is saved.
 - Results can be entered while the race is `racing` or `provisional`, and again when the PC has reopened it (`corrected`). Nothing can be changed while it is `official` or `cancelled`.
-- Riders with DNS, WD, DNQ, DNF, DSQ or WBC cannot be given a place.
+- Riders with DNS, WD, DNQ, DNF, DSQ or WBC cannot be given a place. A relegated rider (REL) can still be placed; the relegation is applied in the final result.
 - Moving a 1500 to `provisional` is blocked until the winner's time is in.
 - Moving a Scratch or 1500 to `provisional` with places missing (top 3, or any finisher in a combined race) shows the warning described above.
 - Two phones saving at once: the second save gets "This was changed by <role>; reload and check" and shows the latest saved order.

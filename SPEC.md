@@ -475,7 +475,7 @@ The scoring engine is a pure TypeScript module with no I/O, fully unit-tested wi
 - **Tiebreaker (21 Dec):** if two riders finish on the same total points, the rider placed higher across the line on the final lap wins the position.
 - **Therefore V1 must capture every rider's position across the line on the final lap**, not just the top four sprint places. If the final-lap order is incomplete, the race cannot move to `provisional` without a warning, and ties that cannot be resolved are flagged for the commissaires (**proposed default**).
 - One judge calls all four sprint places on a single form (V1).
-- **The final sprint is not entered separately (decided 24 Dec 2026).** The judge enters the final-lap order once, and its first four riders score the final sprint. The two can then never disagree. The points show as soon as the first four riders are saved.
+- **The final sprint is not entered separately (decided 24 Dec 2026).** The judge enters the final-lap order once, and its first four riders score the final sprint. The two can then never disagree. The points show as soon as the first four riders are saved. Only riders still on track count: a rider with DNS, WD, DNQ, DNF, DSQ or WBC cannot be added to the order (422 `rider_out_of_race`). One saved before leaving the race may stay in it, but scores no final sprint points, and the next riders move up (#496).
 - Lap gains and losses: recorded by the Judge Referee (maintainer's understanding, to confirm) with PC override (**proposed default** until confirmed).
 - Winner's time is optional in V1.
 - Riders with DNS, WD or DNQ do not appear in the result order. DNF and DSQ riders are listed after placed riders without a place. WBC riders take the last position still available on the track (section 4.5).
@@ -533,7 +533,7 @@ Every code has a legend shown on officials' screens in V1 (printed legend on she
 1. `official` is set only by the sign-off endpoint, which also writes the `SignOff` row.
 2. `corrected` is set only by the reopen endpoint (PC only).
 3. An `official` race leaves that state only through reopen.
-4. While a race is `official` or `cancelled`, every write that affects its result is rejected with 409 (`race_locked`), for every role. The PC reopens an official race first.
+4. While a race is `official` or `cancelled`, every write that affects its result is rejected with 409 (`race_locked`), for every role. The PC reopens an official race first. This includes an entry change that would alter the result: the category of a rider on the start list, or the province or club of a rider in a 1500m (record check, section 4.4).
 
 The dropdown offers only the other states.
 
@@ -650,6 +650,7 @@ Legend: **Yes** = allowed; **No** = not allowed; **Override** = allowed as PC ov
 | Review and lock records | No (proposed) | No | No | Yes | No | No | No |
 | Manage event officials list and role assignments, and generate QR tokens | Yes | No | No | Yes (adjust on the day for no-shows) | Yes | No | Yes (first setup, design review) |
 | Print/display official result sheet and export CSV (when built, EF) | Yes | No | No | Override | Yes | No | No |
+| Set per-meeting branding: event name, logo, colours, sponsor logos (decided, #272) | Yes | No | No | Override | Yes | No (read-only) | Yes |
 | Manual refresh of laptop cached server data (import a setup bundle, section 2.6) | Yes | No | No | Yes | Yes | No | Yes (first setup, design review) |
 | Admin-only demo mode | No | No | No | No | No | No | Yes |
 | Reset/wipe laptop | No | No | No | No | No | No | Yes (only) |
@@ -661,7 +662,7 @@ Legend: **Yes** = allowed; **No** = not allowed; **Override** = allowed as PC ov
 
 **Structural** writes (create entry, change `events`, change `categoryId`) apply `add_scratch_before_close` vs `add_scratch_after_close` when any relevant race in that union has a non-null `start_list_closed_at` **or** has status `racing`, `provisional`, `official`, or `corrected` (racing counts as closed for add/scratch even if the list was never formally closed). Re-sending an unchanged `categoryId` or `events` on PATCH is not a structural write. Category changes also use `change_category_before_racing` vs `change_category_after_racing` when any relevant race in the union is programme-locked or has racing started. Gender cannot be changed while category change is locked.
 
-**Corrections** (race number, names, province/club, CSA ID) stay open to the Race Secretary after a relevant start list closes; only structural writes need the after-close add/scratch permission. Race Director CSV import uses `import_entries_or_records` before close and PC override after close, with the same per-row structural rules and full rollback on denial.
+**Corrections** (race number, names, province/club, CSA ID) stay open to the Race Secretary after a relevant start list closes; only structural writes need the after-close add/scratch permission. Province/club on a rider in an `official` 1500m is the exception: it is locked until the PC reopens the race (section 4.7 rule 4). Race Director CSV import uses `import_entries_or_records` before close and PC override after close, with the same per-row structural rules and full rollback on denial.
 
 Guards run inside the write transaction where practical so race state cannot change between check and persist. Cancelled races are ignored for these checks.
 
@@ -734,6 +735,9 @@ Pending TD notes:
 | POST | `/api/v1/meetings/{id}/records/import` | `import_entries_or_records` | Import national (or provincial) records |
 | GET/PUT | `/api/v1/meetings/{id}/records/mapping` | `import_entries_or_records` | Map event categories to record categories |
 | POST | `/api/v1/meetings/{id}/records/lock` | `review_and_lock_records` | PC locks records |
+| GET | `/api/v1/meetings/{id}/branding`, `.../branding/images/{imageId}` | `view_races` | Meeting branding and its images (#272) |
+| PUT | `/api/v1/meetings/{id}/branding`, `.../branding/logo` (`DELETE` removes the logo) | `manage_meeting_branding` | Event name, colours and logo. PNG, JPEG or WebP, max 256 KiB; no SVG. One version covers all branding |
+| POST/PATCH/DELETE | `/api/v1/meetings/{id}/branding/sponsors`, `.../sponsors/{sponsorId}` | `manage_meeting_branding` | Up to 8 sponsor logos, in order |
 | GET/POST/PATCH | `/api/v1/meetings/{id}/officials` | `manage_officials_and_qr` | Officials list and role assignments (anonymous live-screen row created with the meeting) |
 | GET | `/api/v1/meetings/{id}/officials/printable-qr-sheet` | `manage_officials_and_qr` | Printable QR sheet for officials with active tokens; each read that exposes live login links is audited |
 | POST | `/api/v1/meetings/{id}/tokens/generate` | `manage_officials_and_qr` | Generate QR tokens |
@@ -822,7 +826,7 @@ General: mobile-first, large tap targets (at least 48 px), high contrast, large 
 
 **C. PC**
 1. Review screen per race: entries, statuses, sprints, lap events, final-lap order, computed results, category split, record flags pending sign-off.
-2. Corrections with reason; every change audited.
+2. Corrections with reason; every change audited. While a race is `corrected`, the server requires the reason from every role on every screen (400 `correction_reason_required`, #482). This includes a category or province change on **Entries** that affects the race (#504).
 3. Sign off (provisional → official), confirm record flags.
 4. Reopen official → corrected.
 5. Override any race-day role action; adjust officials/QR on the day.
@@ -834,6 +838,7 @@ General: mobile-first, large tap targets (at least 48 px), high contrast, large 
 4. Next races list.
 5. **Shows race number, full name, category and province/club for all riders, including youth. Never shows CSA ID** (decided 24 Dec).
 6. Big-screen layout (TV/projector) and phone layout; high contrast for bright sunlight.
+7. Per-meeting branding (#272, #273): event name and logo in a header band in the event's colours, and a footer strip where sponsor logos take turns. The results area keeps its standard colours.
 
 ---
 

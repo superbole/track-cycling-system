@@ -99,6 +99,8 @@
   --live-corrected-ink: #04183a;
   --live-cancelled-bg: #ff7b7b;
   --live-cancelled-ink: #3a0505;
+  /* White, so logos made for paper stay readable. */
+  --live-sponsor-bg: #ffffff;
   --live-record-bg: #ffffff;
   --live-record-ink: #12241c;
 }

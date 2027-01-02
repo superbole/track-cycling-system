@@ -11,6 +11,7 @@ import {
   scoreRace,
 } from "@tcs/shared";
 import { afterEach, describe, expect, it } from "vitest";
+import { addSponsor, bumpBranding, saveBranding } from "../branding/store.js";
 import { buildApp } from "../app.js";
 import {
   SESSION_COOKIE_NAME,
@@ -175,6 +176,40 @@ describe("GET /api/v1/live/:meetingId/display (issue #40)", () => {
     }
   });
 
+  it("carries the meeting's branding, with images a live-screen session can load (#273)", async () => {
+    const { db, app, cookieFor } = await setup();
+    try {
+      const meeting = newMeeting(db, "Branded Meeting");
+      const live = await cookieFor(meeting.id, "live_screen");
+      const png = Buffer.from("89504e470d0a1a0a0000000d49484452", "hex");
+      bumpBranding(db, meeting.id, 0);
+      saveBranding(db, meeting.id, {
+        eventName: "Synthetic Track Cup",
+        primaryColour: "#102a5c",
+        accentColour: "#ffd23f",
+      });
+      addSponsor(db, meeting.id, "Sponsor One", { mime: "image/png", data: png });
+      const get = (url: string) => app.inject({ method: "GET", url, headers: { cookie: live } });
+      const body = LiveDisplayResponseSchema.parse(
+        (await get(`/api/v1/live/${meeting.id}/display`)).json(),
+      );
+      expect(body.branding).toMatchObject({
+        eventName: "Synthetic Track Cup",
+        logoUrl: null,
+        primaryColour: "#102a5c",
+        accentColour: "#ffd23f",
+        primaryTextColour: "#ffffff",
+        sponsors: [{ name: "Sponsor One" }],
+      });
+      const image = await get(body.branding.sponsors[0]!.imageUrl);
+      expect(image.statusCode).toBe(200);
+      expect(image.headers["content-type"]).toBe("image/png");
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+
   it("shows the racing Points table to a live-screen session, split only once provisional, without CSA ID", async () => {
     const { db, app, cookieFor } = await setup();
     try {
@@ -188,6 +223,7 @@ describe("GET /api/v1/live/:meetingId/display (issue #40)", () => {
       });
       expect(LiveDisplayResponseSchema.parse(empty.json())).toMatchObject({
         meetingName: "Display Meeting",
+        branding: { eventName: null, logoUrl: null, primaryColour: null, sponsors: [] },
         race: null,
         nextRaces: [],
       });

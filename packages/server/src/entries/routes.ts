@@ -32,6 +32,8 @@ import { auditActorFromOfficialRequest } from "../audit/request-actor.js";
 import type { SqliteDatabase } from "../db/open.js";
 import { sendApiError, validateRequest } from "../http/index.js";
 import { createRbacGuards } from "../rbac/index.js";
+import { CorrectionReasonRequiredError } from "../results/correction-reason.js";
+import { rescoreRacesAfterEntryChange } from "../results/rescore.js";
 import {
   executeIdempotentWrite,
   executeVersionedWrite,
@@ -59,7 +61,9 @@ import { commitParsedEntriesImport, parseMeetingEntriesCsv } from "./import.js";
 import { resolveSampleEntriesCsvPath } from "./sample-path.js";
 import {
   assertCreateEntryStructuralAllowed,
+  assertEntryCorrectionReason,
   assertEntryPatchAllowed,
+  assertNoOfficialRaceAffected,
   type EntryWriteAuditPermissions,
 } from "./write-guards.js";
 
@@ -121,7 +125,7 @@ function parseIdempotencyKey(
 }
 
 function sendWriteError(reply: FastifyReply, error: unknown): FastifyReply | undefined {
-  if (error instanceof EntryWriteError) {
+  if (error instanceof EntryWriteError || error instanceof CorrectionReasonRequiredError) {
     return sendApiError(reply, error.status, error.code, error.message);
   }
   return undefined;
@@ -522,7 +526,7 @@ export async function registerEntryRoutes(
         return sendApiError(reply, 404, "not_found", "Meeting not found");
       }
 
-      const { version: bodyVersion, ...fields } = parsed.data;
+      const { version: bodyVersion, reason, ...fields } = parsed.data;
       const expectedVersion = resolveExpectedVersion(request, bodyVersion);
       const showCsaId = includeCsaId(request);
       const roles = request.rbac!.roles;
@@ -541,6 +545,16 @@ export async function registerEntryRoutes(
           apply: (current) => {
             writeAudit = assertEntryPatchAllowed(db, roles, meeting.id, current, fields);
             const updated = applyEntryUpdate(db, meeting, current, current.version, fields);
+            if (updated) {
+              const change = {
+                category: updated.categoryId !== current.categoryId,
+                province: updated.provinceOrClub !== current.provinceOrClub,
+              };
+              // Throwing rolls the whole write back.
+              assertNoOfficialRaceAffected(db, updated.id, change);
+              assertEntryCorrectionReason(db, updated.id, change, reason);
+              rescoreRacesAfterEntryChange(db, updated.id, change);
+            }
             return updated ? toEntryResponse(updated, showCsaId) : null;
           },
           buildAudit: (before, after) => ({
@@ -553,6 +567,7 @@ export async function registerEntryRoutes(
             after: writeAudit!.correctedFields
               ? { ...after, correctedFields: [...writeAudit!.correctedFields] }
               : after,
+            reason: reason ?? null,
           }),
           shouldWriteAudit: () => writeAudit?.skipAudit !== true,
           toConflictCurrent: (current) => toEntryResponse(current, showCsaId),

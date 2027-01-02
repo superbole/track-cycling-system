@@ -305,6 +305,7 @@ export {
   LIVE_EVENT_TYPES,
   LIVE_HEARTBEAT_INTERVAL_MS,
   LIVE_STALE_AFTER_MS,
+  LiveDisplayBrandingSchema,
   LiveDisplayQuerySchema,
   LiveDisplayResponseSchema,
   LiveDisplayRaceSchema,
@@ -314,6 +315,7 @@ export {
   LiveEventsQuerySchema,
   LiveSnapshotRaceSchema,
   LiveSnapshotResponseSchema,
+  type LiveDisplayBranding,
   type LiveDisplayQuery,
   type LiveDisplayRace,
   type LiveDisplayResponse,
@@ -446,6 +448,7 @@ export type {
   ScoringSprintResult,
   ScoringStartListEntry,
 } from "./scoring/index.js";
+export * from "./contracts/branding.js";
 
 export {
   CreateLapEventInputSchema,

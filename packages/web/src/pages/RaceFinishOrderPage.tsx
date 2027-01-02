@@ -17,6 +17,11 @@ import {
   putWinnerTime,
   updateRaceStatus,
 } from "../api";
+import {
+  CORRECTION_REASON_MISSING,
+  CorrectionReasonField,
+  focusCorrectionReason,
+} from "../components/CorrectionReasonField";
 import { DraftConflictPanel, NotConfirmedPanel, NotSavedBadge } from "../components/DraftPanels";
 import { OfflineNotice } from "../components/OfflineNotice";
 import { useLiveStatus, useLiveUpdates } from "../live/liveContext";
@@ -30,7 +35,7 @@ import {
   saveDraft,
   withSaveTimeout,
 } from "../lib/drafts";
-import { disciplineLabel } from "../lib/disciplineLabel";
+import { categoryDisplayName, disciplineLabel } from "../lib/disciplineLabel";
 import { effectiveOfficialRoles } from "../lib/entryPermissions";
 import {
   addRider,
@@ -46,6 +51,7 @@ import {
   type FinishRow,
 } from "../lib/finishOrderDraft";
 import { resolveIdempotencyKey, type IdempotentWriteBinding } from "../lib/idempotentWrite";
+import { isStillInRace } from "../lib/pointsRaceRiders";
 
 export type RaceFinishOrderPageProps = {
   meetingId: string;
@@ -104,6 +110,7 @@ export function RaceFinishOrderPage({ meetingId, raceId }: RaceFinishOrderPagePr
   const [statusError, setStatusError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [reason, setReason] = useState("");
   const [offerAcknowledge, setOfferAcknowledge] = useState(false);
   /** Server version each phone draft was started from (null = no draft). */
   const [orderBase, setOrderBase] = useState<number | null>(null);
@@ -141,7 +148,7 @@ export function RaceFinishOrderPage({ meetingId, raceId }: RaceFinishOrderPagePr
         return;
       }
       const unavailable = new Set(
-        startList.entries.filter((row) => row.status !== null).map((row) => row.entryId),
+        startList.entries.filter((row) => !isStillInRace(row)).map((row) => row.entryId),
       );
       const riders = startList.entries
         .map((row) => row.entry)
@@ -175,11 +182,20 @@ export function RaceFinishOrderPage({ meetingId, raceId }: RaceFinishOrderPagePr
     void run();
   }, [load]);
 
+  /** The race may be reopened (or signed off) while this page is open. */
+  const refreshRace = async () => {
+    await fetchRace(raceId).then(
+      (race) => setPage((current) => (current.kind === "ok" ? { ...current, race } : current)),
+      () => undefined,
+    );
+  };
+
   const { writesBlocked } = useLiveStatus();
   // A live update reloads the server copy. A part held as a draft (base version set) keeps the
   // official's values; a moved server copy then shows beside it as a conflict (SPEC.md 6.4).
   useLiveUpdates(() => {
     if (page.kind !== "ok" || pending) return;
+    void refreshRace();
     void fetchFinishOrder(raceId).then(
       (next) => {
         setServer(next);
@@ -240,6 +256,19 @@ export function RaceFinishOrderPage({ meetingId, raceId }: RaceFinishOrderPagePr
   const nameOf = (id: string): string => {
     const rider = riderById.get(id);
     return rider ? `${rider.raceNumber} ${rider.firstName} ${rider.lastName}` : id;
+  };
+
+  /** Goes into every change while the race is reopened; the server refuses it otherwise. */
+  const needsReason = race.status === "corrected";
+  const correction: { reason?: string } = needsReason ? { reason: reason.trim() } : {};
+  const reasonMissing = (setError: (message: string) => void): boolean => {
+    if (!needsReason || reason.trim()) return false;
+    setError(CORRECTION_REASON_MISSING);
+    focusCorrectionReason();
+    return true;
+  };
+  const refreshIfReopened = async (error: unknown) => {
+    if (isApiError(error) && error.code === "correction_reason_required") await refreshRace();
   };
 
   const orderKey = draftKey("finish-order", raceId);
@@ -350,9 +379,10 @@ export function RaceFinishOrderPage({ meetingId, raceId }: RaceFinishOrderPagePr
     setNotice(null);
     setOfferAcknowledge(false);
     setOrderNotConfirmed(false);
+    if (reasonMissing(setOrderError)) return;
     setPending(true);
     try {
-      const input = { entries: toPutEntries(rows) };
+      const input = { entries: toPutEntries(rows), ...correction };
       const binding = resolveIdempotencyKey(
         orderBinding.current,
         JSON.stringify([input, server.finishOrderVersion]),
@@ -373,6 +403,7 @@ export function RaceFinishOrderPage({ meetingId, raceId }: RaceFinishOrderPagePr
         setOrderNotConfirmed(true);
       } else if (!handleConflict(error, setOrderError)) {
         setOrderError(isApiError(error) ? error.message : "Unable to save finishing order");
+        await refreshIfReopened(error);
       }
     } finally {
       setPending(false);
@@ -386,6 +417,7 @@ export function RaceFinishOrderPage({ meetingId, raceId }: RaceFinishOrderPagePr
     setTimeError(null);
     setNotice(null);
     setTimeNotConfirmed(false);
+    if (reasonMissing(setTimeError)) return;
     const overallMs = overallText.trim() === "" ? null : parseWinnerTime(overallText);
     if (overallText.trim() !== "" && overallMs === null) {
       setTimeError("Enter the time as m:ss.fff, for example 1:58.420.");
@@ -405,7 +437,7 @@ export function RaceFinishOrderPage({ meetingId, raceId }: RaceFinishOrderPagePr
     }
     setPending(true);
     try {
-      const input = { overallMs, ...(combined ? { categoryWinners } : {}) };
+      const input = { overallMs, ...(combined ? { categoryWinners } : {}), ...correction };
       const binding = resolveIdempotencyKey(
         timeBinding.current,
         JSON.stringify([input, server.winnerTimeVersion]),
@@ -425,6 +457,7 @@ export function RaceFinishOrderPage({ meetingId, raceId }: RaceFinishOrderPagePr
         setTimeNotConfirmed(true);
       } else if (!handleConflict(error, setTimeError)) {
         setTimeError(isApiError(error) ? error.message : "Unable to save winner's time");
+        await refreshIfReopened(error);
       }
     } finally {
       setPending(false);
@@ -491,6 +524,9 @@ export function RaceFinishOrderPage({ meetingId, raceId }: RaceFinishOrderPagePr
               Results can be entered once the race is racing, and until it is official.
             </p>
           ) : null}
+          {needsReason && (canEditOrder || canEditTime) ? (
+            <CorrectionReasonField value={reason} onChange={setReason} disabled={pending} />
+          ) : null}
           {notice ? (
             <p
               className="status__body finish-order__notice"
@@ -532,7 +568,9 @@ export function RaceFinishOrderPage({ meetingId, raceId }: RaceFinishOrderPagePr
             {combined && is1500
               ? server?.winnerTime.categories.map((category) => (
                   <label key={category.categoryId} className="finish-order__field">
-                    <span>{category.categoryId} winner (optional, information only)</span>
+                    <span>
+                      {categoryDisplayName(category.categoryId)} winner (optional, information only)
+                    </span>
                     <input
                       type="text"
                       inputMode="decimal"

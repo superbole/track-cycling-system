@@ -10,6 +10,8 @@ import {
 } from "@tcs/shared";
 import type { SqliteDatabase } from "../db/open.js";
 import { listRacesForMeeting, toRaceResponse } from "../races/store.js";
+import { assertCorrectionReason } from "../results/correction-reason.js";
+import { racesAffectedByEntryChange, type EntryResultChange } from "../results/rescore.js";
 import { getCategoryById, type EntryJoinRow } from "./store.js";
 import { EntryWriteError } from "./errors.js";
 
@@ -294,6 +296,45 @@ export function assertEntryPatchAllowed(
   }
 
   return correctionPatchAudit(roles, patch);
+}
+
+/**
+ * SPEC.md 4.7 rule 4: an official result is locked for every role, so an entry change that would
+ * alter it waits until the PC reopens the race. Call inside the write's transaction.
+ */
+export function assertNoOfficialRaceAffected(
+  db: SqliteDatabase,
+  entryId: string,
+  change: EntryResultChange,
+): void {
+  const official = racesAffectedByEntryChange(db, entryId, change).filter(
+    (race) => race.status === "official",
+  );
+  if (official.length === 0) return;
+  const field = change.category ? "category" : "province or club";
+  const numbers = official.map((race) => race.eventNo).join(", ");
+  throw new EntryWriteError(
+    "race_locked",
+    409,
+    official.length === 1
+      ? `Race ${numbers} is official and this rider is in it. The PC must reopen it before the ${field} can change.`
+      : `Races ${numbers} are official and this rider is in them. The PC must reopen them before the ${field} can change.`,
+  );
+}
+
+/**
+ * An entry change that rescores a reopened race needs a reason, like every other change to one
+ * (SPEC.md 6.5 C, #504). Call inside the write's transaction.
+ */
+export function assertEntryCorrectionReason(
+  db: SqliteDatabase,
+  entryId: string,
+  change: EntryResultChange,
+  reason: string | undefined,
+): void {
+  for (const race of racesAffectedByEntryChange(db, entryId, change)) {
+    assertCorrectionReason(db, race.id, reason);
+  }
 }
 
 export function assertRiderPatchAllowed(
