@@ -36,6 +36,7 @@ import {
   type DataPaths,
   type SqliteDatabase,
 } from "./index.js";
+import { isRestoreInterrupted } from "./interrupted-restore.js";
 
 const V01_TABLES = [
   "Meeting",
@@ -1193,6 +1194,7 @@ describe("backup and restore", () => {
     // Also on a later start, when the empty database already exists.
     for (let start = 0; start < 2; start += 1) {
       const { db, restoreWarning } = await initDatabase({ paths });
+      expect(isRestoreInterrupted(paths, db)).toBe(true);
       db.close();
       expect(restoreWarning).toContain(replaced);
       expect(restoreWarning).toContain(`npm run restore -- ${before.bundlePath}`);
@@ -1201,6 +1203,7 @@ describe("backup and restore", () => {
     await restoreFromBackup({ paths, bundlePath: before.bundlePath });
     const { db, restoreWarning } = await initDatabase({ paths });
     expect(restoreWarning).toBeUndefined();
+    expect(isRestoreInterrupted(paths, db)).toBe(false);
     db.close();
   });
 

@@ -113,6 +113,8 @@ export const AdminSetupStatusSchema = z.object({
   meetingCount: z.number().int().nonnegative(),
   demoMode: z.boolean(),
   publicUrlConfigured: z.boolean(),
+  /** A restore stopped halfway and left an empty database (#577); the server log has the details. */
+  restoreInterrupted: z.boolean(),
 });
 
 export type AdminSetupStatus = z.infer<typeof AdminSetupStatusSchema>;

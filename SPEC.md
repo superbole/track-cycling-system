@@ -714,7 +714,7 @@ Pending TD notes:
 | POST | `/api/v1/auth/logout` | any session | End session |
 | GET | `/api/v1/auth/me` | any session | Role(s), name, meeting |
 | POST | `/api/v1/admin/login` | System Admin | Password login |
-| GET | `/api/v1/admin/setup/status` | System Admin | First-run bootstrap status: whether the system is empty, meeting count, whether demo mode is on, and whether `TCS_PUBLIC_URL` is configured. Response: `{ "empty": boolean, "meetingCount": number, "demoMode": boolean, "publicUrlConfigured": boolean }` |
+| GET | `/api/v1/admin/setup/status` | System Admin | First-run bootstrap status: whether the system is empty, meeting count, whether demo mode is on, whether `TCS_PUBLIC_URL` is configured, and whether an interrupted restore left the database empty (#577; the app then warns on Admin home and First-run setup, and only the server log names files). Response: `{ "empty": boolean, "meetingCount": number, "demoMode": boolean, "publicUrlConfigured": boolean, "restoreInterrupted": boolean }` |
 | POST | `/api/v1/admin/demo/switch-role` | System Admin, demo on | Open a role's screen without scanning |
 | GET | `/api/v1/admin/audit` | System Admin | Read audit log (filters) |
 | POST | `/api/v1/admin/backup`, `/api/v1/admin/restore` | System Admin | Backup / restore |
