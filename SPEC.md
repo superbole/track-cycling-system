@@ -923,7 +923,7 @@ race_number,first_name,last_name,gender,category,province_or_club,csa_id,events
 - **CSA ID is never shown publicly.**
 - The public live screen shows race number, full name, category and province/club for all riders, including youth (decided 24 Dec).
 - Retention (proposed): keep meeting data until results are published and archived, then export and wipe from the laptop; System Admin performs wipes.
-- **Wipe confirmation (decided 31 Dec):** besides the typed phrase, the System Admin re-enters their password, so an unattended unlocked admin session cannot wipe the laptop. A wrong password is rejected with 403, written to the audit log (`admin.wipe_failed`, no password stored), counts toward the admin-login failure limit (section 5.4), and nothing is removed.
+- **Wipe confirmation (decided 31 Dec):** besides the typed phrase, the System Admin re-enters their password, so an unattended unlocked admin session cannot wipe the laptop. A wrong password is rejected with 403, written to the audit log (`admin.wipe_failed`, no password stored), counts toward the admin-login failure limit (section 5.4), and nothing is removed. Once that limit is reached the check is slowed down, as for admin login: a wrong password gets 429 without another audit row, and the correct password still wipes (#542).
 - **What a wipe covers (design review):** the database including the audit log, `/data/backups`, sessions and signing keys. The app then lists what it cannot reach: the copies in `TCS_BACKUP_DIR` and any cloud copy, which are wiped separately.
 - **Test, demo and CI data is synthetic only — never real rider names.** Older templates contain real rider names and must not be used as test data.
 

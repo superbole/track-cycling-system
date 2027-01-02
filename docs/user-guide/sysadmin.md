@@ -241,7 +241,7 @@ Things to know:
 Laptop wipe (**Wipe this laptop** at the bottom of Admin home):
 
 - [x] Select **Wipe this laptop…**, type `WIPE THIS LAPTOP`, enter the System Admin password again, then select **Wipe everything**. You re-enter the password even though you are signed in, so an unattended laptop cannot be wiped by someone passing by.
-- [x] A wrong phrase or password removes nothing and says so. Wrong passwords are written to the audit log and count toward the login limit (10 in a minute). No other role can see or use the wipe.
+- [x] A wrong phrase or password removes nothing and says so. Wrong passwords are written to the audit log and count toward the login limit (10 in a minute). After that each try is slower, but the correct password still works. No other role can see or use the wipe.
 - [x] If the screen says the wipe was not confirmed, reload it and check what is left before trying again.
 - [x] The wipe removes the database including the audit log, `/data/backups`, all sessions and the signing keys (QR signing key and session secret). Every QR code issued before the wipe stops working and everyone, including you, is signed out.
 - [x] The new audit log starts with one `admin.wipe` entry.

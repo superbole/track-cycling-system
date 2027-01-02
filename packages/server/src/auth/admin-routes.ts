@@ -452,15 +452,12 @@ export async function registerAdminRoutes(
     }
 
     // SPEC.md 5.6: re-enter the System Admin password. Failures share the login
-    // failure budget (by IP) and are audit-logged; nothing is wiped.
+    // failure budget (by IP); nothing is wiped. Like admin login (5.4), a spent budget
+    // slows the check down but still accepts the correct password.
     const ip = clientIp(request);
-    if (adminLoginLimiter.isLimited(ip)) {
-      return sendApiError(
-        reply,
-        429,
-        "rate_limited",
-        "Too many failed password attempts; try again shortly",
-      );
+    const limited = adminLoginLimiter.isLimited(ip);
+    if (limited) {
+      await sleep(LIMITED_SLOWDOWN_MS);
     }
     let passwordOk: boolean;
     try {
@@ -477,6 +474,15 @@ export async function registerAdminRoutes(
       throw error;
     }
     if (!passwordOk) {
+      // Not recorded again once limited, so the audit log cannot be flooded.
+      if (limited) {
+        return sendApiError(
+          reply,
+          429,
+          "rate_limited",
+          "Password is incorrect; nothing was wiped. Too many failed attempts; try again shortly",
+        );
+      }
       adminLoginLimiter.recordFailure(ip);
       writeAuditEntry(options.getDb(), {
         meetingId: null,
