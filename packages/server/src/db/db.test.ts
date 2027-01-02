@@ -1135,6 +1135,39 @@ describe("backup and restore", () => {
     expect(paths.dbPath).toBe(path.join(path.resolve(root), "tcs.sqlite"));
   });
 
+  it("keeps the newest backup from before an update outside the rotation (#529)", async () => {
+    const root = makeTempDir();
+    const secondary = makeTempDir();
+    const paths = makePaths(root, secondary);
+    const { db } = await initDatabase({ paths });
+    const start = Date.now();
+    const backup = (minute: number, beforeUpdate = false) =>
+      createBackup({
+        paths,
+        db,
+        retain: 2,
+        now: new Date(start + minute * 60_000),
+        beforeUpdate,
+      }).then((result) => path.basename(result.bundlePath));
+
+    try {
+      const first = await backup(0, true);
+      await backup(1);
+      const kept = [await backup(2), await backup(3)];
+      for (const dir of [paths.backupsDir, secondary]) {
+        expect(readdirSync(dir).sort()).toEqual([first, ...kept]);
+      }
+      // The next update replaces it; the old one then rotates like any other.
+      const second = await backup(4, true);
+      const last = [await backup(5), await backup(6)];
+      for (const dir of [paths.backupsDir, secondary]) {
+        expect(readdirSync(dir).sort()).toEqual([second, ...last]);
+      }
+    } finally {
+      db.close();
+    }
+  });
+
   it("prunes the second backup location to the same retention", async () => {
     const root = makeTempDir();
     const secondary = makeTempDir();

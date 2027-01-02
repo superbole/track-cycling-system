@@ -68,9 +68,9 @@ update() {
     say "Backing up before the update"
     local output bundle
     if [[ -n "$(docker compose ps --status running -q tcs)" ]]; then
-      output="$(docker compose exec -T tcs npm run backup)"
+      output="$(docker compose exec -T tcs npm run backup -- before-update)"
     else
-      output="$(docker compose run --rm -T tcs npm run backup)"
+      output="$(docker compose run --rm -T tcs npm run backup -- before-update)"
     fi
     printf '%s\n' "$output"
     bundle="$(sed -n 's/^Backup written to //p' <<<"$output" | tail -1)"

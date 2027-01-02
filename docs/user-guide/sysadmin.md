@@ -66,7 +66,7 @@ The Docker image defines a `HEALTHCHECK` against the same path. Compose publishe
 - The database uses SQLite **WAL** mode via `better-sqlite3` (SPEC.md 2.2). Foreign keys are on.
 - Data lives on the named volume `tcs-data` at `/data` in Docker, or under `TCS_DATA_DIR` for bare Node.
 - Numbered migrations run on start. Upgrades take an automatic pre-migration backup first.
-- Automatic snapshots: every 15 minutes while a meeting is open, after every sign-off, and before upgrades; kept under `$TCS_DATA_DIR/backups` (last 48). Snapshots use SQLite's online backup API so they stay consistent in WAL mode.
+- Automatic snapshots: every 15 minutes while a meeting is open, after every sign-off, and before upgrades; kept under `$TCS_DATA_DIR/backups` (last 48, plus the one `./tcs update` took before the last update). Snapshots use SQLite's online backup API so they stay consistent in WAL mode.
 - Each backup bundle includes the SQLite snapshot, the QR signing key and the session secret (file mode 600). Prefer an encrypted USB for the second copy.
 
 ### Manual backup / restore
