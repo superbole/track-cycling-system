@@ -428,9 +428,10 @@ export function EntriesPage({ meetingId }: EntriesPageProps) {
           {conflict ? (
             <section className="conflict" data-testid="entry-conflict" role="alert">
               <h2 className="status__heading">Conflict on save</h2>
+              <p className="status__body">{conflict.message}</p>
               <p className="status__body">
-                {conflict.message} Your draft is still on the form. Reload the server version
-                numbers, adjust if needed, then save again.
+                Your draft is still on the form. Reload the server version numbers, adjust if
+                needed, then save again.
               </p>
               <p className="status__body" data-testid="entry-conflict-server-copy">
                 Server has race {conflict.serverCopy.raceNumber}: {conflict.serverCopy.firstName}{" "}
