@@ -372,6 +372,7 @@ export function ProgrammeImportPage({ meetingId }: ProgrammeImportPageProps) {
                     <th>Laps</th>
                     <th>Ridden (m)</th>
                     <th>Sprint interval</th>
+                    <th>Day</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -394,6 +395,7 @@ export function ProgrammeImportPage({ meetingId }: ProgrammeImportPageProps) {
                           ? (race.sprintIntervalLaps ?? "default")
                           : "—"}
                       </td>
+                      <td>{race.day ?? "—"}</td>
                     </tr>
                   ))}
                 </tbody>

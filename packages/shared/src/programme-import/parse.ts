@@ -8,7 +8,7 @@ import {
 import type { CreateRaceInput, RaceDistanceUnit } from "../contracts/races.js";
 import { resolveDistanceFields, validateRiddenDistanceM } from "../programme/distance.js";
 
-/** Canonical header (SPEC.md 7.3). Required: all but `group_name` and `sprint_interval`. */
+/** Canonical header (SPEC.md 7.3). Required: all but `group_name`, `sprint_interval` and `day`. */
 export const PROGRAMME_IMPORT_HEADER = [
   "event_no",
   "discipline",
@@ -17,16 +17,17 @@ export const PROGRAMME_IMPORT_HEADER = [
   "distance",
   "unit",
   "sprint_interval",
+  "day",
 ] as const;
 
 const REQUIRED_COLUMNS = ["event_no", "discipline", "categories", "distance", "unit"] as const;
 
 export const PROGRAMME_IMPORT_SAMPLE_CSV = [
   PROGRAMME_IMPORT_HEADER.join(","),
-  "1,scratch,,Elite Men,10,km,",
-  "2,points,,Elite Women,20,km,",
-  "3,points,Juniors combined,Junior Men; Junior Women,40,laps,8",
-  "4,1500m,,Elite Men,1500,m,",
+  "1,scratch,,Elite Men,10,km,,1",
+  "2,points,,Elite Women,20,km,,1",
+  "3,points,Juniors combined,Junior Men; Junior Women,40,laps,8,1",
+  "4,1500m,,Elite Men,1500,m,,1",
   "",
 ].join("\n");
 
@@ -34,6 +35,8 @@ export type ProgrammeImportParseOptions = {
   /** Categories valid for the meeting level. */
   categories: readonly CategoryResponse[];
   trackLengthM: number;
+  /** Number of days in the meeting; `day` may not be higher. */
+  dayCount: number;
   /** Event numbers already in the programme. */
   existingEventNos: ReadonlySet<number>;
   maxRows?: number;
@@ -336,6 +339,22 @@ export function parseProgrammeRows(
       }
     }
 
+    const dayRaw = cell(cells, "day");
+    let day: number | null = null;
+    if (dayRaw !== "") {
+      const parsed = parsePositiveInt(dayRaw);
+      if (parsed === undefined) {
+        bad("day", "Day must be a positive whole number (1 is the first day of the meeting)");
+      } else if (parsed > options.dayCount) {
+        bad(
+          "day",
+          `Day ${parsed} is outside the meeting, which has ${options.dayCount} day${options.dayCount === 1 ? "" : "s"}`,
+        );
+      } else {
+        day = parsed;
+      }
+    }
+
     const groupRaw = cell(cells, "group_name");
     const generated = groupRaw === "";
     const raceGroup = generated ? generateRaceGroupName(resolved.map((r) => r.name)) : groupRaw;
@@ -360,6 +379,7 @@ export function parseProgrammeRows(
       laps: distance!.laps,
       riddenDistanceM: distance!.riddenDistanceM,
       sprintIntervalLaps,
+      day,
     });
     inputs.push({
       eventNo: eventNo!,
@@ -369,6 +389,7 @@ export function parseProgrammeRows(
       distanceValue: distance!.distanceValue,
       distanceUnit: distance!.distanceUnit,
       sprintIntervalLaps,
+      day,
     });
   }
 

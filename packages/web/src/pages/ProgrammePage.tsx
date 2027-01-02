@@ -6,6 +6,8 @@ import {
   computeLaps,
   defaultSprintIntervalLaps,
   generateRaceGroupName,
+  meetingDayCount,
+  meetingDayLabel,
   suggestCombinedDistance,
   type AuthMeResponse,
   type CategoryResponse,
@@ -15,6 +17,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { FieldHelp } from "../components/FieldHelp";
 import { InlineError } from "../components/InlineError";
+import { RaceDayField } from "../components/RaceDayField";
 import { ProgrammeBatchCreate } from "../components/ProgrammeBatchCreate";
 import { describedBy, focusFirstError, nextFreeEventNo } from "../lib/formErrors";
 import {
@@ -100,6 +103,7 @@ type RaceFormState = {
   distanceValue: string;
   distanceUnit: "m" | "km" | "laps";
   sprintIntervalLaps: string;
+  day: number | null;
 };
 
 function resolveMeetingId(auth: AuthMeResponse, routeMeetingId: string): string | null {
@@ -119,6 +123,7 @@ function emptyForm(): RaceFormState {
     distanceValue: "",
     distanceUnit: "km",
     sprintIntervalLaps: "",
+    day: null,
   };
 }
 
@@ -132,6 +137,7 @@ function formFromRace(race: RaceResponse): RaceFormState {
     distanceValue: String(race.distanceValue),
     distanceUnit: race.distanceUnit,
     sprintIntervalLaps: race.sprintIntervalLaps != null ? String(race.sprintIntervalLaps) : "",
+    day: race.day,
   };
 }
 
@@ -410,6 +416,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
       distanceValue,
       distanceUnit: form.distanceUnit,
       sprintIntervalLaps,
+      day: form.day,
     };
 
     const fingerprint = JSON.stringify(payload);
@@ -718,6 +725,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
     );
   }
 
+  const showDay = meetingDayCount(page.meeting) > 1;
   const roles = effectiveOfficialRoles(page.auth);
   const canEdit = canBuildProgramme(roles) && !page.meeting.publishedAt;
   const canPublish = canBuildProgramme(roles) && !page.meeting.publishedAt;
@@ -977,6 +985,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                 <tr>
                   {canEdit ? <th className="programme-col-order">Order</th> : null}
                   <th>Event</th>
+                  {showDay ? <th>Day</th> : null}
                   <th className="programme-col-start-list">Start list</th>
                   <th>Group</th>
                   <th>Discipline</th>
@@ -1036,6 +1045,11 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
                       </td>
                     ) : null}
                     <td data-label="Event">{race.eventNo}</td>
+                    {showDay ? (
+                      <td data-label="Day" data-testid={`race-day-${race.eventNo}`}>
+                        {race.day === null ? "Not set" : meetingDayLabel(page.meeting, race.day)}
+                      </td>
+                    ) : null}
                     <td className="programme-col-start-list" data-label="Start list">
                       {canPerform(roles, "view_races") ? (
                         <a
@@ -1214,7 +1228,7 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
 
       {batchOpen && canEdit ? (
         <ProgrammeBatchCreate
-          meetingId={page.meeting.id}
+          meeting={page.meeting}
           categories={page.categories}
           races={page.races}
           onClose={() => setBatchOpen(false)}
@@ -1250,6 +1264,11 @@ export function ProgrammePage({ meetingId }: ProgrammePageProps) {
             id="race-event-no-error"
             message={fieldErrors.eventNo}
             testId="race-event-no-error"
+          />
+          <RaceDayField
+            meeting={page.meeting}
+            value={form.day}
+            onChange={(day) => setForm({ ...form, day })}
           />
           <label className="field">
             <span>Discipline</span>
