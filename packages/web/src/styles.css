@@ -28,7 +28,7 @@ body {
 .shell {
   width: min(40rem, 100%);
   margin: 0 auto;
-  padding: 1.5rem 1.25rem 2.5rem;
+  padding: var(--space-5) 1.25rem var(--space-6);
 }
 
 .shell--wide {
@@ -36,14 +36,14 @@ body {
 }
 
 .shell__nav {
-  margin: 1rem 0 0;
+  margin: var(--space-4) 0 0;
 }
 
 .shell__nav a {
   display: inline-flex;
   align-items: center;
   min-height: 48px;
-  padding: 0.25rem 0.35rem;
+  padding: var(--space-1) 0.35rem;
   color: var(--brand);
   font-weight: 600;
 }
@@ -53,7 +53,7 @@ body {
 }
 
 .shell__eyebrow {
-  margin: 0 0 0.5rem;
+  margin: 0 0 var(--space-2);
   color: var(--muted);
   font-size: 0.85rem;
   letter-spacing: 0.08em;
@@ -76,7 +76,7 @@ body {
 }
 
 .status {
-  margin-top: 1rem;
+  margin-top: var(--space-4);
   padding: 1.25rem;
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -86,7 +86,7 @@ body {
 }
 
 .status__heading {
-  margin: 0 0 0.75rem;
+  margin: 0 0 var(--space-3);
   font-size: 1rem;
   color: var(--brand);
 }
@@ -108,7 +108,7 @@ body {
 .status__grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.75rem;
+  gap: var(--space-3);
   margin: 0;
 }
 
@@ -121,7 +121,7 @@ body {
 }
 
 .status__grid dd {
-  margin: 0.2rem 0 0;
+  margin: var(--space-1) 0 0;
   color: var(--ok);
   font-size: 1.1rem;
   font-weight: 600;
@@ -129,7 +129,7 @@ body {
 
 .audit-table-wrap {
   overflow-x: auto;
-  margin-top: 0.5rem;
+  margin-top: var(--space-2);
 }
 
 .audit-table {
@@ -140,7 +140,7 @@ body {
 
 .audit-table th,
 .audit-table td {
-  padding: 0.55rem 0.6rem;
+  padding: var(--space-2) 0.6rem;
   border-bottom: 1px solid var(--line);
   text-align: left;
   vertical-align: top;
@@ -163,7 +163,7 @@ body {
 
 .form {
   display: grid;
-  gap: 0.75rem;
+  gap: var(--space-3);
 }
 
 .form__label {
@@ -179,7 +179,7 @@ body {
 .demo-banner__select {
   width: 100%;
   min-height: 3rem;
-  padding: 0.7rem 0.8rem;
+  padding: var(--space-3) var(--space-3);
   border: 1px solid var(--line-strong);
   border-radius: 0.65rem;
   background: var(--surface-solid);
@@ -203,19 +203,19 @@ body {
 .form__row {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.75rem;
+  gap: var(--space-3);
 }
 
 .form__fieldset {
   margin: 0;
-  padding: 0.75rem;
+  padding: var(--space-3);
   border: 1px solid var(--line);
   border-radius: 0.65rem;
 }
 
 .form__check {
   display: flex;
-  gap: 0.5rem;
+  gap: var(--space-2);
   align-items: center;
   min-height: 2.75rem;
   margin: 0.35rem 0;
@@ -223,7 +223,7 @@ body {
 }
 
 .form__hint {
-  margin: -0.35rem 0 0.5rem;
+  margin: -0.35rem 0 var(--space-2);
   color: var(--muted);
   font-size: 0.9rem;
 }
@@ -237,7 +237,7 @@ body {
 
 .entries-table-wrap {
   overflow-x: auto;
-  margin-top: 0.5rem;
+  margin-top: var(--space-2);
   max-width: 100%;
 }
 
@@ -262,7 +262,7 @@ body {
 
 .entries-table th,
 .entries-table td {
-  padding: 0.65rem 0.55rem;
+  padding: 0.65rem var(--space-2);
   border-bottom: 1px solid var(--line);
   text-align: left;
   vertical-align: top;
@@ -276,7 +276,7 @@ body {
 }
 
 .button--small {
-  padding: 0.45rem 0.75rem;
+  padding: var(--space-2) var(--space-3);
   font-size: 0.9rem;
 }
 
@@ -291,7 +291,7 @@ body {
   flex-wrap: wrap;
   gap: 0.6rem;
   align-items: center;
-  margin-bottom: 0.75rem;
+  margin-bottom: var(--space-3);
 }
 
 .form-panel {
@@ -305,18 +305,18 @@ body {
 .field {
   display: grid;
   gap: 0.35rem;
-  margin-bottom: 0.75rem;
+  margin-bottom: var(--space-3);
 }
 
 .field-row {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.75rem;
+  gap: var(--space-3);
 }
 
 .input {
   width: 100%;
-  padding: 0.7rem 0.8rem;
+  padding: var(--space-3) var(--space-3);
   border: 1px solid var(--line-strong);
   border-radius: 0.65rem;
   background: var(--surface-solid);
@@ -326,10 +326,10 @@ body {
 
 .checkbox-row {
   display: flex;
-  gap: 0.5rem;
+  gap: var(--space-2);
   align-items: center;
   min-height: 2.75rem;
-  margin: 0.25rem 0;
+  margin: var(--space-1) 0;
   min-height: 44px;
 }
 
@@ -393,10 +393,10 @@ body {
   .programme-races .entries-table td {
     display: grid;
     grid-template-columns: minmax(5.5rem, 38%) 1fr;
-    gap: 0.5rem;
+    gap: var(--space-2);
     align-items: start;
     border-bottom: 1px solid var(--line-faint);
-    padding: 0.55rem 0.65rem;
+    padding: var(--space-2) 0.65rem;
   }
 
   .programme-races .entries-table td:last-child {
@@ -436,17 +436,17 @@ body {
 .programme-start-list-sides {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  margin: 0 0 0.75rem;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
   font-size: 0.95rem;
 }
 
 .shell__header--compact {
-  margin-bottom: 0.5rem;
+  margin-bottom: var(--space-2);
 }
 
 .shell__nav--compact {
-  margin-top: 0.25rem;
+  margin-top: var(--space-1);
   font-size: 0.9rem;
 }
 
@@ -479,15 +479,15 @@ body {
   display: flex;
   flex-wrap: wrap;
   gap: 0.4rem;
-  margin-bottom: 0.75rem;
+  margin-bottom: var(--space-3);
 }
 
 .start-list-body {
-  margin-top: 0.25rem;
+  margin-top: var(--space-1);
 }
 
 .start-list-section {
-  margin-bottom: 0.75rem;
+  margin-bottom: var(--space-3);
 }
 
 .start-list-section__title {
@@ -523,7 +523,7 @@ body {
   inset: 0;
   display: flex;
   align-items: center;
-  padding: 0 1rem;
+  padding: 0 var(--space-4);
   font-weight: 600;
   font-size: 0.9rem;
 }
@@ -545,7 +545,7 @@ body {
 }
 
 .start-list-dropzone {
-  padding: 1.25rem 0.75rem;
+  padding: 1.25rem var(--space-3);
   text-align: center;
   font-size: 0.85rem;
   color: var(--text-subtle);
@@ -594,9 +594,9 @@ body {
   position: relative;
   display: grid;
   grid-template-columns: auto 2rem 1fr auto;
-  gap: 0.5rem;
+  gap: var(--space-2);
   align-items: center;
-  padding: 0.55rem 0.65rem;
+  padding: var(--space-2) 0.65rem;
   background: var(--surface-solid);
   border-bottom: 1px solid var(--line-row);
   touch-action: pan-y;
@@ -658,7 +658,7 @@ body {
 
 .start-list-row__desktop-actions {
   display: none;
-  gap: 0.25rem;
+  gap: var(--space-1);
 }
 
 @media (pointer: coarse) {
@@ -681,7 +681,7 @@ body {
 }
 
 .conflict {
-  margin-top: 1rem;
+  margin-top: var(--space-4);
   padding: 1.25rem;
   border: 2px solid var(--warn-line);
   border-radius: var(--radius);
@@ -692,7 +692,7 @@ body {
   justify-self: start;
   margin-top: 0.35rem;
   min-height: 3rem;
-  padding: 0.7rem 1.1rem;
+  padding: var(--space-3) 1.1rem;
   border: 0;
   border-radius: 0.65rem;
   background: var(--brand);
@@ -714,7 +714,7 @@ body {
 }
 
 .admin-links {
-  margin: 0 0 1rem;
+  margin: 0 0 var(--space-4);
   padding-left: 1.2rem;
   color: var(--muted);
 }
@@ -726,9 +726,9 @@ body {
 
 .demo-banner {
   display: grid;
-  gap: 0.75rem;
-  margin-bottom: 1rem;
-  padding: 1rem 1.1rem;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+  padding: var(--space-4) 1.1rem;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
   background: var(--surface-brand-soft);
@@ -741,7 +741,7 @@ body {
 }
 
 .demo-banner__lede {
-  margin: 0.25rem 0 0;
+  margin: var(--space-1) 0 0;
   color: var(--muted);
 }
 
@@ -772,14 +772,14 @@ body {
 .import-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.75rem;
-  margin: 1rem 0;
+  gap: var(--space-3);
+  margin: var(--space-4) 0;
 }
 
 .import-file {
   display: grid;
-  gap: 0.5rem;
-  margin: 1rem 0;
+  gap: var(--space-2);
+  margin: var(--space-4) 0;
 }
 
 .import-file__label {
@@ -793,7 +793,7 @@ body {
 
 .import-file__input {
   min-height: 3rem;
-  padding: 0.75rem;
+  padding: var(--space-3);
   border: 1px dashed var(--line-dashed-strong);
   border-radius: var(--radius);
   background: var(--surface-solid);
@@ -817,7 +817,7 @@ body {
 
 .import-errors__table th,
 .import-errors__table td {
-  padding: 0.65rem 0.5rem;
+  padding: 0.65rem var(--space-2);
   border-bottom: 1px solid var(--line);
   text-align: left;
   vertical-align: top;
@@ -835,14 +835,14 @@ body {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0.75rem;
-  margin-bottom: 0.75rem;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
 }
 
 .officials-toolbar__actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
+  gap: var(--space-2);
 }
 
 .officials-list {
@@ -850,14 +850,14 @@ body {
   margin: 0;
   padding: 0;
   display: grid;
-  gap: 0.75rem;
+  gap: var(--space-3);
 }
 
 .officials-list__item {
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
-  padding: 0.75rem 1rem;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
   border: 1px solid var(--line);
   border-radius: 0.75rem;
   background: var(--surface-glass);
@@ -866,14 +866,14 @@ body {
 .officials-list__actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
+  gap: var(--space-2);
 }
 
 .table-scroll {
   position: relative;
   overflow-x: auto;
   max-width: 100%;
-  margin-top: 0.5rem;
+  margin-top: var(--space-2);
   -webkit-overflow-scrolling: touch;
 }
 
@@ -884,7 +884,7 @@ body {
   bottom: 0.35rem;
   float: right;
   margin-top: -1.75rem;
-  padding: 0.2rem 0.45rem;
+  padding: var(--space-1) var(--space-2);
   font-size: 0.7rem;
   font-weight: 600;
   color: var(--muted);
@@ -900,7 +900,7 @@ body {
 
 .data-table th,
 .data-table td {
-  padding: 0.65rem 0.55rem;
+  padding: 0.65rem var(--space-2);
   border-bottom: 1px solid var(--line);
   text-align: left;
   vertical-align: top;
@@ -925,12 +925,12 @@ body {
 }
 
 .confirm-panel {
-  margin-top: 1rem;
+  margin-top: var(--space-4);
 }
 
 .confirm-panel__warning {
-  margin: 0.5rem 0 0;
-  padding: 0.75rem 1rem;
+  margin: var(--space-2) 0 0;
+  padding: var(--space-3) var(--space-4);
   border: 2px solid var(--danger);
   border-radius: 0.65rem;
   background: var(--surface-danger);
@@ -944,19 +944,19 @@ body {
 
 .qr-sheet__grid {
   display: grid;
-  gap: 1rem;
+  gap: var(--space-4);
   grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
-  margin: 1rem 0;
+  margin: var(--space-4) 0;
 }
 
 .qr-sheet__card {
-  padding: 1rem;
+  padding: var(--space-4);
   border: 1px dashed var(--line-stronger);
   border-radius: 0.75rem;
 }
 
 .qr-sheet__title {
-  margin: 0 0 0.25rem;
+  margin: 0 0 var(--space-1);
   font-size: 1rem;
 }
 
@@ -985,7 +985,7 @@ body {
 
 .qr-print {
   display: grid;
-  gap: 0.75rem;
+  gap: var(--space-3);
   justify-items: start;
 }
 
@@ -993,7 +993,7 @@ body {
   display: block;
   width: min(16rem, 100%);
   height: auto;
-  padding: 0.75rem;
+  padding: var(--space-3);
   background: var(--surface-solid);
   border-radius: 0.75rem;
 }
@@ -1047,17 +1047,17 @@ body {
 /* Race Secretary workflow guidance (issue 299) */
 .workflow__steps {
   list-style: none;
-  margin: 0.5rem 0 0;
+  margin: var(--space-2) 0 0;
   padding: 0;
   display: grid;
-  gap: 0.5rem;
+  gap: var(--space-2);
 }
 
 .workflow__step {
   display: flex;
-  gap: 0.75rem;
+  gap: var(--space-3);
   align-items: flex-start;
-  padding: 0.5rem 0.25rem;
+  padding: var(--space-2) var(--space-1);
   border-left: 3px solid transparent;
 }
 
@@ -1093,7 +1093,7 @@ body {
 }
 
 .workflow__body .button {
-  margin-top: 0.25rem;
+  margin-top: var(--space-1);
   min-height: 2.75rem;
   display: inline-flex;
   align-items: center;
@@ -1102,19 +1102,19 @@ body {
 .workflow-notice {
   border: 2px solid var(--brand);
   border-radius: 0.5rem;
-  padding: 0.75rem 1rem;
-  margin: 0.75rem 0;
+  padding: var(--space-3) var(--space-4);
+  margin: var(--space-3) 0;
 }
 
 .workflow-notice__list {
-  margin: 0.25rem 0 0.5rem 1.25rem;
+  margin: var(--space-1) 0 var(--space-2) 1.25rem;
   padding: 0;
 }
 
 /* One box per link, so the rider count is not cut off in the narrow desktop column. */
 .programme-col-start-list .button {
   display: inline-block;
-  margin: 0.15rem 0.25rem 0.15rem 0;
+  margin: 0.15rem var(--space-1) 0.15rem 0;
   white-space: nowrap;
 }
 
@@ -1154,7 +1154,7 @@ body {
 }
 
 .field-error {
-  margin: 0.25rem 0 0.5rem;
+  margin: var(--space-1) 0 var(--space-2);
   font-weight: 600;
   scroll-margin: 6rem 0;
 }
@@ -1171,14 +1171,14 @@ body {
 
 .qr-actions {
   display: grid;
-  gap: 0.5rem;
+  gap: var(--space-2);
   justify-items: start;
 }
 
 .qr-actions__buttons {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
+  gap: var(--space-2);
 }
 
 .qr-actions__buttons a.button {
@@ -1202,14 +1202,14 @@ body {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: flex-start;
-  gap: 0.25rem;
-  margin-left: 0.25rem;
+  gap: var(--space-1);
+  margin-left: var(--space-1);
 }
 
 .field-help__button {
   min-width: 2rem;
   min-height: 2rem;
-  padding: 0 0.5rem;
+  padding: 0 var(--space-2);
   border-radius: 999px;
 }
 
@@ -1221,8 +1221,8 @@ body {
 .points-pad {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(3.25rem, 1fr));
-  gap: 0.5rem;
-  margin: 0.75rem 0;
+  gap: var(--space-2);
+  margin: var(--space-3) 0;
 }
 .points-pad__rider {
   margin-top: 0;
@@ -1232,7 +1232,7 @@ body {
 .points-slots {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
-  gap: 0.5rem;
+  gap: var(--space-2);
 }
 .points-slot {
   justify-self: stretch;
@@ -1246,13 +1246,13 @@ body {
 .points-order {
   list-style: none;
   padding: 0;
-  margin: 0.5rem 0;
+  margin: var(--space-2) 0;
 }
 .points-order__row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem;
+  gap: var(--space-2);
   padding: 0.35rem 0;
   border-bottom: 1px solid var(--line-stronger);
 }
@@ -1271,7 +1271,7 @@ body {
 .points-order__actions .button {
   margin-top: 0;
   min-width: 3rem;
-  padding: 0.5rem;
+  padding: var(--space-2);
 }
 .points-order__input {
   width: 3.5rem;
@@ -1303,9 +1303,9 @@ body {
   z-index: 50;
   display: inline-flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: var(--space-2);
   min-height: 2.25rem;
-  padding: 0.35rem 0.8rem;
+  padding: 0.35rem var(--space-3);
   border-radius: 999px;
   border: 2px solid currentColor;
   background: var(--surface-solid);
@@ -1337,8 +1337,8 @@ body {
   position: sticky;
   top: 0.5rem;
   z-index: 5;
-  margin: 0 0 0.75rem;
-  padding: 0.6rem 0.8rem;
+  margin: 0 0 var(--space-3);
+  padding: 0.6rem var(--space-3);
   border: 2px solid var(--text-danger);
   border-radius: 0.4rem;
   color: var(--text-danger);
@@ -1349,31 +1349,31 @@ body {
 .status--warning {
   border: 2px solid var(--error);
   border-radius: 0.5rem;
-  padding: 0.75rem 1rem;
-  margin-bottom: 1rem;
+  padding: var(--space-3) var(--space-4);
+  margin-bottom: var(--space-4);
 }
 
 .status--warning ul {
-  margin: 0 0 0.5rem;
+  margin: 0 0 var(--space-2);
   padding-left: 1.25rem;
 }
 
 .signoff {
-  margin: 1rem 0;
-  padding: 1rem;
+  margin: var(--space-4) 0;
+  padding: var(--space-4);
   border: 1px solid var(--line-strong);
   border-radius: 0.75rem;
   background: var(--surface-solid);
 }
 
 .signoff h2 {
-  margin: 0 0 0.5rem;
+  margin: 0 0 var(--space-2);
 }
 
 .signoff__state {
   display: inline-block;
-  margin: 0 0 0.75rem;
-  padding: 0.4rem 0.8rem;
+  margin: 0 0 var(--space-3);
+  padding: 0.4rem var(--space-3);
   border: 2px solid var(--line-stronger);
   border-radius: 0.5rem;
   font-weight: 700;
@@ -1399,7 +1399,7 @@ body {
 
 .signoff__actions {
   display: grid;
-  gap: 0.75rem;
+  gap: var(--space-3);
 }
 
 .signoff__actions .button {
@@ -1421,14 +1421,14 @@ body {
 }
 
 .signoff__gaps {
-  padding: 0.75rem 1rem;
+  padding: var(--space-3) var(--space-4);
   border: 2px solid var(--warn-line);
   border-radius: 0.65rem;
   background: var(--surface-warn);
 }
 
 .signoff__gaps ul {
-  margin: 0 0 0.5rem;
+  margin: 0 0 var(--space-2);
   padding-left: 1.25rem;
 }
 
@@ -1440,24 +1440,24 @@ body {
 
 /* PC review screen: what the officials entered, and corrections with a reason (#38). */
 .review-section {
-  margin-top: 1.5rem;
+  margin-top: var(--space-5);
 }
 
 .review-list,
 .review-order {
   display: grid;
   gap: 0.35rem;
-  margin: 0.5rem 0;
+  margin: var(--space-2) 0;
   padding: 0;
   list-style: none;
 }
 
 .correction {
   display: grid;
-  gap: 0.75rem;
+  gap: var(--space-3);
   max-width: 40rem;
-  margin-top: 0.75rem;
-  padding: 1rem;
+  margin-top: var(--space-3);
+  padding: var(--space-4);
   border: 1px solid var(--line-strong);
   border-radius: 0.75rem;
   background: var(--surface-solid);
@@ -1491,12 +1491,12 @@ body {
 .finish-order__field {
   display: grid;
   gap: 0.35rem;
-  margin: 0.5rem 0;
+  margin: var(--space-2) 0;
 }
 
 .finish-order__field input {
   min-height: 3rem;
-  padding: 0.6rem 0.75rem;
+  padding: 0.6rem var(--space-3);
   border: 1px solid var(--line-stronger);
   border-radius: 0.65rem;
   background: var(--surface-solid);
@@ -1511,8 +1511,8 @@ body {
 
 .finish-order__list {
   display: grid;
-  gap: 0.5rem;
-  margin: 0.5rem 0;
+  gap: var(--space-2);
+  margin: var(--space-2) 0;
   padding: 0;
   list-style: none;
 }
@@ -1520,9 +1520,9 @@ body {
 .finish-order__row {
   display: grid;
   grid-template-columns: 3rem 1fr;
-  gap: 0.35rem 0.75rem;
+  gap: 0.35rem var(--space-3);
   align-items: center;
-  padding: 0.6rem 0.75rem;
+  padding: 0.6rem var(--space-3);
   border: 1px solid var(--line);
   border-radius: 0.65rem;
   background: var(--surface-solid);
@@ -1538,7 +1538,7 @@ body {
   grid-column: 1 / -1;
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
+  gap: var(--space-2);
 }
 
 .finish-order__actions .button {
@@ -1555,7 +1555,7 @@ body {
 .finish-order__pick {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
-  gap: 0.5rem;
+  gap: var(--space-2);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -1923,9 +1923,9 @@ body {
 
 .draft-compare {
   display: grid;
-  gap: 0.75rem;
+  gap: var(--space-3);
   grid-template-columns: 1fr;
-  margin: 0.5rem 0;
+  margin: var(--space-2) 0;
 }
 
 @media (min-width: 40rem) {
