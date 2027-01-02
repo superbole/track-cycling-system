@@ -8,7 +8,7 @@ import {
 } from "@tcs/shared";
 import { readSheet, SheetNotFoundError } from "read-excel-file/node";
 import { RecordWriteError } from "./errors.js";
-import { assertRecordsSheetRowBudget, assertRecordsXlsxBudget } from "./xlsx-budget.js";
+import { assertRecordsSheetRowBudget, unpackRecordsXlsx } from "./xlsx-budget.js";
 
 function rowsFromMatrix(matrix: unknown[][]): SheetRows {
   return matrix.map((row) =>
@@ -79,13 +79,13 @@ export async function parseRecordsFile(args: {
     };
   }
 
-  assertRecordsXlsxBudget(args.buffer, args.fileName);
+  const workbook = unpackRecordsXlsx(args.buffer);
 
   const parts: RecordsParseResult[] = [];
   for (const target of V1_RECORDS_IMPORT_TARGETS) {
     let matrix: unknown[][];
     try {
-      matrix = (await readSheet(args.buffer, target.sheetName)) as unknown[][];
+      matrix = (await readSheet(workbook, target.sheetName)) as unknown[][];
     } catch (error) {
       if (error instanceof RecordWriteError) {
         throw error;

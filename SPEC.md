@@ -889,7 +889,7 @@ race_number,first_name,last_name,gender,category,province_or_club,csa_id,events
 - Columns (header row, case-insensitive): `event_no`, `discipline` (`points`, `scratch`, `1500m`), `group_name` (optional), `categories` (one or more category ids or names, separated by `;`), `distance`, `unit` (`m`, `km`, `laps`), `sprint_interval` (optional, Points Race only). An empty `group_name` is built with the shared naming rule of issue #293: one category keeps its name ("Elite Men"); categories ending in the same word merge ("Elite & U23 Men"); anything else is joined with " / ". The Programme form uses the same rule as an editable suggestion.
 - Dry run first: previews every race with computed laps and ridden distance, and lists every row/column error (invalid values, unknown categories for the meeting level, duplicate event numbers in the file or against the existing programme). Nothing is saved until the official confirms.
 - Commit re-validates against the current programme and creates all races in one transaction (all-or-nothing). It needs an `Idempotency-Key` (**400** `idempotency_key_required` when missing) and writes one `programme.import` audit row. Import only adds races; it never edits or replaces existing ones.
-- Limits: 4 MiB upload (base64 JSON body), 16 MiB uncompressed `.xlsx`, `PROGRAMME_IMPORT_MAX_ROWS` = 500 races per file.
+- Limits: 4 MiB upload (base64 JSON body), 16 MiB uncompressed `.xlsx` (counted while unpacking, not taken from the sizes the file declares), `PROGRAMME_IMPORT_MAX_ROWS` = 500 races per file.
 - A downloadable sample is served by the API (`GET /api/v1/programme/sample.csv`); it works fully offline.
 
 ## 8. Security, POPIA, Audit Trail & Non-Functional Requirements
