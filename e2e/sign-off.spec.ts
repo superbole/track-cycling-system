@@ -1,84 +1,9 @@
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { checkPage, trackConsoleErrors } from "./checks";
-import { createDraftMeeting, idempotencyKey } from "./helpers";
+import { call, seedRace, setStatus, switchRole } from "./race-helpers";
 
 /** The browser logs a line for each 409 these tests provoke on purpose. */
 const PROVOKED_409 = [/Failed to load resource.*409/];
-
-type Json = Record<string, unknown>;
-
-async function call(
-  api: APIRequestContext,
-  method: "get" | "post" | "put" | "patch",
-  url: string,
-  data?: object,
-): Promise<Json> {
-  const response = await api[method](`/api/v1${url}`, {
-    headers: { "Idempotency-Key": idempotencyKey() },
-    ...(data ? { data } : {}),
-  });
-  expect(response.ok(), `${method} ${url}: ${response.status()} ${await response.text()}`).toBe(
-    true,
-  );
-  return (await response.json()) as Json;
-}
-
-const switchRole = (api: APIRequestContext, role: string) =>
-  call(api, "post", "/admin/demo/switch-role", { role });
-
-/** A racing race with synthetic riders on its start list, in its own meeting. */
-async function seedRace(
-  api: APIRequestContext,
-  name: string,
-  race: { discipline: "points" | "1500m"; distanceValue: number; distanceUnit: "m" | "km" },
-) {
-  const { meetingId } = await createDraftMeeting(api, name);
-  await switchRole(api, "pc");
-  if (race.discipline === "1500m") {
-    const csv = [
-      "Men's 1500m (Rolling Start)",
-      "Category,Time,Competitor,Province,Location,Date",
-      "Elite,1:50.00,Synthetic Holder,WC,Velodrome A,2020-01-15",
-    ].join("\n");
-    await call(api, "post", `/meetings/${meetingId}/records/import`, {
-      fileName: "synthetic.csv",
-      fileBase64: Buffer.from(csv, "utf8").toString("base64"),
-      scope: "national",
-      sheetGender: "M",
-    });
-  }
-  const riders: string[] = [];
-  for (const raceNumber of ["31", "32", "33", "34"]) {
-    const entry = await call(api, "post", `/meetings/${meetingId}/entries`, {
-      raceNumber,
-      firstName: `Reviewrider${raceNumber}`,
-      lastName: "Sample",
-      gender: "M",
-      categoryId: "elite-men",
-      events: [race.discipline],
-    });
-    riders.push(String(entry.id));
-  }
-  const created = await call(api, "post", `/meetings/${meetingId}/races`, {
-    eventNo: 1,
-    raceGroup: "Elite Men",
-    categories: ["elite-men"],
-    ...race,
-  });
-  const raceId = String(created.id);
-  await call(api, "put", `/races/${raceId}/start-list`, {
-    entries: [],
-    seed: true,
-    version: Number(created.version),
-  });
-  await setStatus(api, raceId, "racing");
-  return { meetingId, raceId, riders };
-}
-
-async function setStatus(api: APIRequestContext, raceId: string, status: string) {
-  const { version } = await call(api, "get", `/races/${raceId}`);
-  await call(api, "patch", `/races/${raceId}/status`, { status, version });
-}
 
 const resultsUrl = (meetingId: string, raceId: string) =>
   `/meetings/${meetingId}/races/${raceId}/results`;
